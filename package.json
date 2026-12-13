@@ -1,0 +1,32 @@
+{
+  "name": "group-dusk",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "lint": "tsc --noEmit && node scripts/check.mjs",
+    "check": "node scripts/check.mjs",
+    "assets": "node scripts/assets.mjs",
+    "size": "node scripts/size.mjs"
+  },
+  "devDependencies": {
+    "@gltf-transform/cli": "4.5.1",
+    "@types/node": "26.6.12",
+    "@types/three": "0.187.0",
+    "dseg": "0.46.0",
+    "typescript": "7.0.2",
+    "vite": "8.4.2",
+    "vitest": "5.1.2"
+  },
+  "dependencies": {
+    "@dimforge/rapier3d-compat": "0.21.0",
+    "@fontsource/russo-one": "5.3.1",
+    "three": "0.187.0"
+  },
+  "description": "Group Dusk - an original low-poly 3D rally game for the web"
+}

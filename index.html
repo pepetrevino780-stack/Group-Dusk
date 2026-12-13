@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no" />
+    <meta name="theme-color" content="#1a1030" />
+    <title>Group Dusk</title>
+    <style>
+      /* Loading screen: CSS only (boot order step 1). */
+      html, body { margin: 0; height: 100%; background: #1a1030; overflow: hidden; }
+      #boot {
+        position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center;
+        justify-content: center; gap: 18px; z-index: 100;
+        background: linear-gradient(180deg, #2b1055 0%, #7b2869 45%, #e8604c 75%, #f7b267 100%);
+        font: 700 16px/1.2 system-ui, sans-serif; color: #fff4e0; letter-spacing: .12em;
+        transition: opacity .35s ease;
+      }
+      #boot .sun {
+        width: 120px; height: 120px; border-radius: 50%;
+        background: repeating-linear-gradient(180deg, #ffd27a 0 10px, transparent 10px 14px), #ffb04a;
+        -webkit-mask: linear-gradient(#000 55%, transparent 55%); mask: linear-gradient(#000 55%, transparent 55%);
+      }
+      #boot .title { font-size: 34px; text-shadow: 3px 3px 0 #2b1055; }
+      #boot .bar { width: 220px; height: 8px; background: #2b105580; border: 2px solid #fff4e0; }
+      #boot .bar i { display: block; height: 100%; width: 30%; background: #fff4e0; animation: boot 1.2s ease-in-out infinite alternate; }
+      @keyframes boot { from { margin-left: 0; } to { margin-left: 70%; } }
+      #boot.hide { opacity: 0; pointer-events: none; }
+    </style>
+  </head>
+  <body>
+    <div id="boot" aria-live="polite">
+      <div class="sun"></div>
+      <div class="title">GROUP DUSK</div>
+      <div class="bar"><i></i></div>
+      <div class="msg">LOADING</div>
+    </div>
+    <div id="app"></div>
+    <script type="module" src="./src/main.ts"></script>
+  </body>
+</html>
