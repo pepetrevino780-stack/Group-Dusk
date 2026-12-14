@@ -1,4 +1,4 @@
-// Phase 3: driving prototype + game feel (FOV kick, shake, slow-mo, dust, skidmarks, audio).
+// Phase 4: driving prototype + game feel + damage (hanging/detached parts, debris, smoke).
 import './ui/base.css';
 import { CONFIG } from './config';
 import { FixedLoop } from './core/loop';
@@ -10,6 +10,7 @@ import { buildTestGroundVisual } from './stage/testGroundVisual';
 import { createRenderContext } from './render/renderer';
 import { CameraRig } from './camera/cameras';
 import { AudioEngine } from './fx/audio';
+import { DamageSystem } from './car/damage';
 import { RaceSession } from './game/session';
 import { defaultSettings } from './game/settings';
 import { track, useDefaultSink } from './game/analytics';
@@ -41,7 +42,12 @@ async function boot(): Promise<void> {
   const input = new InputManager();
   input.attach(window);
   const rig = new CameraRig(rc.camera);
-  const session = new RaceSession({ rc, pw, rig, audio, settings }, { spawn: ground.spawn, biome: 'forest', dispose: () => ground.dispose() }, defaultSetup('comet'));
+  const damage = new DamageSystem();
+  const session = new RaceSession(
+    { rc, pw, rig, audio, settings, damage, uiRoot: document.body },
+    { stageId: 'test-ground', spawn: ground.spawn, biome: 'forest', dispose: () => ground.dispose() },
+    defaultSetup('comet'),
+  );
 
   const hud = document.createElement('div');
   hud.className = 'dev-hud';
@@ -56,14 +62,17 @@ async function boot(): Promise<void> {
     fixedUpdate: (step) => session.fixedUpdate(input.state, step),
     stepPhysics: () => pw.world.step(pw.eventQueue),
     drainEvents: () => {
-      pw.eventQueue.drainContactForceEvents(noop);
+      damage.drain(pw.eventQueue); // collect first, act after the drain (pitfall 17)
       pw.eventQueue.drainCollisionEvents(noop);
     },
     postPhysics: () => session.postPhysics(),
     render: (dt, alpha) => {
       loop.timeScale = session.render(dt, alpha);
       const v = session.vehicle;
-      const text = `${Math.round(Math.abs(v.speed) * 3.6)} km/h  G${v.gear}  air ${v.airTime.toFixed(1)}  skid ${session.skidQuads}`;
+      const d = session.damage;
+      let parts = '';
+      for (const p of d.list) parts += p.state === 'ok' ? 'o' : p.state === 'hanging' ? 'h' : 'd';
+      const text = `${Math.round(Math.abs(v.speed) * 3.6)} km/h  G${v.gear}  air ${v.airTime.toFixed(1)}  skid ${session.skidQuads}  dmg ${parts} eng ${Math.round(d.engineHealth)} debris ${damage.debris.count}`;
       if (text !== lastHud) {
         hud.textContent = text;
         lastHud = text;
@@ -82,7 +91,7 @@ async function boot(): Promise<void> {
   document.getElementById('boot')?.classList.add('hide');
   track('session_start', { firstSession: true, device: 'desktop', quality: settings.quality });
   // Expose a tiny debug handle for automated browser checks (no gameplay effect).
-  (window as unknown as { __gd?: unknown }).__gd = { session, loop, rc };
+  (window as unknown as { __gd?: unknown }).__gd = { session, loop, rc, damage, pw };
   loop.start();
 }
 

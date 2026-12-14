@@ -121,3 +121,84 @@ rays use membership CAR / filter WORLD.
   total, none from game logic: the rest is the browser's rAF callback (boxed timestamp), Rapier's
   wasm boundary (boxed doubles) and three.js uniform internals. The per-tick `() => {}` drain
   callbacks were replaced with a shared `noop`.
+
+## Phase 4 — damage
+
+### Rapier API findings (probes in `tests/probe/crash|hinge|door|revolute.probe.test.ts`)
+- `TempContactForceEvent.maxForceDirection()` exists as named in the spec. It points **from
+  collider1 toward collider2** (the force collider1 puts on collider2). `DamageSystem` flips it
+  when the car is collider2, so `dir` always means "from the car toward the hit".
+- `JointData.revolute(anchor1, anchor2, axis)` exists, but **its `limitsEnabled` / `limits` fields
+  are ignored for revolute joints** in 0.21 (`intoRaw` reads them only for prismatic joints). The
+  limits are set on the created joint instead: `world.createImpulseJoint` returns a
+  `RevoluteImpulseJoint` (narrowed with `instanceof`), then `setLimits(lo, hi)` and
+  `configureMotor(0, 0, stiffness, damping)` for the hinge spring / damping. Limits follow the
+  right-hand rule on every axis (probe).
+- `world.removeRigidBody(body)` also removes the body's colliders and impulse joints;
+  `world.bodies.len()`, `colliders.len()` and `impulseJoints.len()` are used by the tests to
+  prove there is no leak.
+- `RigidBodyDesc.setLinvel(x, y, z)` takes numbers, while `setAngvel(vec)` takes a vector.
+
+### Tuning (deviations from the spec's starting values; all in `CONFIG.damage` / `CONFIG.fx`)
+- Rapier reports contact force as impulse / step, so a rigid stop gives ~16 kN per km/h
+  (30 km/h head-on ≈ 480 kN; 165 km/h ≈ 2.9 MN + 2.3 MN over two ticks). With the spec's
+  `k = 0.002`, even a 10 km/h tap would detach every panel. The formula is unchanged
+  (`(f - threshold) * k / armour`), with a separate `damageThresholdN = 120 kN` (≈ 7 km/h rigid
+  stop; the spec's 15 kN stays as the event threshold) and `k = 0.00004`. Result for the Comet
+  head-on into a wall: ≤ 60 km/h dents, 70–110 km/h hood + front bumper hanging, ≥ 120 km/h
+  detached; full-speed head-on detaches the hood on every car (test).
+- `fx.hitStopForce` 60 kN → 1.2 MN (≈ 75 km/h head-on), for the same reason; crash-sound sizes
+  and analytics force buckets were moved to the same scale.
+- Detach impulse: `dir * 40 + up * 26` (spec `up * 2`). With the spec value, a hood torn off
+  by a front hit flew straight back through the cabin (debris does not collide with the car).
+- Front hits (local x > 0.6) damage **both** hood and front bumper. The spec says
+  "hood/bumperF"; with the bumper alone, a head-on hit could never detach the hood, which
+  phase 4's acceptance test requires.
+- Roof / underbody hits (|local y| > 0.7, e.g. rollovers, bottoming out on a landing) only
+  damage the engine (x0.3). The spec's x/z rule would pick a door from the sign of a tiny z.
+- Every damaging hit also costs engine health (35% share). Engine damage → up to −10% engine
+  force and smoke above 20% damage. Steering pull of 0.05 rad toward the side that took the
+  front hits, once (hood + bumperF damage) / 2 > 60%.
+
+### Behaviour
+- `DamageSystem.drain(eventQueue)` runs right after `world.step` (loop `drainEvents` hook). It
+  only copies events into a per-car hit buffer, then `processHits()` changes the world after
+  the drain (pitfall: no body removal while Rapier iterates). The callback is created once.
+- ok → hanging (health < 50): an 8 kg cuboid body (DEBRIS group: collides with world and debris,
+  never cars, wheel rays or camera rays) on a revolute hinge, with chassis contacts disabled.
+  Hood: windscreen edge, axis Z, opens up to 1.35 rad, and wind lifts it with a flutter so it
+  flaps at speed. Doors: front edge, axis Y, open outward up to 1.2 rad with a weak spring.
+  Bumpers: hinged at the end away from the impact, axis X, so the struck end drops and drags.
+- hanging → detached (health ≤ 0): the joint is removed, then an impulse and a seeded spin
+  (RNG re-seeded on restart). A hit that takes a part from ok straight to ≤ 0 does both steps
+  in the same tick. Every transition is guarded (`state` checked), so several hits on one part
+  in a tick, or hits on a detached part, are safe (test).
+- Debris cap: one `DebrisPool` per world (shared by future AI cars). At most 20 detached parts;
+  the oldest is removed (body + collider) and its mesh hidden (geometry is owned by the car's
+  visual, so it is not disposed). Restart removes every part body and re-attaches every node.
+- Respawn with damage kept (`autoRight`, later checkpoints): `snapHanging()` puts hanging parts
+  back in their closed pose on the teleported car. Otherwise the hinge would drag them across
+  the map.
+- Part layout (`car/layout.ts`) is shared by the model builder (node pivots) and the part bodies
+  (body origin = node pivot), so meshes and physics never disagree.
+- Hood hanging + in-car view: HTML overlay (`ui/hoodOverlay.ts`, transform-only updates) rises
+  with the hood's open angle; the 3D hood also flaps in front of the windscreen.
+- Tutorial hook: `CarDamage.setPartHealth('hood', 55)` pre-weakens the hood (section 20, step 6).
+
+### Acceptance
+- `tests/damage.test.ts`:
+  - every car's full-speed head-on detaches the hood;
+  - a light tap only dents, and a medium hit leaves the hood hanging with its hinge holding;
+  - direction mapping is checked with the car yawed;
+  - two hits on one part in a tick are safe;
+  - steering pull and engine loss apply;
+  - restart leaves no body, collider or joint behind;
+  - 30 crashes in a row (6 cars sharing one pool): no throw, debris peaked at 20, never above;
+  - crashes are deterministic;
+  - the visual reattaches every node.
+- Browser (headless Chromium + SwiftShader, `vite preview`):
+  - hanging hood and bumper, a hanging door, a flapping hood + overlay in-car, debris, engine
+    smoke and restart were all checked visually, with no console errors;
+  - 30 scripted crashes in a row with a restart every 10: frame rate flat (15–18 fps under
+    software GL, same as without crashes) and `renderer.info.memory` stable;
+  - real-GPU fps still needs a human check.
