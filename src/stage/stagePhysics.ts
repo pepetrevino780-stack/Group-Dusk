@@ -1,0 +1,123 @@
+// Stage = generated data + every collider it needs, on one fixed body (Node-safe: no Three/DOM).
+// stageVisual.ts builds the meshes from the same arrays.
+import { COLLISION, CONFIG } from '../config';
+import { RAPIER, type PhysicsWorld } from '../core/physics';
+import { hashArrays } from '../core/rng';
+import type { Pose } from '../car/vehicle';
+import { createGateSensors, type GateSensor } from './checkpoints';
+import { placeBales, placeGatePosts, scatterTrees, treeHasCollider, type Box, type TreeSet } from './decoration';
+import { buildRoadChunks, createRoadColliders, type RoadChunk } from './road';
+import { RoadIndex } from './roadIndex';
+import { generateStage, poseAtSample, type StageData } from './stageGen';
+import type { StageParams } from './stages';
+import { buildTerrain, createTerrainCollider, type TerrainData } from './terrain';
+
+export interface StagePhysics {
+  data: StageData;
+  index: RoadIndex;
+  terrain: TerrainData;
+  road: RoadChunk[];
+  trees: TreeSet;
+  bales: Box[];
+  posts: Box[];
+  gateSensors: GateSensor[];
+  /** sensor collider handle -> gate index */
+  gateByHandle: Map<number, number>;
+  spawn: Pose;
+  terrainHandle: number;
+  roadHandles: number[];
+  /** Car pose on the road at gate g (respawn point after passing it). */
+  respawnAtGate(g: number, out: Pose): Pose;
+  /** Hash of every generated buffer (determinism test). */
+  hash(): number;
+  dispose(): void;
+}
+
+/** Generate the stage data (no world needed). */
+export function generateStageGeometry(params: StageParams): Omit<StagePhysics, 'gateSensors' | 'gateByHandle' | 'terrainHandle' | 'roadHandles' | 'dispose'> {
+  const data = generateStage(params);
+  const index = new RoadIndex(data);
+  const seed = params.def.seed;
+  const terrain = buildTerrain(data, index, seed);
+  const road = buildRoadChunks(data);
+  const trees = scatterTrees(data, index, terrain, seed);
+  const bales = placeBales(data, index);
+  const posts = placeGatePosts(data, index, [data.startLineIndex, ...data.gates]);
+  const lift = CONFIG.gates.respawnLift;
+  const spawn = poseAtSample(data, data.spawnIndex, CONFIG.stage.spawnLift, makePose());
+  return {
+    data,
+    index,
+    terrain,
+    road,
+    trees,
+    bales,
+    posts,
+    spawn,
+    respawnAtGate: (g, out) => poseAtSample(data, data.gates[g] ?? data.spawnIndex, lift, out),
+    hash: () =>
+      hashArrays(
+        data.pos,
+        data.right,
+        data.up,
+        terrain.heights,
+        ...road.map((r) => r.positions),
+        ...road.map((r) => r.indices),
+        trees.pos,
+        trees.scale,
+      ),
+  };
+}
+
+export function makePose(): Pose {
+  return { pos: { x: 0, y: 0, z: 0 }, rot: { x: 0, y: 0, z: 0, w: 1 } };
+}
+
+export function buildStagePhysics(pw: PhysicsWorld, params: StageParams): StagePhysics {
+  const g = generateStageGeometry(params);
+  const world = pw.world;
+  const body = world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
+  const surface0 = params.surfaces[0]?.surface ?? 'gravel';
+  const terrainCol = createTerrainCollider(world, g.terrain, body, COLLISION.world);
+  pw.surfaces.set(terrainCol.handle, surface0, true);
+  const roadCols = createRoadColliders(world, g.road, body, COLLISION.world);
+  roadCols.forEach((c, i) => pw.surfaces.set(c.handle, g.road[i]?.surface ?? surface0));
+  // Tree trunks near the road: static cylinders.
+  const T = CONFIG.trees;
+  for (let i = 0; i < g.trees.count; i++) {
+    if (!treeHasCollider(g.trees, i)) continue;
+    const s = g.trees.scale[i] ?? 1;
+    const hh = (T.trunkHeight * s) / 2;
+    world.createCollider(
+      RAPIER.ColliderDesc.cylinder(hh, T.trunkRadius * s)
+        .setTranslation(g.trees.pos[i * 3] ?? 0, (g.trees.pos[i * 3 + 1] ?? 0) + hh, g.trees.pos[i * 3 + 2] ?? 0)
+        .setCollisionGroups(COLLISION.world),
+      body,
+    );
+  }
+  for (const b of [...g.bales, ...g.posts]) {
+    const h = b.yaw / 2;
+    world.createCollider(
+      RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz)
+        .setTranslation(b.x, b.y, b.z)
+        .setRotation({ x: 0, y: Math.sin(h), z: 0, w: Math.cos(h) })
+        .setCollisionGroups(COLLISION.world),
+      body,
+    );
+  }
+  const gateSensors = createGateSensors(world, g.data, body);
+  const gateByHandle = new Map<number, number>();
+  for (const s of gateSensors) gateByHandle.set(s.handle, s.gate);
+  const handles = [terrainCol.handle, ...roadCols.map((c) => c.handle)];
+  return {
+    ...g,
+    gateSensors,
+    gateByHandle,
+    terrainHandle: terrainCol.handle,
+    roadHandles: roadCols.map((c) => c.handle),
+    dispose: () => {
+      for (const h of handles) pw.surfaces.delete(h);
+      world.removeRigidBody(body); // removes every collider attached to it
+    },
+  };
+}

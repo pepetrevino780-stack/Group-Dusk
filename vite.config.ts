@@ -35,8 +35,8 @@ export default defineConfig({
       output: {
         codeSplitting: {
           groups: [
-            { name: (id: string) => (id.includes('@dimforge/rapier3d-compat') ? 'rapier' : null) },
-            { name: (id: string) => (id.includes('node_modules/three/') ? 'three' : null) },
+            { debugName: 'rapier', name: (id: string) => (id.includes('@dimforge/rapier3d-compat') ? 'rapier' : null) },
+            { debugName: 'three', name: (id: string) => (id.includes('node_modules/three/') ? 'three' : null) },
           ],
         },
       },

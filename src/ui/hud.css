@@ -1,0 +1,51 @@
+/* Driving HUD: retro stage-board panels (our own design, section 13.3). */
+:root {
+  --hud-ink: #fff4e0;
+  --hud-panel: #1a1030d9;
+  --hud-edge: #ffb04a;
+  --hud-accent: #ff5a8a;
+  --ahead: #39d98a;
+  --behind: #ff4f4f;
+  --hud-scale: 1;
+}
+.hud.cb { --ahead: #3d9bff; --behind: #ff9a2e; }
+.hud { position: fixed; inset: 0; pointer-events: none; z-index: 8; color: var(--hud-ink); font-family: 'Russo One', system-ui, sans-serif; font-size: calc(16px * var(--hud-scale)); }
+.hud .panel { background: var(--hud-panel); border: 3px solid var(--hud-edge); box-shadow: 4px 4px 0 #00000066; }
+.hud .top { position: absolute; top: max(10px, env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.hud .board { display: flex; align-items: stretch; }
+.hud .timer { font-family: 'DSEG7', monospace; font-weight: 700; font-size: 2.1em; padding: 6px 12px 4px; letter-spacing: 0.04em; min-width: 7.6em; text-align: right; }
+.hud .cp { padding: 6px 10px; border-left: 0; display: flex; flex-direction: column; justify-content: center; align-items: center; font-size: 0.85em; line-height: 1.1; background: var(--hud-edge); color: #1a1030; }
+.hud .cp b { font-size: 1.5em; }
+.hud .strip { display: block; width: 420px; height: 56px; max-width: 70vw; }
+.hud .split { font-family: 'DSEG7', monospace; font-weight: 700; font-size: 1.3em; padding: 4px 10px; opacity: 0; transition: opacity 0.2s; }
+.hud .split.on { opacity: 1; }
+.hud .split.ahead { color: var(--ahead); border-color: var(--ahead); }
+.hud .split.behind { color: var(--behind); border-color: var(--behind); }
+.hud .split .arrow { font-family: 'Russo One', sans-serif; margin-right: 6px; }
+.hud .notes { position: absolute; top: calc(max(10px, env(safe-area-inset-top)) + 150px * var(--hud-scale)); left: 50%; transform: translateX(-50%); display: flex; gap: 10px; }
+.hud .note { display: none; min-width: 84px; padding: 4px 10px 6px; text-align: center; }
+.hud .note.on { display: block; }
+.hud .note .glyph { font-size: 2em; line-height: 1; }
+.hud .note .sev { font-size: 2em; line-height: 1; margin-left: 4px; }
+.hud .note .extra { font-size: 0.7em; letter-spacing: 0.08em; color: var(--hud-edge); min-height: 1em; }
+.hud .note.first { border-color: var(--hud-accent); }
+.hud .note.pulse { animation: notePulse 0.6s ease-in-out 3; }
+@keyframes notePulse { 50% { transform: scale(1.12); } }
+.hud .tacho { position: absolute; right: max(14px, env(safe-area-inset-right)); bottom: max(14px, env(safe-area-inset-bottom)); width: 190px; height: 170px; }
+.hud .tacho canvas { position: absolute; inset: 0; width: 190px; height: 170px; }
+.hud .tacho .gear { position: absolute; left: 0; right: 0; top: 52px; text-align: center; font-size: 2.2em; }
+.hud .tacho .speed { position: absolute; left: 0; right: 0; bottom: 6px; text-align: center; }
+.hud .tacho .speed b { font-family: 'DSEG7', monospace; font-size: 2em; }
+.hud .tacho .speed small { display: block; font-size: 0.7em; letter-spacing: 0.1em; }
+.hud .countdown { position: absolute; left: 50%; top: 38%; transform: translate(-50%, -50%); font-family: 'DSEG7', monospace; font-size: 7em; color: var(--hud-edge); text-shadow: 6px 6px 0 #2b1055; opacity: 0; }
+.hud .countdown.on { animation: cd 0.9s ease-out forwards; }
+.hud .countdown.go { font-family: 'Russo One', sans-serif; color: var(--ahead); }
+@keyframes cd { 0% { opacity: 1; transform: translate(-50%, -50%) scale(1.4); } 70% { opacity: 1; transform: translate(-50%, -50%) scale(1); } 100% { opacity: 0; transform: translate(-50%, -50%) scale(1); } }
+.hud .legacy { position: absolute; top: calc(max(10px, env(safe-area-inset-top)) + 4px); right: 12px; font-size: 0.7em; opacity: 0.8; }
+.hud .respawn { position: absolute; left: 50%; top: 30%; transform: translateX(-50%); padding: 6px 14px; display: none; }
+.hud .respawn.on { display: block; }
+@media (max-width: 760px), (max-height: 480px) {
+  .hud { font-size: calc(12px * var(--hud-scale)); }
+  .hud .strip { width: 300px; height: 44px; }
+  .hud .tacho { transform: scale(0.75); transform-origin: 100% 100%; }
+}

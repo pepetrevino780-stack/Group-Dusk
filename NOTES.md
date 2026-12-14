@@ -202,3 +202,145 @@ rays use membership CAR / filter WORLD.
   - 30 scripted crashes in a row with a restart every 10: frame rate flat (15–18 fps under
     software GL, same as without crashes) and `renderer.info.memory` stable;
   - real-GPU fps still needs a human check.
+
+## Phase 5 — first stage
+
+### Structure
+- `stage/stageGen.ts` (pure): centerline from a hand-made script (forest-01, the tutorial) or the
+  spec random walk, centripetal `CatmullRomCurve3`, sampled every 1.5 m with `getSpacedPoints`.
+  Per sample it stores pos, tangent, banked right/up, distance, curvature, vertical curvature,
+  grade, bank and width. It also produces pace notes, gates, spawn and bounds.
+- `stage/roadIndex.ts` (pure): spatial hash over the samples. Gives the nearest road point, the
+  signed lateral offset and the height of the banked road plane at any (x, z).
+- `stage/road.ts`: 4 vertices per sample (outer shoulder, edge, edge, outer shoulder) in chunks of
+  ≤ 200 m. The same arrays feed the mesh and the trimesh collider.
+- `stage/terrain.ts`: heightfield data, `terrainHeightAt()` and the collider.
+- `stage/decoration.ts`: Poisson-disk trees, straw bales and gate posts.
+- `stage/checkpoints.ts`: gate sensors and the pure in-order `GateTracker`.
+- `stage/stagePhysics.ts` puts every collider on one fixed body (Node-safe, used by the tests).
+  `stage/stageVisual.ts` builds the meshes from the same data.
+- `game/race.ts` (Node-safe, shared by the game and the headless tests):
+  - countdown, then a race timer that counts ticks;
+  - gates counted only in order; respawn at the last passed gate;
+  - fall-through safety net; off-track (> 40 m from the edge) respawn;
+  - the stuck rule (AI only).
+- `game/session.ts` adds HUD, PB ghost, tutorial, finish panel and saving on top.
+- `game/ai/` (pure): `racingLine.ts` (inside offset up to 40%, smoothed), `speedProfile.ts`
+  (spec formula, backward and forward passes), `driver.ts` (pure pursuit + PID). Phase 6 will add
+  personalities and the simulation bubble. For now it drives the tests, the provisional author
+  times and the `?autodrive` debug flag.
+
+### API findings (checked against the installed .d.ts)
+- `TriMeshFlags.FIX_INTERNAL_EDGES = 144` (it includes MERGE_DUPLICATE_VERTICES). Road triangles
+  are wound counter-clockwise seen from above, so their normals point along road-up.
+- `HeightFieldFlags.FIX_INTERNAL_EDGES = 1`. Layout: `heights[col * (nrows + 1) + row]`, rows
+  along Z and columns along X, centred on the collider.
+  - Each cell is split along the (r, c+1)–(r+1, c) diagonal: triangles (v00, v10, v01) and
+    (v01, v10, v11). The terrain mesh and `terrainHeightAt()` use exactly this split.
+  - Probe: `tests/probe/heightfield.probe.test.ts`. Regression test: `tests/stage.test.ts`
+    compares Rapier raycasts with `terrainHeightAt` at 400 random points, error < 1 mm.
+- `castRay(ray, maxToi, solid, flags?, groups?, excludeCollider?, excludeBody?, predicate?)`: the
+  predicate isolates the road or terrain collider in the tests.
+- Sensors on the fixed body plus a dynamic chassis: collision events fire with the default
+  active collision types. Only the sensor has `COLLISION_EVENTS`.
+- `CodeSplittingGroup.debugName` (rolldown): set it to silence the "name is a function" build
+  warning.
+
+### Deviations (and why)
+- **Frames.** The spec suggests Frenet or parallel-transport frames. We use a world-up frame (the
+  lateral axis stays horizontal), then bank it about the tangent. Grades are ≤ 12% (kicker lips
+  ~14%), so the tangent is never near vertical: no flips or twists, and the road never rolls on
+  a straight.
+- **Terrain blend.** Spec: `h = mix(roadY − 0.15, noise, smoothstep(w/2 + 2, w/2 + 12, d))`.
+  - `roadY` is the height of the banked road plane at the vertex, not the centreline height.
+    On an 8° bank the low edge is ~0.6 m below the centre, so stamping with the centreline
+    height would poke through the road.
+  - The flat zone runs to `w/2 + max(2, shoulder + cell diagonal)` ≈ w/2 + 6.7 m. Every
+    heightfield triangle that reaches under the road then has all three corners stamped. The
+    blend still covers 10 m beyond that.
+  - Where two separate stretches of road are close, the farther one is blended in first and the
+    nearer one last, so the terrain stays continuous.
+  - Result: in the test, the road collider is ≥ 0.05 m above the terrain collider at every
+    sample × 0.5 m across the width, on both stages.
+- **Noise amplitude** near the road is 25% of the full value, ramping to 100% over 60 m, so the
+  verge rises gently instead of forming walls. The far field uses an IDW base from sparse road
+  samples plus fBm, with +3 m of "valley" bias.
+- **Grade limiting.** The spline can overshoot the walk's 12% between control points, so the
+  sampled heights are clamped to 11.4% per sample (two passes), which keeps the shape.
+- **Jumps** are scripted per stage (`jumps: [m]`). Each one flattens the base road (≤ 3%), adds a
+  quadratic kicker (1 m over 14 m) and a 26 m landing slope, with 40 m of flat road after (more
+  than the spec's 30 m at < 8%). Pace notes still find crests and jumps from vertical curvature.
+- **Gate sensors** extend 10 m beyond each road edge, past the gate posts, so a gate can't be
+  missed by driving round a post. Skipped gates still never count.
+- **Respawns.** Off-track respawn (> 40 m from the road edge) was added because nothing else
+  stops a car from leaving the terrain. The AI also respawns after 2.5 s stuck (spec 13.6). The
+  player has auto-right; restart stays on R.
+- **Countdown and finish.** The car is held on the handbrake during the countdown. After the
+  finish it brakes, then holds the handbrake once slow. Holding the brake at a standstill would
+  select reverse (section 7).
+- **Ghost slerp** is a pure copy of `Quaternion.slerp` (`game/ghost.ts`), so playback math stays
+  testable. The spec names `slerpQuaternions`; the result is the same.
+- **Trees.** Colliders are created for every tree within 12 m of the road edge whatever the
+  quality preset. Low-preset thinning only hides trees that have no collider, so physics never
+  depends on graphics settings.
+- **Tutorial.**
+  - A later prompt's trigger replaces an unfinished one, so prompts never block each other.
+  - Step 3 explains the first note after the steering bend (forest-01: R4 at ~253 m). The bend
+    at 130 m is a gentle "5".
+  - Step 6 sets hood health to 58 (≤ 50 means hanging), so a light bale hit flaps it.
+- **forest-02** is 1500 m (the target table says 60 s; at 1350 m the autopilot needed only 46 s).
+- **Pre-stage.** A start card stands in for the main menu until phase 6. First launch shows one
+  DRIVE button into the tutorial. Returning players pick an open stage. After a finish, Next
+  loads the next stage.
+
+### Author times (PROVISIONAL)
+- Taken from the autopilot (comet, top tier, centre line), rounded up to 0.5 s:
+  - forest-01: 36.5 s;
+  - forest-02: 50.5 s.
+- Measured with `tests/probe/author.probe.test.ts`. The developer must replace them after
+  playtesting (section 21).
+- forest-01 keeps guaranteed bronze.
+
+### Acceptance
+- `tests/stage.test.ts`:
+  - same seed → identical hash over the centerline, frames, terrain heights, road
+    vertices/indices and trees; a different seed gives a different hash;
+  - gate count 3–10, in order;
+  - gate tracker counts only in-order gates (incl. loops);
+  - heightfield orientation regression;
+  - road ≥ 0.05 m above terrain (both stages);
+  - stage dispose leaves 0 colliders.
+- `tests/laps.test.ts`: 54 autopilot laps (6 cars × 2 stages, varied grip use and line offset):
+  - **0 fall-throughs**, and the chassis is never below the terrain;
+  - ≥ 85% of laps finish (the probe run: 50/54).
+  - The DNFs are the ferro (RWD, supercharged) losing traction under the simple AI. That is a
+    phase-6 item (AI throttle control).
+- `tests/pure.test.ts`:
+  - pace notes on a hand-made curve: L/R verified, severities, long/narrows/jump/crest, S
+    notes;
+  - visible-note window;
+  - medals, formats;
+  - ghost round trip < 1 mm, plus legacy and garbage input;
+  - save migration with garbage input;
+  - ghost LRU budget.
+- `tests/tutorial.test.ts`: step distances, done conditions, superseding, one-shot hood
+  weakening.
+- Browser (headless Chromium, SwiftShader, `vite preview`), with no console errors:
+  - start card; countdown hold (car stays at x = 6.00);
+  - HUD: timer, CP, strip with pace-note icons, note cards, tacho;
+  - tutorial prompts appear and fade; skip button;
+  - autopilot finish (forest-01, 36.0–37.5 s);
+  - finish panel with splits, gold star and PB;
+  - save written (best, medal, tutorialDone, 29.6 KB ghost);
+  - retry → translucent PB ghost ahead of the car;
+  - bale zone visible and hood weakened to 58.
+- Stage reload: 4 cycles of forest-02 ↔ forest-01, with `renderer.info.memory` (88/5 and
+  110/6), collider count and body count identical every cycle. No leaks.
+- Build: initial JS 144 kB + three 574 kB + rapier 4.3 MB (wasm inlined) + 2 fonts (12 kB).
+
+### Open / for a human
+- Real-GPU fps on the stage. Under SwiftShader it renders ~200 draw calls and ~280k triangles
+  including the shadow pass, mostly terrain and trees. Phase 7 quality work: a terrain LOD or
+  bigger far cells.
+- Playtest the tutorial wording and timings, the handling on the road edge (the 0.45 m shoulder
+  drop), and the author times.

@@ -1,0 +1,169 @@
+// Race rules for one run on one stage (Node-safe, shared by the game session and the headless
+// tests): countdown, tick timer, in-order gates, respawn points, fall-through safety net.
+import { CONFIG } from '../config';
+import type { Vehicle, Pose } from '../car/vehicle';
+import { GateTracker, type GateResult } from '../stage/checkpoints';
+import { ProgressTracker } from '../stage/progress';
+import { makePose, type StagePhysics } from '../stage/stagePhysics';
+import { terrainHeightAt } from '../stage/terrain';
+import { ticksToMs } from './medals';
+
+export type RacePhase = 'countdown' | 'running' | 'finished';
+
+export interface RaceEvents {
+  /** Countdown digit that just appeared (3, 2, 1), 0 = GO, -1 = none. */
+  countdown: number;
+  /** Gate index passed this tick (-1 = none). */
+  gate: number;
+  gateResult: GateResult;
+  finished: boolean;
+  respawned: boolean;
+  fellThrough: boolean;
+}
+
+const MAX_HITS = 8;
+
+export class RaceState {
+  readonly stage: StagePhysics;
+  readonly tracker: GateTracker;
+  readonly progress: ProgressTracker;
+  readonly events: RaceEvents = { countdown: -1, gate: -1, gateResult: 'ignored', finished: false, respawned: false, fellThrough: false };
+  phase: RacePhase = 'countdown';
+  /** Race ticks since GO (the timer). */
+  ticks = 0;
+  /** Ticks into the countdown. */
+  private countTicks = 0;
+  private readonly countdownTicks: number;
+  readonly respawnPose: Pose = makePose();
+  /** Total fall-through safety-net respawns (should stay 0; logged by tests). */
+  fallCount = 0;
+  private readonly hits = new Int32Array(MAX_HITS);
+  private hitCount = 0;
+
+  /** Seconds nearly stopped before an automatic respawn (AI drivers); 0 = never (player). */
+  private readonly stuckTicksMax: number;
+  private stuckTicks = 0;
+
+  constructor(stage: StagePhysics, countdownS: number = CONFIG.race.countdownS, stuckRespawnS = 0) {
+    this.stage = stage;
+    this.stuckTicksMax = Math.round(stuckRespawnS / CONFIG.physics.step);
+    this.tracker = new GateTracker(stage.data.gates.length, stage.data.params.def.laps);
+    this.progress = new ProgressTracker(stage.index);
+    this.countdownTicks = Math.round(countdownS / CONFIG.physics.step);
+    this.reset();
+  }
+
+  get timeMs(): number {
+    return ticksToMs(this.ticks);
+  }
+
+  get running(): boolean {
+    return this.phase === 'running';
+  }
+
+  reset(): void {
+    this.phase = this.countdownTicks > 0 ? 'countdown' : 'running';
+    this.ticks = 0;
+    this.countTicks = 0;
+    this.tracker.reset();
+    this.hitCount = 0;
+    this.fallCount = 0;
+    this.stuckTicks = 0;
+    copyPose(this.stage.spawn, this.respawnPose);
+    this.progress.reset(this.stage.data.spawnIndex);
+    this.clearEvents();
+  }
+
+  private clearEvents(): void {
+    const e = this.events;
+    e.countdown = -1;
+    e.gate = -1;
+    e.gateResult = 'ignored';
+    e.finished = false;
+    e.respawned = false;
+    e.fellThrough = false;
+  }
+
+  /** Start of a fixed tick, before the vehicle update. */
+  preTick(): void {
+    this.clearEvents();
+    if (this.phase === 'countdown') {
+      const before = this.countdownTicks - this.countTicks;
+      this.countTicks++;
+      const left = this.countdownTicks - this.countTicks;
+      const secBefore = Math.ceil((before * CONFIG.physics.step) - 1e-9);
+      const secNow = Math.ceil((left * CONFIG.physics.step) - 1e-9);
+      if (this.countTicks === 1) this.events.countdown = secBefore;
+      else if (secNow !== secBefore) this.events.countdown = secNow;
+      if (left <= 0) {
+        this.phase = 'running';
+        this.events.countdown = 0;
+      }
+    }
+  }
+
+  /** Called from drainCollisionEvents (collect only; act in postTick). */
+  onCollision(h1: number, h2: number, started: boolean, carA: number, carB: number): void {
+    if (!started || this.hitCount >= MAX_HITS) return;
+    let other = -1;
+    if (h1 === carA || h1 === carB) other = h2;
+    else if (h2 === carA || h2 === carB) other = h1;
+    if (other < 0) return;
+    const g = this.stage.gateByHandle.get(other);
+    if (g === undefined) return;
+    this.hits[this.hitCount++] = g;
+  }
+
+  /** After the physics step and the event drain. */
+  postTick(v: Vehicle): void {
+    if (this.phase === 'running') this.ticks++;
+    for (let k = 0; k < this.hitCount; k++) {
+      if (this.phase !== 'running') break;
+      const g = this.hits[k] ?? -1;
+      const r = this.tracker.pass(g, this.ticks);
+      if (r === 'ignored') continue;
+      this.events.gate = g;
+      this.events.gateResult = r;
+      this.stage.respawnAtGate(g, this.respawnPose);
+      if (r === 'finish') {
+        this.phase = 'finished';
+        this.events.finished = true;
+      }
+    }
+    this.hitCount = 0;
+    const p = v.currPos;
+    this.progress.update(p.x, p.z);
+    const ground = terrainHeightAt(this.stage.terrain, p.x, p.z);
+    const fell = p.y < ground - CONFIG.race.fallThroughM;
+    const lost = p.y < this.stage.terrain.minH - CONFIG.stage.killBelowM;
+    const offTrack = this.progress.edge > CONFIG.race.offTrackM;
+    if (this.stuckTicksMax > 0 && this.phase === 'running') {
+      this.stuckTicks = Math.abs(v.speed) < CONFIG.race.aiStuckSpeed ? this.stuckTicks + 1 : 0;
+    }
+    if (fell || lost || offTrack || v.events.autoRight || (this.stuckTicksMax > 0 && this.stuckTicks >= this.stuckTicksMax)) {
+      if (fell) {
+        this.fallCount++;
+        this.events.fellThrough = true;
+      }
+      this.respawn(v);
+    }
+  }
+
+  respawn(v: Vehicle): void {
+    v.respawn(this.respawnPose);
+    this.stuckTicks = 0;
+    this.progress.update(v.currPos.x, v.currPos.z);
+    this.events.respawned = true;
+  }
+}
+
+export function copyPose(a: Pose, b: Pose): Pose {
+  b.pos.x = a.pos.x;
+  b.pos.y = a.pos.y;
+  b.pos.z = a.pos.z;
+  b.rot.x = a.rot.x;
+  b.rot.y = a.rot.y;
+  b.rot.z = a.rot.z;
+  b.rot.w = a.rot.w;
+  return b;
+}
