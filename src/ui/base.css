@@ -28,6 +28,7 @@ html, body {
   padding: 6px 10px;
   border: 2px solid #fff4e0;
   pointer-events: none;
+  z-index: 10;
 }
 .fatal {
   position: fixed;
@@ -39,4 +40,26 @@ html, body {
   color: #fff4e0;
   font: 700 20px system-ui, sans-serif;
   z-index: 1000;
+}
+/* In-car hood overlay (hood hanging): the bent panel's underside, with a torn top edge. */
+.hood-overlay {
+  position: fixed;
+  left: -6%;
+  right: -6%;
+  bottom: 0;
+  height: 75vh;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.25s;
+  transform: translateY(100%);
+  transform-origin: 20% 100%;
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--hood, #c0392b) 70%, #ffb070 30%) 0 1.2%, transparent 1.2%),
+    linear-gradient(180deg, color-mix(in srgb, var(--hood, #c0392b) 50%, #3a1436 50%), #0b0712 70%);
+  clip-path: polygon(0 4%, 9% 1%, 18% 3.5%, 31% 0.5%, 44% 2.5%, 52% 0, 63% 3%, 74% 1%, 86% 4%, 100% 1.5%, 100% 100%, 0 100%);
+  will-change: transform;
+  z-index: 5;
+}
+.hood-overlay.on {
+  opacity: 0.94;
 }

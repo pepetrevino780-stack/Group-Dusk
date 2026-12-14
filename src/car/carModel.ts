@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { CONFIG } from '../config';
 import type { CarId } from '../types';
 import { getCarDef } from './carDefs';
+import { SIL, carLayout, type V3 } from './layout';
 
 export const REQUIRED_NODES = [
   'body', 'secondary', 'glass', 'hood', 'doorL', 'doorR', 'bumperF', 'bumperR',
@@ -24,29 +25,6 @@ export function assertCarNodes(root: THREE.Object3D, label: string): Record<CarN
   if (missing.length) throw new Error(`Car model "${label}" is missing required node(s): ${missing.join(', ')}`);
   return out as Record<CarNodeName, THREE.Object3D>;
 }
-
-/** Shape parameters per car (silhouette only; physics dims come from CONFIG.cars). */
-interface Silhouette {
-  cabinFront: number; // x of windscreen base
-  cabinRear: number; // x of rear window base
-  wsRun: number; // windscreen slope run
-  rearRun: number; // rear window slope run (negative = hatch overhang)
-  noseDrop: number; // how much the nose slopes down
-  tailUp: number;
-  wing: 0 | 1 | 2; // none / lip / big wing
-  flares: boolean;
-  lightPod: boolean;
-  scoop: boolean;
-}
-
-const SIL: Record<CarId, Silhouette> = {
-  comet: { cabinFront: 0.15, cabinRear: -1.15, wsRun: 0.55, rearRun: 0.35, noseDrop: 0.08, tailUp: 0.02, wing: 1, flares: false, lightPod: true, scoop: false },
-  lucciola: { cabinFront: 0.55, cabinRear: -0.7, wsRun: 0.6, rearRun: 0.2, noseDrop: 0.16, tailUp: 0.0, wing: 1, flares: true, lightPod: false, scoop: true },
-  ferro: { cabinFront: 0.6, cabinRear: -0.75, wsRun: 0.7, rearRun: 0.55, noseDrop: 0.18, tailUp: 0.04, wing: 2, flares: true, lightPod: true, scoop: true },
-  blitz: { cabinFront: 0.2, cabinRear: -1.0, wsRun: 0.5, rearRun: 0.15, noseDrop: 0.1, tailUp: 0.06, wing: 2, flares: true, lightPod: true, scoop: true },
-  zero: { cabinFront: 0.5, cabinRear: -0.85, wsRun: 0.62, rearRun: -0.1, noseDrop: 0.14, tailUp: 0.02, wing: 2, flares: true, lightPod: false, scoop: false },
-  kaze: { cabinFront: 0.25, cabinRear: -1.1, wsRun: 0.5, rearRun: 0.3, noseDrop: 0.1, tailUp: 0.05, wing: 2, flares: true, lightPod: true, scoop: true },
-};
 
 export interface CarMaterials {
   body: THREE.MeshStandardMaterial;
@@ -198,16 +176,20 @@ export function buildCarModel(carId: CarId, rimId: string, rimScale: number): Bu
   root.add(secondary);
 
   // Hood: pivot at the windscreen edge, panel extends forward.
+  const lay = carLayout(carId);
+  const at = (o: THREE.Object3D, p: V3): void => {
+    o.position.set(p.x, p.y, p.z);
+  };
   const hood = new THREE.Group();
   hood.name = 'hood';
-  hood.position.set(sil.cabinFront, yBelt, 0);
-  const hoodLen = xf - 0.35 - sil.cabinFront;
-  const hoodGeo = box(Math.max(0.3, hoodLen), 0.04, W * 0.9, Math.max(0.3, hoodLen) / 2, 0.005 - sil.noseDrop * 0.15, 0);
+  at(hood, lay.parts.hood.pivot);
+  const hoodLen = lay.hoodLen;
+  const hoodGeo = box(hoodLen, 0.04, W * 0.9, hoodLen / 2, 0.005 - sil.noseDrop * 0.15, 0);
   hood.add(mesh(hoodGeo, mats.body));
-  hood.add(mesh(box(Math.max(0.3, hoodLen) * 0.9, 0.012, 0.22, Math.max(0.3, hoodLen) / 2, 0.03 - sil.noseDrop * 0.15, 0), mats.secondary));
+  hood.add(mesh(box(hoodLen * 0.9, 0.012, 0.22, hoodLen / 2, 0.03 - sil.noseDrop * 0.15, 0), mats.secondary));
   if (sil.scoop) hood.add(mesh(box(0.35, 0.07, 0.4, hoodLen * 0.45, 0.05, 0), mats.trim));
   if (sil.lightPod) {
-    const podX = Math.max(0.3, hoodLen) - 0.1;
+    const podX = hoodLen - 0.1;
     hood.add(mesh(box(0.08, 0.16, W * 0.7, podX, 0.08 - sil.noseDrop * 0.15, 0), mats.trim));
     for (let i = 0; i < 4; i++) {
       const lamp = new THREE.CylinderGeometry(0.065, 0.065, 0.05, 8);
@@ -219,12 +201,12 @@ export function buildCarModel(carId: CarId, rimId: string, rimScale: number): Bu
   root.add(hood);
 
   // Doors: pivot at the front edge, panel extends backward.
-  const doorLen = Math.min(1.1, sil.cabinFront - sil.cabinRear - 0.1);
-  const doorH = yBelt - (yb + 0.12);
+  const doorLen = lay.doorLen;
+  const doorH = lay.doorH;
   for (const [name, side] of [['doorL', -1], ['doorR', 1]] as const) {
     const door = new THREE.Group();
     door.name = name;
-    door.position.set(sil.cabinFront - 0.05, yb + 0.12, side * (W / 2 + 0.006));
+    at(door, lay.parts[name].pivot);
     door.add(mesh(box(doorLen, doorH, 0.03, -doorLen / 2, doorH / 2, 0), mats.body));
     door.add(mesh(box(doorLen * 0.95, 0.1, 0.035, -doorLen / 2, stripeY - (yb + 0.12), side * 0.004), mats.secondary));
     door.add(mesh(box(0.14, 0.03, 0.04, -doorLen * 0.8, doorH * 0.8, side * 0.01), mats.trim));
@@ -234,14 +216,14 @@ export function buildCarModel(carId: CarId, rimId: string, rimScale: number): Bu
   // Bumpers + lights.
   const bumperF = new THREE.Group();
   bumperF.name = 'bumperF';
-  bumperF.position.set(xf, yb + 0.12, 0);
+  at(bumperF, lay.parts.bumperF.pivot);
   bumperF.add(mesh(box(0.14, 0.18, W * 1.0, 0.03, 0, 0), mats.trim));
   for (const side of [-1, 1]) bumperF.add(mesh(box(0.05, 0.1, 0.26, -0.02, 0.2, side * W * 0.33), mats.headlight));
   root.add(bumperF);
 
   const bumperR = new THREE.Group();
   bumperR.name = 'bumperR';
-  bumperR.position.set(xr, yb + 0.12, 0);
+  at(bumperR, lay.parts.bumperR.pivot);
   bumperR.add(mesh(box(0.14, 0.18, W * 1.0, -0.03, 0, 0), mats.trim));
   for (const side of [-1, 1]) bumperR.add(mesh(box(0.05, 0.1, 0.3, 0.02, 0.24, side * W * 0.32), mats.taillight));
   root.add(bumperR);

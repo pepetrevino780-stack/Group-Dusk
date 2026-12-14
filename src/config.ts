@@ -137,8 +137,77 @@ export const CONFIG = {
     armourPerL: 0.08,
     massPerL: -0.02,
   },
-  damage: { eventThresholdN: 15000, k: 0.002, detachImpulse: 40, maxDebris: 20 },
-  fx: { hitStopForce: 60000, slowMoScale: 0.4, slowMoAirS: 0.6, slowMoDurS: 0.45, hitStopS: 0.06 },
+  damage: {
+    eventThresholdN: 15000,
+    // Spec start value k = 0.002 detached every part on a 10 km/h tap: Rapier reports contact
+    // force = impulse / step, ~16 kN per km/h for a rigid stop (probe, NOTES "Damage").
+    k: 0.00004,
+    detachImpulse: 40,
+    maxDebris: 20,
+    // --- additions (see NOTES.md "Damage") ---
+    damageThresholdN: 120_000, // the (f - threshold) term; below this a hit does no damage
+    hangingBelow: 50,
+    partMassKg: 8,
+    detachUpImpulse: 26, // spec "+ up * 2" left a front-hit hood flying through the cabin
+    spinImpulse: 2.5, // max random torque impulse per axis (seeded)
+    engineShare: 0.35, // share of every hit that also damages the engine
+    engineMaxLoss: 0.1, // engine force -10% at 0 engine health
+    hoodDetachedTopSpeedMul: 0.98,
+    frontPullAbove: 0.6, // front damage fraction (hood + bumperF)
+    steerPullRad: 0.05,
+    sideDot: 0.6, // |local x| above this = front / rear hit
+    verticalDot: 0.7, // |local y| above this = roof / underbody hit: engine damage only
+    verticalEngineMul: 0.3,
+    smokeAbove: 0.2, // engine damage fraction where smoke starts
+    maxHitsPerTick: 32,
+    rngSeed: 0x0dd5ea1, // spin RNG (re-seeded on restart so crashes replay identically)
+    partFriction: 0.6,
+    partRestitution: 0.25,
+    partLinearDamping: 0.05,
+    partAngularDamping: 0.4,
+    minHalfExtent: 0.03, // thin panels get a slightly thicker collider (no tunnelling)
+    // Hinges: limits in rad for the joint's free axis; spring pulls toward closed.
+    hinge: {
+      hood: { open: 1.35, stiffness: 0, damping: 1.5 },
+      door: { open: 1.2, stiffness: 6, damping: 1.2 },
+      bumper: { open: 1.1, stiffness: 0, damping: 0.8 },
+    },
+    // A hanging hood flaps in the wind: lift = k * v^2 * (1 + flutter * sin(t * rate)).
+    hoodLiftK: 0.1,
+    hoodFlutter: 0.8,
+    hoodFlutterRate: 0.9, // rad per tick
+    crashCooldownTicks: 6, // analytics / trauma at most once per 100 ms
+    crashTraumaDiv: 2_500_000,
+    crashTraumaMax: 0.8,
+  },
+  fx: {
+    // Spec start 60000 N would hit-stop on a 4 km/h bump (see damage.k note): ~75 km/h head-on.
+    hitStopForce: 1_200_000,
+    slowMoScale: 0.4,
+    slowMoAirS: 0.6,
+    slowMoDurS: 0.45,
+    hitStopS: 0.06,
+  },
+  hoodOverlay: {
+    height: 0.75, // element height as a fraction of the viewport (must match .hood-overlay)
+    baseCover: 0.14, // screen fraction covered with the hood just loose
+    openCover: 0.5, // extra cover when flapped fully open
+    tiltDeg: 3,
+    minDelta: 0.004,
+  },
+  smoke: {
+    max: 160,
+    perSecond: 26, // at full engine damage
+    life: 1.8,
+    size: 0.9,
+    grow: 1.6,
+    up: 1.4,
+    spread: 0.5,
+    alpha: 0.42,
+    drag: 1.2,
+    gravity: 0.6,
+    color: 0x3a3442,
+  },
   particles: {
     dustMax: 700,
     dustPerMeter: 0.55, // particles per metre travelled per grounded wheel (rear wheels)
@@ -205,7 +274,7 @@ export const CONFIG = {
     shakeMaxOffset: 0.35, // m at trauma 1
     shakeMaxRoll: 0.05, // rad at trauma 1
   },
-  analytics: { forceMediumN: 30_000, forceHeavyN: 80_000 },
+  analytics: { forceMediumN: 500_000, forceHeavyN: 1_200_000 },
   input: {
     steerRampUp: 4, // /s
     steerReturn: 6, // /s
@@ -237,7 +306,7 @@ export const CONFIG = {
     },
     skid: { freqBase: 420, freqPerMs: 22, q: 3, gain: 0.3, slipForFull: 8, minSlip: 2 },
     landing: { impactForFull: 14000, gain: 0.9 },
-    crash: { minIntervalS: 0.1, mediumN: 35_000, heavyN: 80_000 },
+    crash: { minIntervalS: 0.1, minN: 120_000, mediumN: 500_000, heavyN: 1_200_000 }, // contact force (see damage.k)
     duckDrivingDb: -6,
     duckVoiceDb: -12,
   },
