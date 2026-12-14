@@ -12,7 +12,8 @@
     "lint": "tsc --noEmit && node scripts/check.mjs",
     "check": "node scripts/check.mjs",
     "assets": "node scripts/assets.mjs",
-    "size": "node scripts/size.mjs"
+    "size": "node scripts/size.mjs",
+    "probe": "vitest run --config vitest.probe.config.ts --reporter=verbose"
   },
   "devDependencies": {
     "@gltf-transform/cli": "4.5.1",

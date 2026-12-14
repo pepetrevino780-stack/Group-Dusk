@@ -1,72 +1,106 @@
-// Phase 1: empty scene with a lit cube and the fixed-step loop running.
-import * as THREE from 'three';
+// Phase 2: driving prototype on the test ground.
+import './ui/base.css';
 import { CONFIG } from './config';
 import { FixedLoop } from './core/loop';
+import { InputManager } from './core/input';
+import { createPhysicsWorld, initRapier } from './core/physics';
+import { Vehicle } from './car/vehicle';
+import { CarVisual } from './car/carVisual';
+import { defaultSetup } from './car/setup';
+import { buildTestGround } from './stage/testGround';
+import { buildTestGroundVisual } from './stage/testGroundVisual';
+import { createRenderContext } from './render/renderer';
+import { CameraRig } from './camera/cameras';
+import { track, useDefaultSink } from './game/analytics';
 
-const app = document.getElementById('app');
-if (!app) throw new Error('#app missing');
+async function boot(): Promise<void> {
+  const app = document.getElementById('app');
+  if (!app) throw new Error('#app missing');
+  useDefaultSink(import.meta.env.DEV);
 
-const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, CONFIG.quality.high.pixelRatioCap));
-renderer.setSize(window.innerWidth, window.innerHeight);
-renderer.setClearColor(CONFIG.render.clearColor);
-renderer.shadowMap.enabled = true;
-app.appendChild(renderer.domElement);
+  await initRapier(); // MUST finish before any RAPIER.* call
+  const rc = createRenderContext(app, 'high', () => {
+    const msg = document.createElement('div');
+    msg.className = 'fatal';
+    msg.textContent = 'Graphics context lost. Please reload the page.';
+    document.body.appendChild(msg);
+  });
+  const pw = createPhysicsWorld();
+  const ground = buildTestGround(pw);
+  buildTestGroundVisual(rc.scene, ground);
 
-const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(
-  CONFIG.camera.fovMin,
-  window.innerWidth / window.innerHeight,
-  CONFIG.render.near,
-  CONFIG.render.far,
-);
-camera.position.set(3, 2.5, 4);
-camera.lookAt(0, 0, 0);
+  const setup = defaultSetup('comet');
+  const vehicle = new Vehicle({ world: pw.world, surfaces: pw.surfaces, setup, spawn: ground.spawn });
+  const visual = new CarVisual(setup.carId, setup.look);
+  rc.scene.add(visual.root);
 
-scene.add(new THREE.HemisphereLight(0xffc89a, 0x3a1d5c, 0.8));
-const sun = new THREE.DirectionalLight(0xffb070, 2.2);
-sun.position.set(5, 6, 3);
-sun.castShadow = true;
-scene.add(sun);
+  const input = new InputManager();
+  input.attach(window);
+  const rig = new CameraRig(rc.camera);
+  rig.setWorld(pw.world);
+  const camTarget = { object: visual.root, eye: visual.node('seat_eye'), speed: 0 };
 
-const s = CONFIG.phase1.cubeSize;
-const cube = new THREE.Mesh(
-  new THREE.BoxGeometry(s, s, s),
-  new THREE.MeshStandardMaterial({ color: CONFIG.phase1.cubeColor, flatShading: true }),
-);
-cube.castShadow = true;
-scene.add(cube);
-const floor = new THREE.Mesh(new THREE.PlaneGeometry(20, 20), new THREE.MeshStandardMaterial({ color: 0x3a1d5c }));
-floor.rotation.x = -Math.PI / 2;
-floor.position.y = -s;
-floor.receiveShadow = true;
-scene.add(floor);
+  const hud = document.createElement('div');
+  hud.className = 'dev-hud';
+  document.body.appendChild(hud);
+  let lastHud = '';
 
-let angle = 0;
-let prevAngle = 0;
-const loop = new FixedLoop({
-  savePrevTransforms: () => {
-    prevAngle = angle;
-  },
-  pollInput: () => {},
-  fixedUpdate: (step) => {
-    angle += CONFIG.phase1.cubeSpinRadPerS * step;
-  },
-  stepPhysics: () => {},
-  drainEvents: () => {},
-  postPhysics: () => {},
-  render: (_dt, alpha) => {
-    const a = prevAngle + (angle - prevAngle) * alpha;
-    cube.rotation.set(a * 0.5, a, 0);
-    renderer.render(scene, camera);
-  },
+  const loop = new FixedLoop({
+    savePrevTransforms: () => vehicle.savePrev(),
+    pollInput: () => {
+      input.poll(CONFIG.physics.step);
+    },
+    fixedUpdate: (step) => {
+      const s = input.state;
+      if (s.resetPressed) {
+        vehicle.reset(ground.spawn);
+        rig.snap();
+        track('stage_restart', { stageId: 'test-ground', atPercent: 0 });
+      }
+      if (s.cameraPressed) rig.cycleMode();
+      vehicle.fixedUpdate(s, step);
+      if (vehicle.events.autoRight) {
+        vehicle.respawn(ground.spawn);
+        rig.snap();
+      }
+      if (vehicle.events.landingImpact > 0) {
+        const fx = CONFIG.cameraFx;
+        rig.addTrauma(Math.min(fx.landingTraumaMax, vehicle.events.landingImpact / fx.landingTraumaDiv));
+      }
+    },
+    stepPhysics: () => pw.world.step(pw.eventQueue),
+    drainEvents: () => {
+      pw.eventQueue.drainContactForceEvents(() => {});
+      pw.eventQueue.drainCollisionEvents(() => {});
+    },
+    postPhysics: () => vehicle.captureCurrent(),
+    render: (dt, alpha) => {
+      visual.updateFromVehicle(vehicle, alpha);
+      camTarget.speed = Math.abs(vehicle.speed);
+      rig.update(dt, camTarget);
+      rc.followShadow(visual.root.position.x, visual.root.position.y, visual.root.position.z);
+      const text = `${Math.round(Math.abs(vehicle.speed) * 3.6)} km/h  G${vehicle.gear}  [W/S/A/D, Space, R restart, C camera]`;
+      if (text !== lastHud) {
+        hud.textContent = text;
+        lastHud = text;
+      }
+      rc.renderer.render(rc.scene, rc.camera);
+    },
+  });
+
+  window.addEventListener('resize', () => rc.resize());
+  document.addEventListener('visibilitychange', () => {
+    loop.paused = document.hidden;
+    if (!document.hidden) loop.resetAccumulator();
+    input.clear();
+  });
+  document.getElementById('boot')?.classList.add('hide');
+  track('session_start', { firstSession: true, device: 'desktop', quality: 'high' });
+  loop.start();
+}
+
+boot().catch((e: unknown) => {
+  console.error(e);
+  const msg = document.querySelector('#boot .msg');
+  if (msg) msg.textContent = 'FAILED TO START — PLEASE RELOAD';
 });
-
-window.addEventListener('resize', () => {
-  camera.aspect = window.innerWidth / window.innerHeight;
-  camera.updateProjectionMatrix();
-  renderer.setSize(window.innerWidth, window.innerHeight);
-});
-
-document.getElementById('boot')?.classList.add('hide');
-loop.start();

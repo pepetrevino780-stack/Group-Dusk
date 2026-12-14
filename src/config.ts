@@ -1,12 +1,54 @@
 // ALL tuning values live here (CLAUDE.md rule 0.3 and section 15). No magic numbers elsewhere.
 
 export const CONFIG = {
-  physics: { step: 1 / 60, gravity: -9.81 },
+  physics: {
+    step: 1 / 60,
+    gravity: -9.81,
+    /** Bumped when vehicle/physics behaviour changes; ghosts from older versions are "legacy". */
+    version: 1,
+  },
   loop: {
     maxFrameS: 0.25, // clamp after tab switch (spiral-of-death guard)
     accEpsilonS: 1e-7, // float tolerance in the accumulator
   },
-  handling: { steerRate: 6, downforceK: 1.2, airControl: 900, antiFlipTorque: 1500, autoRightAfterS: 1.5 },
+  handling: {
+    steerRate: 6,
+    downforceK: 1.2,
+    airControl: 900,
+    antiFlipTorque: 1500,
+    autoRightAfterS: 1.5,
+    // --- additions (see NOTES.md) ---
+    maxSteerLow: 0.6, // rad at standstill
+    maxSteerHigh: 0.15, // rad at vmax
+    /** Global multiplier on the car table's engineForce (spec values felt sluggish, see NOTES). */
+    engineForceScale: 2.4,
+    reverseMax: 0.3,
+    reverseBelowSpeed: 0.5, // m/s
+    handbrakeRearGripMul: 0.5, // spec value
+    dragK: 0.42, // N per (m/s)^2 aerodynamic drag
+    rollingResistanceN: 180, // applied as a light brake when coasting
+    airYawShare: 0.6, // air steer -> yaw vs roll split
+    airRollShare: 0.4,
+    antiFlipRollDeg: 60,
+    autoRightUpDot: 0.3,
+    autoRightMaxSpeed: 2,
+    linearDamping: 0.02,
+    angularDamping: 0.35,
+    inertiaScale: { x: 2.2, y: 1.15, z: 1.6 }, // chassis local: roll, yaw, pitch
+    offroadGripMul: 0.8,
+    maxSuspensionForcePerKg: 45,
+    cabinHeight: 0.5,
+    respawnLift: 0.6, // m above stored checkpoint pose
+    throttleLossMinSpeed: 4, // m/s; below this, throttle does not cost rear grip (launches)
+    // Yaw-rate assist: steering sets a target yaw rate = steer * min(yawRateMaxLow, yawLatAcc / v)
+    // * car.rotation; a P controller nudges the chassis toward it (see NOTES "Handling").
+    yawAssistGain: 3.4, // N*m per kg per (rad/s) of yaw-rate error
+    yawLatAcc: 13, // m/s^2 lateral budget used for the target yaw rate
+    yawRateMaxLow: 1.6, // rad/s cap at low speed
+    yawAssistFullSpeed: 10, // m/s at which the assist reaches full strength
+    driftLimitK: 30, // N*m per kg per rad beyond the car's driftMaxDeg
+    driftLimitMinSpeed: 5,
+  },
   suspension: {
     stiffness: 30,
     compression: 4.4,
@@ -21,9 +63,119 @@ export const CONFIG = {
     tarmac: { gravel: 0.8, tarmac: 1, snow: 0.7 },
     snow: { gravel: 0.85, tarmac: 0.75, snow: 1 },
   },
+  /** Surface base friction (multiplies the tyre table); snow/ice is slippery whatever the tyre. */
+  surfaceGrip: { gravel: 0.8, tarmac: 1.08, snow: 0.62 },
+  /**
+   * The 6 cars (CLAUDE.md section 8). massKg / engineForce / vmax are the spec starting values.
+   * layout MR => lower COM and COM 0.2 m rearward; shortWheelbase => wheels at +-1.1 m.
+   */
+  cars: {
+    comet: {
+      name: 'Hartwell Comet', layout: 'FR', drive: 'RWD', massKg: 1000, engineForce: 2600, vmax: 46,
+      turbo: false, supercharged: false, lagS: 0, lagMin: 1, wheelX: 1.3, unlockGolds: 0, eraMul: 1,
+      baseGrip: 1.5, gripFront: 1.0, gripRear: 0.9, driftMaxDeg: 26, rotation: 1.0, throttleRearLoss: 0.26, gravelMul: 1.0, brakeForce: 9500, handbrakeForce: 5200,
+      comOffsetY: -0.1, comShiftX: 0, dims: { hx: 1.95, hy: 0.3, hz: 0.8 }, track: 0.78,
+      personality: 'Forgiving, throttle slides. Starter.',
+    },
+    lucciola: {
+      name: 'Vesper Lucciola', layout: 'MR', drive: 'RWD', massKg: 950, engineForce: 3000, vmax: 50,
+      turbo: false, supercharged: false, lagS: 0, lagMin: 1, wheelX: 1.1, unlockGolds: 6, eraMul: 1.5,
+      baseGrip: 1.52, gripFront: 1.04, gripRear: 0.84, driftMaxDeg: 36, rotation: 1.3, throttleRearLoss: 0.32, gravelMul: 1.0, brakeForce: 9800, handbrakeForce: 5000,
+      comOffsetY: -0.14, comShiftX: -0.2, dims: { hx: 1.8, hy: 0.3, hz: 0.8 }, track: 0.78,
+      personality: 'Twitchy, snap oversteer',
+    },
+    ferro: {
+      name: 'Vesper Ferro', layout: 'MR', drive: 'RWD', massKg: 1000, engineForce: 3300, vmax: 53,
+      turbo: false, supercharged: true, lagS: 0, lagMin: 1, wheelX: 1.3, unlockGolds: 12, eraMul: 1.5,
+      baseGrip: 1.55, gripFront: 1.0, gripRear: 0.88, driftMaxDeg: 30, rotation: 1.1, throttleRearLoss: 0.36, gravelMul: 0.9, brakeForce: 10200, handbrakeForce: 5200,
+      comOffsetY: -0.14, comShiftX: -0.2, dims: { hx: 1.95, hy: 0.3, hz: 0.82 }, track: 0.8,
+      personality: 'Instant power, loose on gravel',
+    },
+    blitz: {
+      name: 'Kessler Blitz', layout: 'FR', drive: 'AWD', massKg: 1150, engineForce: 3600, vmax: 55,
+      turbo: true, supercharged: false, lagS: 0.8, lagMin: 0.4, wheelX: 1.3, unlockGolds: 18, eraMul: 2.25,
+      baseGrip: 1.68, gripFront: 0.92, gripRear: 1.0, driftMaxDeg: 12, rotation: 0.55, throttleRearLoss: 0.08, gravelMul: 1.0, brakeForce: 11500, handbrakeForce: 6000,
+      comOffsetY: -0.1, comShiftX: 0, dims: { hx: 2.0, hy: 0.32, hz: 0.84 }, track: 0.82,
+      personality: 'Huge grip, understeer',
+    },
+    zero: {
+      name: 'Marceau Zero', layout: 'MR', drive: 'AWD', massKg: 950, engineForce: 3600, vmax: 56,
+      turbo: true, supercharged: false, lagS: 0.5, lagMin: 0.45, wheelX: 1.3, unlockGolds: 24, eraMul: 2.25,
+      baseGrip: 1.62, gripFront: 1.0, gripRear: 0.93, driftMaxDeg: 22, rotation: 1.0, throttleRearLoss: 0.26, gravelMul: 1.0, brakeForce: 11000, handbrakeForce: 5400,
+      comOffsetY: -0.14, comShiftX: -0.2, dims: { hx: 1.9, hy: 0.3, hz: 0.82 }, track: 0.8,
+      personality: 'Agile all-rounder',
+    },
+    kaze: {
+      name: 'Hoshi Kaze', layout: 'FR', drive: 'AWD', massKg: 1200, engineForce: 3700, vmax: 57,
+      turbo: true, supercharged: false, lagS: 0.4, lagMin: 0.5, wheelX: 1.3, unlockGolds: 30, eraMul: 3.0,
+      baseGrip: 1.66, gripFront: 1.0, gripRear: 0.96, driftMaxDeg: 18, rotation: 0.8, throttleRearLoss: 0.2, gravelMul: 1.0, brakeForce: 12000, handbrakeForce: 6200,
+      comOffsetY: -0.11, comShiftX: 0, dims: { hx: 2.05, hy: 0.32, hz: 0.85 }, track: 0.82,
+      personality: 'Stable, fast everywhere',
+    },
+  },
+  vehicleExtra: {
+    reverseMaxSpeed: 9, // m/s
+    turboDropRateMul: 2, // boost bleeds off this much faster than it builds
+    saturationRatio: 0.98, // friction-circle usage counted as sliding
+    saturationSlipBonus: 2.5, // m/s added to slip when a tyre is saturated
+    rpmAfterShift: 0.55,
+  },
+  drivetrain: {
+    awdFrontShare: 0.4,
+    gears: 5,
+    /** Upper speed of each gear as a fraction of vmax. */
+    gearTop: [0.22, 0.4, 0.58, 0.78, 1.0],
+    idleRpmNorm: 0.12,
+  },
+  upgrades: {
+    maxLevel: 5,
+    engineForcePerL: 0.05,
+    topSpeedPerL: 0.03,
+    suspensionPerL: 0.06,
+    gripPerL: 0.04,
+    brakesPerL: 0.06,
+    armourPerL: 0.08,
+    massPerL: -0.02,
+  },
   damage: { eventThresholdN: 15000, k: 0.002, detachImpulse: 40, maxDebris: 20 },
   fx: { hitStopForce: 60000, slowMoScale: 0.4, slowMoAirS: 0.6, slowMoDurS: 0.45 },
-  camera: { chaseDist: 6, chaseHeight: 2.2, fovMin: 60, fovMax: 80 },
+  camera: {
+    chaseDist: 6,
+    chaseHeight: 2.2,
+    fovMin: 60,
+    fovMax: 80,
+    fovSpeedRef: 40, // m/s at which FOV reaches fovMax
+    posK: 6, // pos.lerp(target, 1 - exp(-posK * dt))
+    lookK: 10,
+    fovDamp: 3,
+    fovEpsilon: 0.01,
+    lookAhead: 2.5, // m in front of the car to look at
+    lookHeight: 0.9,
+    collisionPad: 0.3,
+    swayMax: 0.05,
+    swayK: 0.012, // m per (m/s^2) lateral acceleration
+    swaySpring: 18,
+    bumperOffset: { x: 2.05, y: 0.25 },
+    incarFov: 72,
+    bumperFov: 74,
+    swayDamping: 8,
+    teleportDistSq: 25,
+  },
+  cameraFx: {
+    traumaDecay: 1.5, // per second
+    landingTraumaDiv: 30000, // landing adds clamp(impact / div, 0, landingTraumaMax)
+    landingTraumaMax: 0.6,
+    reduceMotionShake: 0.2,
+    shakeFreq: 38,
+    shakeMaxOffset: 0.35, // m at trauma 1
+    shakeMaxRoll: 0.05, // rad at trauma 1
+  },
+  analytics: { forceMediumN: 30_000, forceHeavyN: 80_000 },
+  input: {
+    steerRampUp: 4, // /s
+    steerReturn: 6, // /s
+    deadzone: 0.15,
+  },
   ghost: { sampleHz: 20, storageBudgetBytes: 700_000 },
   ads: { firstAdAfterS: 120, midgameSpacingS: 180 },
   quality: {
@@ -35,12 +187,71 @@ export const CONFIG = {
     far: 1400,
     clearColor: 0x1a1030,
     toneMappingExposure: 1.0,
+    shadowFrustum: 45, // half-size of the sun shadow camera around the car (m)
+    sunDistance: 120,
+    shadowBias: -0.0005,
+    shadowNormalBias: 0.09,
   },
-  phase1: {
-    cubeSize: 1.5,
-    cubeSpinRadPerS: 0.8,
-    cubeColor: 0xff7a3d,
+  /** Dusk palettes per biome (CLAUDE.md section 21): forest orange->purple, desert red->pink,
+   *  snow blue->magenta (darkest). */
+  sky: {
+    forest: { top: 0x24104f, mid: 0x7b2869, horizon: 0xff8a3d, ground: 0x2a1640, sun: 0xffd27a, sunLight: 0xffb070, hemiSky: 0xffc89a, hemiGround: 0x3a1d5c, fog: 0xc0566a, sunIntensity: 2.4, hemiIntensity: 0.85, exposure: 1.0 },
+    desert: { top: 0x3a0a2a, mid: 0xa4204d, horizon: 0xff8aa2, ground: 0x3a1430, sun: 0xffe08a, sunLight: 0xffa080, hemiSky: 0xffb0a0, hemiGround: 0x4a1a3a, fog: 0xd0607a, sunIntensity: 2.6, hemiIntensity: 0.8, exposure: 1.0 },
+    snow: { top: 0x070a2a, mid: 0x2a2470, horizon: 0xb04cc0, ground: 0x1a1640, sun: 0xffc0e0, sunLight: 0xd8a0ff, hemiSky: 0xa0a8ff, hemiGround: 0x2a2050, fog: 0x6a3a90, sunIntensity: 1.8, hemiIntensity: 0.9, exposure: 0.95 },
+    sunElevationDeg: 7,
+    sunSizeDeg: 9,
+    sunStripes: 7,
+    fogNear: 90,
+    fogFar: 900,
+  },
+  carModel: {
+    bodyBottom: -0.42, // y of the body floor in chassis space (ground is ~-0.63)
+    beltline: 0.18,
+    roof: 0.62,
+    wheelWidth: 0.26,
+    tyreColor: 0x1d1a24,
+    trimColor: 0x231c2e,
+    glassColor: 0x2a2140,
+    headlightColor: 0xfff1c0,
+    taillightColor: 0xff3050,
+    seatEye: { x: -0.15, y: 0.45, z: -0.3 },
+  },
+  testGround: {
+    size: 400,
+    ramps: [
+      { x: 40, z: 0, len: 12, width: 8, height: 2.2, yaw: 0 },
+      { x: 0, z: -60, len: 10, width: 8, height: 1.6, yaw: 1.5708 },
+      { x: -70, z: 30, len: 14, width: 10, height: 3.0, yaw: 3.1416 },
+    ],
+    walls: [
+      { x: 100, z: 50, hx: 1, hy: 1.5, hz: 20 },
+      { x: -40, z: -100, hx: 25, hy: 1.5, hz: 1 },
+    ],
+    spawn: { x: 0, y: 1.2, z: 0, yaw: 0 },
   },
 } as const;
 
 export type QualityPreset = keyof typeof CONFIG.quality;
+
+/** Collision groups (membership << 16 | filter). See NOTES.md "Collision groups". */
+export const GROUP = {
+  WORLD: 1 << 0,
+  CAR: 1 << 1,
+  DEBRIS: 1 << 2,
+  AI: 1 << 3,
+  SENSOR: 1 << 4,
+} as const;
+
+export function groups(membership: number, filter: number): number {
+  return ((membership & 0xffff) << 16) | (filter & 0xffff);
+}
+
+export const COLLISION = {
+  world: groups(GROUP.WORLD, 0xffff),
+  car: groups(GROUP.CAR, GROUP.WORLD | GROUP.AI | GROUP.SENSOR),
+  ai: groups(GROUP.AI, GROUP.WORLD | GROUP.CAR | GROUP.AI),
+  debris: groups(GROUP.DEBRIS, GROUP.WORLD | GROUP.DEBRIS),
+  sensor: groups(GROUP.SENSOR, GROUP.CAR),
+  /** Wheel rays and camera rays: hit only the world (never car, debris, ghosts, sensors). */
+  worldQuery: groups(GROUP.CAR, GROUP.WORLD),
+} as const;

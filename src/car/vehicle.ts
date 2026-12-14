@@ -1,0 +1,578 @@
+// Rapier raycast vehicle + arcade assists (CLAUDE.md section 7).
+// Uses three.js MATH classes only (no rendering), so it runs headless in Vitest.
+import { Quaternion, Vector3 } from 'three';
+import { COLLISION, CONFIG } from '../config';
+import { RAPIER, type SurfaceRegistry } from '../core/physics';
+import type { CarSetup, InputState, Surface } from '../types';
+import { getCarDef, type CarDef } from './carDefs';
+import { upgradeMultipliers, type UpgradeMul } from './upgrades';
+
+export interface Vec3Like {
+  x: number;
+  y: number;
+  z: number;
+}
+export interface QuatLike {
+  x: number;
+  y: number;
+  z: number;
+  w: number;
+}
+export interface Pose {
+  pos: Vec3Like;
+  rot: QuatLike;
+}
+
+export function poseFromYaw(x: number, y: number, z: number, yaw: number): Pose {
+  // yaw about +Y; yaw 0 = facing +X.
+  return { pos: { x, y, z }, rot: { x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) } };
+}
+
+/** Per-tick events the session reads after fixedUpdate (reused object, no allocation). */
+export interface VehicleEvents {
+  /** > 0 on the tick the car lands after being airborne: momentum-based impact (kg*m/s). */
+  landingImpact: number;
+  /** Airtime (s) of the jump that just ended (set together with landingImpact). */
+  airTimeOnLand: number;
+  tookOff: boolean;
+  /** Upside-down and slow for autoRightAfterS: session must respawn at last checkpoint. */
+  autoRight: boolean;
+  shifted: boolean;
+}
+
+/** Damage / gameplay modifiers written by the damage system. Cosmetics never touch these. */
+export interface VehicleMods {
+  topSpeedMul: number;
+  engineMul: number;
+  steerOffset: number; // rad, + = pulls right
+}
+
+const H = CONFIG.handling;
+const S = CONFIG.suspension;
+
+// Module-level scratch objects (rule 0.7: no allocation in the hot path).
+const _q = new Quaternion();
+const _fwd = new Vector3();
+const _up = new Vector3();
+const _right = new Vector3();
+const _tmp = new Vector3();
+const _lin = new Vector3();
+const _ang = new Vector3();
+const _r = new Vector3();
+const _pv = new Vector3();
+const _axle = new Vector3();
+const _rv = { x: 0, y: 0, z: 0 }; // reusable plain vector for Rapier setters
+const _rq = { x: 0, y: 0, z: 0, w: 1 };
+const _rapVec = { x: 0, y: 0, z: 0 };
+const _rapRot = { x: 0, y: 0, z: 0, w: 1 };
+const _rapVec2 = { x: 0, y: 0, z: 0 };
+const _rapVec3 = { x: 0, y: 0, z: 0 };
+
+function clamp(v: number, lo: number, hi: number): number {
+  return v < lo ? lo : v > hi ? hi : v;
+}
+function lerp(a: number, b: number, t: number): number {
+  return a + (b - a) * t;
+}
+function moveToward(cur: number, target: number, maxDelta: number): number {
+  if (Math.abs(target - cur) <= maxDelta) return target;
+  return cur + Math.sign(target - cur) * maxDelta;
+}
+
+export interface VehicleOptions {
+  world: RAPIER.World;
+  surfaces: SurfaceRegistry;
+  setup: CarSetup;
+  spawn: Pose;
+  /** AI cars use a different collision group so the player can bump them. */
+  isAI?: boolean;
+}
+
+export class Vehicle {
+  readonly def: CarDef;
+  readonly setup: CarSetup;
+  readonly mul: UpgradeMul;
+  readonly chassis: RAPIER.RigidBody;
+  readonly collider: RAPIER.Collider;
+  readonly cabin: RAPIER.Collider;
+  readonly vc: RAPIER.DynamicRayCastVehicleController;
+  readonly massKg: number;
+  readonly mods: VehicleMods = { topSpeedMul: 1, engineMul: 1, steerOffset: 0 };
+  readonly events: VehicleEvents = { landingImpact: 0, airTimeOnLand: 0, tookOff: false, autoRight: false, shifted: false };
+
+  private readonly world: RAPIER.World;
+  private readonly surfaces: SurfaceRegistry;
+  private readonly filterGroups: number;
+
+  // Driving state
+  steerAngle = 0;
+  turboLag = 1;
+  speed = 0;
+  airTime = 0;
+  upsideDownTime = 0;
+  groundedCount = 4;
+  gear = 1;
+  rpmNorm: number = CONFIG.drivetrain.idleRpmNorm;
+  throttle = 0;
+  brake = 0;
+  handbrake = false;
+  private lastAirVy = 0;
+  /** Effective (applied) top speed, m/s. */
+  vmaxEff = 0;
+  readonly wheelSurface: Surface[] = ['gravel', 'gravel', 'gravel', 'gravel'];
+  readonly wheelOffroad: boolean[] = [false, false, false, false];
+  readonly wheelContact: boolean[] = [true, true, true, true];
+  /** Skid amount per wheel (m/s of lateral slip, + saturation bonus). */
+  readonly wheelSlip = new Float32Array(4);
+  private readonly wheelGrip = new Float32Array(4);
+
+  // Interpolation state
+  readonly prevPos = new Vector3();
+  readonly currPos = new Vector3();
+  readonly prevQuat = new Quaternion();
+  readonly currQuat = new Quaternion();
+  readonly prevWheelRot = new Float32Array(4);
+  readonly currWheelRot = new Float32Array(4);
+  readonly prevSusp = new Float32Array(4);
+  readonly currSusp = new Float32Array(4);
+  readonly prevSteer = new Float32Array(4);
+  readonly currSteer = new Float32Array(4);
+
+  constructor(opts: VehicleOptions) {
+    this.world = opts.world;
+    this.surfaces = opts.surfaces;
+    this.setup = opts.setup;
+    this.def = getCarDef(opts.setup.carId);
+    this.mul = upgradeMultipliers(opts.setup.upgrades, opts.setup.chassisChoice);
+    const c = this.def.cfg;
+    this.massKg = c.massKg * this.mul.mass;
+    this.filterGroups = COLLISION.worldQuery;
+
+    const p = opts.spawn.pos;
+    const bodyDesc = RAPIER.RigidBodyDesc.dynamic()
+      .setTranslation(p.x, p.y, p.z)
+      .setRotation(opts.spawn.rot)
+      .setCanSleep(false)
+      .setAdditionalMass(0)
+      .setLinearDamping(H.linearDamping)
+      .setAngularDamping(H.angularDamping)
+      .setCcdEnabled(true);
+    this.chassis = this.world.createRigidBody(bodyDesc);
+
+    const d = c.dims;
+    // Principal inertia of the box, scaled up on roll/pitch for arcade stability (see NOTES).
+    const m = this.massKg;
+    const ix = (m / 12) * (4 * d.hy * d.hy + 4 * d.hz * d.hz) * H.inertiaScale.x;
+    const iy = (m / 12) * (4 * d.hx * d.hx + 4 * d.hz * d.hz) * H.inertiaScale.y;
+    const iz = (m / 12) * (4 * d.hx * d.hx + 4 * d.hy * d.hy) * H.inertiaScale.z;
+    const colDesc = RAPIER.ColliderDesc.cuboid(d.hx, d.hy, d.hz)
+      .setMassProperties(m, { x: 0, y: 0, z: 0 }, { x: ix, y: iy, z: iz }, { x: 0, y: 0, z: 0, w: 1 })
+      .setTranslation(c.comShiftX, c.comOffsetY, 0) // low (and for MR, rearward) centre of mass
+      .setFriction(0.6)
+      .setRestitution(0.1)
+      .setCollisionGroups(opts.isAI ? COLLISION.ai : COLLISION.car)
+      .setActiveEvents(RAPIER.ActiveEvents.CONTACT_FORCE_EVENTS | RAPIER.ActiveEvents.COLLISION_EVENTS)
+      .setContactForceEventThreshold(CONFIG.damage.eventThresholdN);
+    this.collider = this.world.createCollider(colDesc, this.chassis);
+
+    // Massless cabin so the car rests on its roof instead of sinking into the ground.
+    const cabinDesc = RAPIER.ColliderDesc.cuboid(d.hx * 0.55, H.cabinHeight / 2, d.hz * 0.85)
+      .setMass(0)
+      .setTranslation(-d.hx * 0.1, c.comOffsetY + d.hy + H.cabinHeight / 2, 0)
+      .setFriction(0.5)
+      .setCollisionGroups(opts.isAI ? COLLISION.ai : COLLISION.car)
+      .setActiveEvents(RAPIER.ActiveEvents.CONTACT_FORCE_EVENTS)
+      .setContactForceEventThreshold(CONFIG.damage.eventThresholdN);
+    this.cabin = this.world.createCollider(cabinDesc, this.chassis);
+
+    this.vc = this.world.createVehicleController(this.chassis);
+    // Rapier 0.21: positive engine force drives along +X only with axle +Z (verified by probe;
+    // the spec's (0,0,-1) drives backwards). See NOTES.md.
+    for (const w of this.def.wheels) {
+      this.vc.addWheel(w.pos, { x: 0, y: -1, z: 0 }, { x: 0, y: 0, z: 1 }, w.restLength, w.radius);
+    }
+    const sm = this.mul.suspension;
+    for (let i = 0; i < 4; i++) {
+      this.vc.setWheelSuspensionStiffness(i, S.stiffness * sm);
+      this.vc.setWheelSuspensionCompression(i, S.compression * sm);
+      this.vc.setWheelSuspensionRelaxation(i, S.relaxation * sm);
+      this.vc.setWheelMaxSuspensionTravel(i, S.maxTravel);
+      this.vc.setWheelMaxSuspensionForce(i, this.massKg * H.maxSuspensionForcePerKg);
+      this.vc.setWheelSideFrictionStiffness(i, S.sideFriction);
+      this.wheelGrip[i] = this.gripFor(i, 'gravel', 1);
+      this.vc.setWheelFrictionSlip(i, this.wheelGrip[i] ?? 1);
+    }
+    this.vmaxEff = c.vmax * this.mul.topSpeed;
+    this.captureCurrent();
+    this.savePrev();
+  }
+
+  /** Friction slip = baseGrip * upgradeMul.grip * tyreGrip[tyre][surface] (+ surface, axle bias). */
+  private gripFor(i: number, surface: Surface, mul: number): number {
+    const c = this.def.cfg;
+    const w = this.def.wheels[i];
+    const axle = w && w.front ? c.gripFront : c.gripRear;
+    const carSurf = surface === 'gravel' ? c.gravelMul : 1;
+    return (
+      c.baseGrip *
+      this.mul.grip *
+      CONFIG.tyreGrip[this.setup.tyre][surface] *
+      CONFIG.surfaceGrip[surface] *
+      carSurf *
+      axle *
+      mul
+    );
+  }
+
+  fixedUpdate(input: InputState, dt: number): void {
+    const ev = this.events;
+    ev.landingImpact = 0;
+    ev.airTimeOnLand = 0;
+    ev.tookOff = false;
+    ev.autoRight = false;
+    ev.shifted = false;
+    const c = this.def.cfg;
+    const vc = this.vc;
+    const body = this.chassis;
+    body.resetForces(true);
+    body.resetTorques(true);
+
+    // 1. speed
+    const speed = vc.currentVehicleSpeed();
+    this.speed = speed;
+    const absV = Math.abs(speed);
+    const vmax = c.vmax * this.mul.topSpeed * this.mods.topSpeedMul;
+    this.vmaxEff = vmax;
+    this.throttle = input.throttle;
+    this.brake = input.brake;
+    this.handbrake = input.handbrake;
+
+    // 2. steering
+    const maxSteer = lerp(H.maxSteerLow, H.maxSteerHigh, clamp(absV / c.vmax, 0, 1));
+    const target = input.steer * maxSteer;
+    this.steerAngle = moveToward(this.steerAngle, target, H.steerRate * dt);
+    // Rapier: a positive wheel steering angle turns LEFT. Input +1 = right, so negate ONCE here.
+    const wheelAngle = -(this.steerAngle + this.mods.steerOffset);
+    vc.setWheelSteering(0, wheelAngle);
+    vc.setWheelSteering(1, wheelAngle);
+
+    // 3. engine
+    const baseForce = c.engineForce * H.engineForceScale * this.mul.engine * this.mods.engineMul;
+    let engine = input.throttle * baseForce * this.turboLag;
+    if (speed >= vmax) engine = 0;
+
+    // 4. brake / reverse (Rapier ignores a wheel's brake while its engine force is non-zero)
+    let brakeImpulse = 0;
+    if (input.brake > 0) {
+      if (speed > H.reverseBelowSpeed) {
+        brakeImpulse = (input.brake * c.brakeForce * this.mul.brakes * dt) / 4;
+        engine = 0;
+      } else if (speed > -CONFIG.vehicleExtra.reverseMaxSpeed) {
+        engine -= input.brake * baseForce * H.reverseMax;
+      }
+    }
+    if (engine === 0 && brakeImpulse === 0) brakeImpulse = (H.rollingResistanceN * dt) / 4;
+
+    // 5. handbrake + per-wheel forces and grip
+    const hb = input.handbrake;
+    for (let i = 0; i < 4; i++) {
+      const w = this.def.wheels[i];
+      if (!w) continue;
+      const rear = !w.front;
+      let f = engine * w.driveShare;
+      let b = brakeImpulse;
+      let grip = this.wheelGrip[i] ?? 1;
+      // Power oversteer: throttle on a rear-driven axle costs rear lateral grip.
+      if (rear && w.driveShare > 0 && absV > H.throttleLossMinSpeed) grip *= 1 - c.throttleRearLoss * input.throttle;
+      if (hb && rear) {
+        f = 0;
+        b = (c.handbrakeForce * dt) / 2;
+        grip *= H.handbrakeRearGripMul;
+      }
+      vc.setWheelEngineForce(i, f);
+      vc.setWheelBrake(i, f !== 0 ? 0 : b);
+      vc.setWheelFrictionSlip(i, grip);
+    }
+
+    // 6. raycasts only hit the WORLD group (never own chassis, debris, ghosts, AI, sensors)
+    vc.updateVehicle(dt, RAPIER.QueryFilterFlags.EXCLUDE_SENSORS, this.filterGroups);
+
+    // Read contacts/surfaces for next tick's grip.
+    let grounded = 0;
+    for (let i = 0; i < 4; i++) {
+      const contact = vc.wheelIsInContact(i);
+      this.wheelContact[i] = contact;
+      if (contact) {
+        grounded++;
+        const g = vc.wheelGroundObject(i);
+        if (g) {
+          const info = this.surfaces.get(g.handle);
+          this.wheelSurface[i] = info.surface;
+          this.wheelOffroad[i] = info.offroad;
+          this.wheelGrip[i] = this.gripFor(i, info.surface, info.mul);
+        }
+      }
+    }
+    const wasGrounded = this.groundedCount > 0;
+    this.groundedCount = grounded;
+
+    // 7. arcade assists
+    const r = body.rotation(_rapRot);
+    _q.set(r.x, r.y, r.z, r.w);
+    _fwd.set(1, 0, 0).applyQuaternion(_q);
+    _up.set(0, 1, 0).applyQuaternion(_q);
+    _right.set(0, 0, 1).applyQuaternion(_q);
+    const lv = body.linvel(_rapVec);
+    _lin.set(lv.x, lv.y, lv.z);
+
+    // Downforce along chassis -Y (only with wheels on the ground, so it never pushes an
+    // upside-down car into the sky).
+    if (grounded > 0) {
+      const df = H.downforceK * speed * speed;
+      _tmp.copy(_up).multiplyScalar(-df);
+      this.addForce(_tmp);
+    }
+    // Aerodynamic drag (Rapier vehicles have none).
+    const linLen = _lin.length();
+    if (linLen > 0.01) {
+      _tmp.copy(_lin).multiplyScalar(-H.dragK * linLen);
+      this.addForce(_tmp);
+    }
+
+    if (grounded === 0) {
+      // Air control in chassis space: x = roll (+ = right side down), y = yaw (+ = left),
+      // z = pitch (+ = nose up). Throttle tips the nose down, brake lifts it.
+      const a = H.airControl;
+      _tmp.set(input.steer * a * H.airRollShare, -input.steer * a * H.airYawShare, (input.brake - input.throttle) * a);
+      _tmp.applyQuaternion(_q);
+      this.addTorque(_tmp);
+    }
+
+    // Yaw-rate assist + drift limiter. The spec steering angles saturate the front tyres at
+    // speed (Rapier's tyre model is grip-then-slide), so the chassis is nudged toward a target
+    // yaw rate, and slides beyond the car's drift angle are pulled back. See NOTES "Handling".
+    if (grounded >= 2 && linLen > 1) {
+      const av0 = body.angvel(_rapVec2);
+      const yawRate = av0.x * _up.x + av0.y * _up.y + av0.z * _up.z; // + = turning left
+      const ramp = clamp(absV / H.yawAssistFullSpeed, 0, 1);
+      const maxYaw = Math.min(H.yawRateMaxLow, H.yawLatAcc / Math.max(absV, 1)) * c.rotation;
+      const targetYaw = -input.steer * maxYaw * (speed < 0 ? -1 : 1);
+      let tau = (targetYaw - yawRate) * H.yawAssistGain * this.massKg * ramp;
+      if (linLen > H.driftLimitMinSpeed) {
+        const vf = _lin.dot(_fwd);
+        const vr = _lin.dot(_right);
+        const beta = Math.atan2(vr, Math.abs(vf)); // + = travelling to the right of the nose
+        const excess = Math.abs(beta) - (c.driftMaxDeg * Math.PI) / 180;
+        if (excess > 0) tau += -Math.sign(beta) * excess * H.driftLimitK * this.massKg;
+      }
+      _tmp.copy(_up).multiplyScalar(tau);
+      this.addTorque(_tmp);
+    }
+
+    // Anti-flip: roll angle around the forward axis.
+    const roll = Math.atan2(-_right.y, _up.y);
+    if (Math.abs(roll) > (H.antiFlipRollDeg * Math.PI) / 180 && grounded <= 1) {
+      _tmp.set(-Math.sign(roll) * H.antiFlipTorque, 0, 0).applyQuaternion(_q);
+      this.addTorque(_tmp);
+    }
+
+    // Auto-right
+    if (_up.y < H.autoRightUpDot && absV < H.autoRightMaxSpeed) {
+      this.upsideDownTime += dt;
+      if (this.upsideDownTime >= H.autoRightAfterS) {
+        ev.autoRight = true;
+        this.upsideDownTime = 0;
+      }
+    } else {
+      this.upsideDownTime = 0;
+    }
+
+    // Air / landing tracking
+    if (grounded === 0) {
+      if (wasGrounded) ev.tookOff = true;
+      this.airTime += dt;
+      this.lastAirVy = _lin.y;
+    } else if (this.airTime > 0) {
+      ev.landingImpact = this.massKg * Math.max(0, -this.lastAirVy);
+      ev.airTimeOnLand = this.airTime;
+      this.airTime = 0;
+    }
+
+    // 8. turbo lag
+    if (c.turbo && c.lagS > 0) {
+      const rate = (1 - c.lagMin) / c.lagS;
+      if (input.throttle > 0.5) this.turboLag = Math.min(1, this.turboLag + rate * dt);
+      else this.turboLag = Math.max(c.lagMin, this.turboLag - rate * CONFIG.vehicleExtra.turboDropRateMul * dt);
+    } else {
+      this.turboLag = 1;
+    }
+
+    // Gear / rpm (audio + HUD only; does not change physics)
+    const prevGear = this.gear;
+    this.computeGear(absV, vmax);
+    if (this.gear !== prevGear) ev.shifted = true;
+
+    // Wheel slip for skidmarks / audio.
+    const av = body.angvel(_rapVec2);
+    _ang.set(av.x, av.y, av.z);
+    const bt = body.translation(_rapVec3);
+    for (let i = 0; i < 4; i++) {
+      if (!this.wheelContact[i]) {
+        this.wheelSlip[i] = 0;
+        continue;
+      }
+      const cp = vc.wheelContactPoint(i, _rv);
+      if (!cp) {
+        this.wheelSlip[i] = 0;
+        continue;
+      }
+      _r.set(cp.x - bt.x, cp.y - bt.y, cp.z - bt.z);
+      _pv.copy(_ang).cross(_r).add(_lin);
+      const st = vc.wheelSteering(i) ?? 0;
+      _axle.set(Math.sin(st), 0, Math.cos(st)).applyQuaternion(_q);
+      let slip = Math.abs(_pv.dot(_axle));
+      const fi = vc.wheelForwardImpulse(i) ?? 0;
+      const si = vc.wheelSideImpulse(i) ?? 0;
+      const sf = vc.wheelSuspensionForce(i) ?? 0;
+      const maxImp = sf * dt * (vc.wheelFrictionSlip(i) ?? 1);
+      if (maxImp > 0 && Math.hypot(fi, si) >= maxImp * CONFIG.vehicleExtra.saturationRatio) slip += CONFIG.vehicleExtra.saturationSlipBonus;
+      this.wheelSlip[i] = slip;
+    }
+  }
+
+  private computeGear(absV: number, vmax: number): void {
+    const tops = CONFIG.drivetrain.gearTop;
+    const frac = vmax > 0 ? absV / vmax : 0;
+    let g = 0;
+    while (g < tops.length - 1 && frac > (tops[g] ?? 1)) g++;
+    const lo = g === 0 ? 0 : (tops[g - 1] ?? 0);
+    const hi = tops[g] ?? 1;
+    const inGear = clamp((frac - lo) / Math.max(1e-6, hi - lo), 0, 1);
+    this.gear = g + 1;
+    const idle = CONFIG.drivetrain.idleRpmNorm;
+    const minInGear = g === 0 ? idle : CONFIG.vehicleExtra.rpmAfterShift;
+    this.rpmNorm = lerp(minInGear, 1, inGear) * (0.85 + 0.15 * this.throttle);
+    if (this.groundedCount === 0) this.rpmNorm = lerp(this.rpmNorm, this.throttle, 0.5);
+  }
+
+  private addForce(v: Vector3): void {
+    _rv.x = v.x;
+    _rv.y = v.y;
+    _rv.z = v.z;
+    this.chassis.addForce(_rv, true);
+  }
+  private addTorque(v: Vector3): void {
+    _rv.x = v.x;
+    _rv.y = v.y;
+    _rv.z = v.z;
+    this.chassis.addTorque(_rv, true);
+  }
+
+  /** Copy current interpolation state to previous (call before each physics tick). */
+  savePrev(): void {
+    this.prevPos.copy(this.currPos);
+    this.prevQuat.copy(this.currQuat);
+    this.prevWheelRot.set(this.currWheelRot);
+    this.prevSusp.set(this.currSusp);
+    this.prevSteer.set(this.currSteer);
+  }
+
+  /** Read body + wheel state after the physics step. */
+  captureCurrent(): void {
+    const t = this.chassis.translation(_rapVec);
+    this.currPos.set(t.x, t.y, t.z);
+    const r = this.chassis.rotation(_rapRot);
+    this.currQuat.set(r.x, r.y, r.z, r.w);
+    for (let i = 0; i < 4; i++) {
+      this.currWheelRot[i] = this.vc.wheelRotation(i) ?? 0;
+      this.currSusp[i] = this.vc.wheelSuspensionLength(i) ?? S.restLength;
+      this.currSteer[i] = this.vc.wheelSteering(i) ?? 0;
+    }
+  }
+
+  /** Teleport (restart / respawn). All setters use wakeUp = true. */
+  reset(pose: Pose): void {
+    _rv.x = pose.pos.x;
+    _rv.y = pose.pos.y;
+    _rv.z = pose.pos.z;
+    this.chassis.setTranslation(_rv, true);
+    _rq.x = pose.rot.x;
+    _rq.y = pose.rot.y;
+    _rq.z = pose.rot.z;
+    _rq.w = pose.rot.w;
+    this.chassis.setRotation(_rq, true);
+    _rv.x = 0;
+    _rv.y = 0;
+    _rv.z = 0;
+    this.chassis.setLinvel(_rv, true);
+    this.chassis.setAngvel(_rv, true);
+    this.chassis.resetForces(true);
+    this.chassis.resetTorques(true);
+    for (let i = 0; i < 4; i++) {
+      this.vc.setWheelEngineForce(i, 0);
+      this.vc.setWheelBrake(i, 0);
+      this.vc.setWheelSteering(i, 0);
+    }
+    this.steerAngle = 0;
+    this.turboLag = this.def.cfg.turbo ? this.def.cfg.lagMin : 1;
+    this.speed = 0;
+    this.airTime = 0;
+    this.upsideDownTime = 0;
+    this.groundedCount = 4;
+    this.lastAirVy = 0;
+    this.wheelSlip.fill(0);
+    this.captureCurrent();
+    this.savePrev();
+  }
+
+  /** Respawn at a stored checkpoint pose, lifted slightly to avoid ground penetration. */
+  respawn(pose: Pose): void {
+    _respawnPose.pos.x = pose.pos.x;
+    _respawnPose.pos.y = pose.pos.y + H.respawnLift;
+    _respawnPose.pos.z = pose.pos.z;
+    _respawnPose.rot.x = pose.rot.x;
+    _respawnPose.rot.y = pose.rot.y;
+    _respawnPose.rot.z = pose.rot.z;
+    _respawnPose.rot.w = pose.rot.w;
+    this.reset(_respawnPose);
+  }
+
+  /** Current pose (copied into out). */
+  getPose(out: Pose): Pose {
+    const t = this.chassis.translation(_rapVec);
+    const r = this.chassis.rotation(_rapRot);
+    out.pos.x = t.x;
+    out.pos.y = t.y;
+    out.pos.z = t.z;
+    out.rot.x = r.x;
+    out.rot.y = r.y;
+    out.rot.z = r.z;
+    out.rot.w = r.w;
+    return out;
+  }
+
+  isColliderMine(handle: number): boolean {
+    return handle === this.collider.handle || handle === this.cabin.handle;
+  }
+
+  dispose(): void {
+    this.world.removeVehicleController(this.vc);
+    this.world.removeRigidBody(this.chassis); // removes attached colliders too
+  }
+}
+
+const _respawnPose: Pose = { pos: { x: 0, y: 0, z: 0 }, rot: { x: 0, y: 0, z: 0, w: 1 } };
+
+export function makePose(): Pose {
+  return { pos: { x: 0, y: 0, z: 0 }, rot: { x: 0, y: 0, z: 0, w: 1 } };
+}
+export function copyPose(src: Pose, dst: Pose): Pose {
+  dst.pos.x = src.pos.x;
+  dst.pos.y = src.pos.y;
+  dst.pos.z = src.pos.z;
+  dst.rot.x = src.rot.x;
+  dst.rot.y = src.rot.y;
+  dst.rot.z = src.rot.z;
+  dst.rot.w = src.rot.w;
+  return dst;
+}
