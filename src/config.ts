@@ -310,7 +310,186 @@ export const CONFIG = {
     duckDrivingDb: -6,
     duckVoiceDb: -12,
   },
-  ghost: { sampleHz: 20, storageBudgetBytes: 700_000 },
+  ghost: {
+    sampleHz: 20,
+    storageBudgetBytes: 700_000,
+    // --- additions ---
+    recordEveryTicks: 3, // 60 Hz physics / 3 = 20 Hz
+    maxSeconds: 900, // recorder capacity (preallocated)
+    opacity: 0.4,
+  },
+  pace: {
+    cornerCurv: 0.004, // |curvature| above this = corner (1/m)
+    severityRadii: [15, 30, 50, 80, 130], // m: severity 1..5 below each, else 6
+    minCornerM: 6, // shorter curvature blips are ignored
+    longM: 60,
+    narrowLookM: 30,
+    narrowDropM: 1,
+    vertLookM: 20, // crest / jump flags look this far before the corner
+    crestVcurv: 0.012, // 1/m (negative vertical curvature)
+    jumpVcurv: 0.05,
+    leadS: 2.5, // show a note this many seconds ahead
+    minLeadM: 30,
+    keepAfterM: 4, // keep a note on screen just after its start
+    maxVisible: 2,
+  },
+  stage: {
+    sampleM: 1.5,
+    headingMaxDeg: 35,
+    segmentM: [40, 90],
+    heightMaxM: 6,
+    maxGrade: 0.12,
+    controlPoints: [12, 30],
+    clearanceM: 20, // centerline must not come within width + this of itself
+    maxAttempts: 60,
+    startStraightM: 70,
+    finishStraightM: 50,
+    spawnS: 6, // car spawn distance along the centerline
+    spawnLift: 1.0, // chassis origin above the road surface at spawn
+    startLineS: 14,
+    bankK: 3.0, // bank (rad) per curvature (1/m)
+    maxBankDeg: 8,
+    bankSmoothM: 18,
+    curvSmoothM: 6,
+    widthBlendM: 25, // narrow sections ease in/out over this
+    chunkM: 200, // road collider / surface chunk length
+    shoulderM: 1.0, // sloped shoulder strip each side of the road
+    shoulderDropM: 0.45,
+    roadAboveTerrainM: 0.15,
+    // Jumps: quadratic kicker up to the lip, then a gentle landing slope; base road flattened.
+    jumpLipM: 14,
+    jumpLandM: 26,
+    jumpFlatBeforeM: 12,
+    jumpFlatAfterM: 40,
+    jumpMaxBaseGrade: 0.03,
+    killBelowM: 12, // respawn if the car is this far under the lowest terrain point
+  },
+  terrain: {
+    cellM: 4,
+    maxCells: 300, // per side; cell size grows for very large stages
+    marginM: 120,
+    noiseScaleM: 190,
+    noiseAmpM: 16,
+    noiseOctaves: 4,
+    valleyBiasM: 3, // terrain sits slightly above the road far away (roads run in valleys)
+    // Spec blend: smoothstep(w/2 + 2, w/2 + 12, d). Both edges are moved out by one cell diagonal
+    // so a heightfield triangle spanning the road edge can never poke through the road.
+    blendNearM: 2,
+    blendFarM: 12,
+    meshChunkCells: 48,
+    baseSampleStepM: 24, // sparse road samples used for the far-field base height
+    baseSoftM: 30, // IDW softening distance
+    nearAmpMul: 0.25, // noise amplitude next to the road (ramps to 1 over rampM)
+    rampM: 60,
+    indexBinM: 16, // road spatial-hash bin size
+  },
+  trees: {
+    poissonR: { forest: 7.5, desert: 22, snow: 9 },
+    clearRoadM: 4, // reject within road half-width + this
+    corridorM: 130, // only scatter this far from the road (fog hides the rest)
+    colliderFromEdgeM: 12, // trees nearer than this to the road edge get cylinder colliders
+    trunkRadius: 0.35,
+    trunkHeight: 2.2,
+    scale: [0.8, 1.5],
+    sinkM: 0.15, // trunks start slightly below the ground
+    chunkM: 200, // one InstancedMesh per tree type per chunk of this size
+    candidates: 24, // Bridson attempts per active point
+    seedEveryM: 40, // Poisson seeds along both sides of the road
+  },
+  barriers: {
+    // Straw bales (soft-looking barrier): boxes stacked along the road edge.
+    baleLen: 1.3,
+    baleH: 0.6,
+    baleDepth: 0.7,
+    rows: 2,
+    offsetM: 1.5, // from the road edge to the bale centre
+  },
+  gates: {
+    spacingM: 250,
+    min: 3,
+    max: 10,
+    sensorHalfX: 1.2,
+    sensorHalfY: 4,
+    sensorMarginM: 10, // beyond the road edge each side (posts stand inside this)
+    respawnLift: 1.0, // stored gate pose above the road (the vehicle adds handling.respawnLift)
+    postOffsetM: 1.6, // gate posts this far beyond the road edge
+    postHalf: 0.18,
+    postH: 4.6,
+    bannerH: 0.9,
+  },
+  /** Stage colours per biome (two-tone low-poly, dusk-lit). Visual only. */
+  stageLook: {
+    forest: { low: 0x2f4a3a, high: 0x55703f, verge: 0x7a5238, noiseMix: 0.35, crownA: 0x2c5a3f, crownB: 0x4f7a3a, trunk: 0x5a3a2a, rock: 0x6a6070, snowCap: 0xf0f0ff },
+    desert: { low: 0xb8643f, high: 0xd89a5e, verge: 0xc98a5a, noiseMix: 0.4, crownA: 0x4a7a4a, crownB: 0x8a4a3a, trunk: 0x6a4a2a, rock: 0x8a4a3a, snowCap: 0xf0f0ff },
+    snow: { low: 0xc8d0f0, high: 0xeef0ff, verge: 0x9a9ab8, noiseMix: 0.25, crownA: 0x24464a, crownB: 0x6a6a8a, trunk: 0x4a3a3a, rock: 0x6a6a8a, snowCap: 0xf4f6ff },
+    road: {
+      gravel: { base: 0xb88a5a, track: 0x8f6644, speck: 0xd8b080 },
+      tarmac: { base: 0x4a4458, track: 0x3a3548, speck: 0x6a6478 },
+      snow: { base: 0xdfe4f8, track: 0xb8c0e0, speck: 0xffffff },
+    },
+    shoulderShade: 0.62, // vertex colour at the outer shoulder edge
+    roadTexPx: [64, 256],
+    gate: { post: 0x2b1055, bannerA: 0xff8a3d, bannerB: 0x7b2869, finishA: 0xffffff, finishB: 0x15101f },
+    bale: 0xe0b85a,
+  },
+  tutorial: {
+    steerAtM: 120, // step 2 trigger (first gentle bend)
+    noteLeadM: 70, // step 3: ~2.5 s before the first note at tutorial speed
+    jumpLeadM: 60,
+    jumpPassM: 40,
+    hairpinLeadM: 70,
+    barrierLeadM: 25,
+    cornerPassM: 45, // "corner passed" this far after a note starts
+    driveKmh: 10,
+    steerMin: 0.2,
+    steerS: 0.5,
+    airborneS: 0.15, // airtime that counts as "in the air" for step 4
+    weakHoodHealth: 58, // hood health in the soft-barrier zone (a light hit makes it hang)
+    fadeS: 0.6,
+  },
+  medals: {
+    goldMul: 1.05,
+    silverMul: 1.15,
+    bronzeMul: 1.3,
+    guaranteedBronzeMs: 3_600_000, // tutorial: every finish earns bronze
+  },
+  race: {
+    countdownS: 3,
+    splitShowS: 2,
+    finishCoastS: 1.2, // car keeps rolling (brakes on) after the finish line
+    finishBrake: 0.5, // brake applied automatically after the finish line
+    finishStopSpeed: 1.5, // below this (m/s) the handbrake holds the car instead (no reversing)
+    fallThroughM: 3, // safety net: respawn if the chassis is this far under the terrain
+    offTrackM: 40, // respawn at the last gate when this far beyond the road edge
+    aiStuckS: 2.5, // AI only: respawn after this long nearly stopped (section 13.6)
+    aiStuckSpeed: 1.0,
+  },
+  hud: {
+    stripHz: 10,
+    stripAheadM: 300,
+    stripLateralM: 60, // half-height of the strip in metres of lateral offset
+    tachoSteps: 64, // tacho arc redraws only when the step changes
+  },
+  ai: {
+    // Speed profile (section 13.6) and simple driver; tiers are used from phase 6.
+    gripUse: [0.8, 0.86, 0.91, 0.95, 0.985],
+    gravity: 9.81,
+    profileMu: 1.05, // effective lateral mu of a stock car on gravel (calibrated by probe)
+    accelLimit: 6, // m/s^2 forward pass
+    lookAheadK: 0.6,
+    lookAheadMin: 6,
+    pid: { kp: 0.5, ki: 0.05, kd: 0.02, iClamp: 1 },
+    minSpeed: 6,
+    insideFrac: 0.4, // racing line: up to 40% of half-width toward the inside
+    fullInsideCurv: 0.02, // curvature (1/m) at which the full inside offset is used
+    lineSmoothM: 24,
+    brakeLookS: 0.35, // target speed is read this far ahead (reaction)
+    sampleM: 1.5,
+  },
+  save: {
+    key: 'group-dusk-save',
+    debounceS: 2,
+  },
   ads: { firstAdAfterS: 120, midgameSpacingS: 180 },
   quality: {
     low: { pixelRatioCap: 1, shadowMap: 512, antialias: false, maxFullAI: 2, treeDensity: 0.5 },

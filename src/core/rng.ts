@@ -80,3 +80,16 @@ export function utcDateString(d: Date = new Date()): string {
 export function utcDayIndex(dateStr: string): number {
   return Math.floor(Date.parse(dateStr + 'T00:00:00Z') / 86_400_000);
 }
+
+/** FNV-style hash over the raw bytes of typed arrays (determinism tests: "same seed -> same stage"). */
+export function hashArrays(...arrays: Array<Float32Array | Uint32Array | Uint16Array>): number {
+  let h = 2166136261 >>> 0;
+  for (const a of arrays) {
+    const u = new Uint8Array(a.buffer, a.byteOffset, a.byteLength);
+    for (let i = 0; i < u.length; i++) {
+      h ^= u[i] ?? 0;
+      h = Math.imul(h, 16777619);
+    }
+  }
+  return h >>> 0;
+}
