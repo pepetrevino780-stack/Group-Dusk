@@ -124,11 +124,15 @@ export class Vehicle {
   readonly wheelContact: boolean[] = [true, true, true, true];
   /** Skid amount per wheel (m/s of lateral slip, + saturation bonus). */
   readonly wheelSlip = new Float32Array(4);
+  /** World-space contact point per wheel (x,y,z interleaved), valid when wheelContact[i]. */
+  readonly wheelContactPos = new Float32Array(12);
   private readonly wheelGrip = new Float32Array(4);
 
   // Interpolation state
   readonly prevPos = new Vector3();
   readonly currPos = new Vector3();
+  /** Linear velocity after the last step (world, m/s). */
+  readonly vel = new Vector3();
   readonly prevQuat = new Quaternion();
   readonly currQuat = new Quaternion();
   readonly prevWheelRot = new Float32Array(4);
@@ -426,6 +430,9 @@ export class Vehicle {
         this.wheelSlip[i] = 0;
         continue;
       }
+      this.wheelContactPos[i * 3] = cp.x;
+      this.wheelContactPos[i * 3 + 1] = cp.y;
+      this.wheelContactPos[i * 3 + 2] = cp.z;
       _r.set(cp.x - bt.x, cp.y - bt.y, cp.z - bt.z);
       _pv.copy(_ang).cross(_r).add(_lin);
       const st = vc.wheelSteering(i) ?? 0;
@@ -483,6 +490,8 @@ export class Vehicle {
     this.currPos.set(t.x, t.y, t.z);
     const r = this.chassis.rotation(_rapRot);
     this.currQuat.set(r.x, r.y, r.z, r.w);
+    const lv = this.chassis.linvel(_rapVec2);
+    this.vel.set(lv.x, lv.y, lv.z);
     for (let i = 0; i < 4; i++) {
       this.currWheelRot[i] = this.vc.wheelRotation(i) ?? 0;
       this.currSusp[i] = this.vc.wheelSuspensionLength(i) ?? S.restLength;

@@ -1,0 +1,39 @@
+// Player settings (stored inside SaveData.settings). Pure: no DOM.
+import type { CameraMode } from '../types';
+
+export interface Settings {
+  quality: 'low' | 'high';
+  units: 'kmh' | 'mph';
+  reduceMotion: boolean;
+  volume: number; // 0..1
+  camera: CameraMode;
+  autoAccel: boolean;
+  // --- additions (sections 22, 23, 25) ---
+  music: boolean;
+  musicWhileDriving: boolean;
+  voice: boolean; // co-driver speechSynthesis, off by default
+  colorBlind: boolean;
+  textSize: 100 | 125;
+  buttonSize: 'S' | 'M' | 'L';
+  leftHanded: boolean;
+  tilt: boolean;
+}
+
+export function defaultSettings(isMobile: boolean): Settings {
+  return {
+    quality: isMobile ? 'low' : 'high',
+    units: 'kmh',
+    reduceMotion: false,
+    volume: 0.8,
+    camera: 'chase',
+    autoAccel: isMobile,
+    music: true,
+    musicWhileDriving: true,
+    voice: false,
+    colorBlind: false,
+    textSize: 100,
+    buttonSize: 'M',
+    leftHanded: false,
+    tilt: false,
+  };
+}

@@ -97,3 +97,27 @@ rays use membership CAR / filter WORLD.
 
 ### Probes
 `npm run probe` runs `tests/probe/*.probe.test.ts` (prints handling metrics; not part of `npm test`).
+
+## Phase 3 — game feel
+
+- FOV kick (60→80° by speed, damped), trauma shake (landing adds `impact/30000`, capped 0.6,
+  decays 1.5/s), slow-mo once per jump after 0.6 s airtime (`timeScale 0.4` for 0.45 s real
+  time), hit-stop helper (used by damage in phase 4). Reduce motion: shake x0.2, no FOV kick,
+  no slow-mo, no hit-stop (`?reduceMotion` URL flag for testing until Settings UI exists).
+- `landingImpact` is momentum-based (`mass * max(0, -vy)` at touchdown, kg·m/s), so a 2 m drop
+  of a 1000 kg car is ~6300 → trauma 0.21.
+- Dust: pooled point sprites (700 max, scaled by quality `treeDensity`), colour by surface/biome;
+  tarmac only smokes while sliding. Skidmarks: one 4000-quad ring buffer, alpha by slip, partial
+  GPU uploads via `addUpdateRange`, fed from the fixed tick.
+- Audio is 100% synthesised with Web Audio (no downloaded files): engine = saw + sub-square
+  through a low-pass (cutoff opens with throttle), pitch `baseHz * (0.6 + 1.4 * rpmNorm)`,
+  shift dip 80 ms, turbo whistle + blow-off, supercharger whine (Ferro), seeded backfires on
+  lift-off; gravel/tarmac/snow rolling layers crossfaded per wheel; skid noise by slip; landing
+  thump. The AudioContext is created on the first pointerdown/keydown/touchend.
+  Sound "recipes" (frequencies/envelopes inside `fx/audio.ts`) are treated like asset data;
+  gains and thresholds are in `CONFIG.audio`.
+- Allocation check (acceptance): Chrome sampling heap profiler during 6 s of driving/drifting on
+  the dev build, with JIT inlining disabled for precise attribution. JS allocation ≈ 7 KB/s in
+  total, none from game logic: the rest is the browser's rAF callback (boxed timestamp), Rapier's
+  wasm boundary (boxed doubles) and three.js uniform internals. The per-tick `() => {}` drain
+  callbacks were replaced with a shared `noop`.

@@ -138,7 +138,42 @@ export const CONFIG = {
     massPerL: -0.02,
   },
   damage: { eventThresholdN: 15000, k: 0.002, detachImpulse: 40, maxDebris: 20 },
-  fx: { hitStopForce: 60000, slowMoScale: 0.4, slowMoAirS: 0.6, slowMoDurS: 0.45 },
+  fx: { hitStopForce: 60000, slowMoScale: 0.4, slowMoAirS: 0.6, slowMoDurS: 0.45, hitStopS: 0.06 },
+  particles: {
+    dustMax: 700,
+    dustPerMeter: 0.55, // particles per metre travelled per grounded wheel (rear wheels)
+    dustPerSlip: 6, // extra particles per second per m/s of slip
+    dustMinSpeed: 3,
+    dustLife: 1.5,
+    dustSize: 1.3,
+    dustGrow: 2.4, // size growth per second
+    dustUp: 1.1,
+    dustSpread: 1.4,
+    dustCarVelShare: 0.25,
+    dustAlpha: 0.36,
+    dustDrag: 1.6,
+    dustGravity: -0.6,
+    pointScale: 520, // gl_PointSize = size * pointScale / depth
+    colors: {
+      gravel: 0xc58a68,
+      tarmac: 0x9a90a8,
+      snow: 0xf2eeff,
+      desertGravel: 0xe6a873,
+    },
+    tarmacDustMinSlip: 3.5, // tarmac only smokes when sliding
+  },
+  skid: {
+    maxQuads: 4000,
+    width: 0.24,
+    minSlip: 2.2,
+    slipForFull: 7,
+    minSegment: 0.3,
+    maxSegment: 4,
+    lift: 0.03,
+    color: 0x1a1222,
+    snowColor: 0x8a86a8,
+    maxAlpha: 0.55,
+  },
   camera: {
     chaseDist: 6,
     chaseHeight: 2.2,
@@ -175,6 +210,36 @@ export const CONFIG = {
     steerRampUp: 4, // /s
     steerReturn: 6, // /s
     deadzone: 0.15,
+  },
+  audio: {
+    defaultVolume: 0.8,
+    rampS: 0.04, // setTargetAtTime time constant for continuous params
+    engine: {
+      baseHz: { comet: 46, lucciola: 58, ferro: 40, blitz: 44, zero: 52, kaze: 48 },
+      rateMin: 0.6, // playbackRate = rateMin + rateRange * rpmNorm (section 22)
+      rateRange: 1.4,
+      gainIdle: 0.16,
+      gainThrottle: 0.3,
+      lpOff: 650, // low-pass when off throttle
+      lpOn: 3600,
+      subMix: 0.45,
+      shiftDipS: 0.08,
+      shiftDipGain: 0.25,
+    },
+    turbo: { whistleHz: 2200, whistleRange: 1600, gain: 0.035, blowOffGain: 0.12 },
+    supercharger: { harmonic: 6, gain: 0.03 },
+    backfire: { rpmMin: 0.7, chance: 0.35, chancePerEngineLevel: 0.1, gain: 0.45 },
+    surface: {
+      gravel: { type: 'bandpass', freq: 950, q: 0.7, gain: 0.32 },
+      tarmac: { type: 'lowpass', freq: 260, q: 0.7, gain: 0.22 },
+      snow: { type: 'highpass', freq: 1700, q: 0.5, gain: 0.16 },
+      speedForFull: 30,
+    },
+    skid: { freqBase: 420, freqPerMs: 22, q: 3, gain: 0.3, slipForFull: 8, minSlip: 2 },
+    landing: { impactForFull: 14000, gain: 0.9 },
+    crash: { minIntervalS: 0.1, mediumN: 35_000, heavyN: 80_000 },
+    duckDrivingDb: -6,
+    duckVoiceDb: -12,
   },
   ghost: { sampleHz: 20, storageBudgetBytes: 700_000 },
   ads: { firstAdAfterS: 120, midgameSpacingS: 180 },
