@@ -1,0 +1,169 @@
+// Pooled point-sprite particle system (dust, smoke, snow powder, sparks).
+// All buffers are preallocated; emit()/update() never allocate.
+import * as THREE from 'three';
+import { CONFIG } from '../config';
+import { mulberry32 } from '../core/rng';
+
+const vert = /* glsl */ `
+attribute float aSize;
+attribute vec4 aColor;
+varying vec4 vColor;
+uniform float uScale;
+#include <fog_pars_vertex>
+void main() {
+  vColor = aColor;
+  vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+  gl_PointSize = aSize * uScale / max(0.1, -mvPosition.z);
+  gl_Position = projectionMatrix * mvPosition;
+  #include <fog_vertex>
+}`;
+
+const frag = /* glsl */ `
+varying vec4 vColor;
+#include <fog_pars_fragment>
+void main() {
+  vec2 d = gl_PointCoord - 0.5;
+  float r = dot(d, d) * 4.0;
+  if (r > 1.0) discard;
+  gl_FragColor = vec4(vColor.rgb, vColor.a * (1.0 - r));
+  #include <fog_fragment>
+}`;
+
+export interface ParticleOptions {
+  max: number;
+  additive?: boolean;
+  drag: number;
+  gravity: number;
+}
+
+export class Particles {
+  readonly points: THREE.Points;
+  private readonly max: number;
+  private readonly pos: Float32Array;
+  private readonly col: Float32Array;
+  private readonly size: Float32Array;
+  private readonly vel: Float32Array;
+  private readonly life: Float32Array;
+  private readonly maxLife: Float32Array;
+  private readonly baseAlpha: Float32Array;
+  private readonly grow: Float32Array;
+  private readonly geo: THREE.BufferGeometry;
+  private readonly mat: THREE.ShaderMaterial;
+  private readonly posAttr: THREE.BufferAttribute;
+  private readonly colAttr: THREE.BufferAttribute;
+  private readonly sizeAttr: THREE.BufferAttribute;
+  private readonly drag: number;
+  private readonly gravity: number;
+  private next = 0;
+  private alive = 0;
+  /** Visual-only RNG (not gameplay). */
+  readonly rand: () => number = mulberry32(0x5eed);
+
+  constructor(o: ParticleOptions) {
+    this.max = o.max;
+    this.drag = o.drag;
+    this.gravity = o.gravity;
+    this.pos = new Float32Array(o.max * 3);
+    this.col = new Float32Array(o.max * 4);
+    this.size = new Float32Array(o.max);
+    this.vel = new Float32Array(o.max * 3);
+    this.life = new Float32Array(o.max);
+    this.maxLife = new Float32Array(o.max);
+    this.baseAlpha = new Float32Array(o.max);
+    this.grow = new Float32Array(o.max);
+    this.geo = new THREE.BufferGeometry();
+    this.posAttr = new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage);
+    this.colAttr = new THREE.BufferAttribute(this.col, 4).setUsage(THREE.DynamicDrawUsage);
+    this.sizeAttr = new THREE.BufferAttribute(this.size, 1).setUsage(THREE.DynamicDrawUsage);
+    this.geo.setAttribute('position', this.posAttr);
+    this.geo.setAttribute('aColor', this.colAttr);
+    this.geo.setAttribute('aSize', this.sizeAttr);
+    this.mat = new THREE.ShaderMaterial({
+      vertexShader: vert,
+      fragmentShader: frag,
+      transparent: true,
+      depthWrite: false,
+      fog: true,
+      blending: o.additive ? THREE.AdditiveBlending : THREE.NormalBlending,
+      uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { uScale: { value: CONFIG.particles.pointScale } }]),
+    });
+    this.points = new THREE.Points(this.geo, this.mat);
+    this.points.frustumCulled = false;
+  }
+
+  emit(x: number, y: number, z: number, vx: number, vy: number, vz: number, life: number, size: number, color: THREE.Color, alpha: number, grow: number): void {
+    const i = this.next;
+    this.next = (this.next + 1) % this.max;
+    const i3 = i * 3;
+    this.pos[i3] = x;
+    this.pos[i3 + 1] = y;
+    this.pos[i3 + 2] = z;
+    this.vel[i3] = vx;
+    this.vel[i3 + 1] = vy;
+    this.vel[i3 + 2] = vz;
+    this.life[i] = life;
+    this.maxLife[i] = life;
+    this.size[i] = size;
+    this.grow[i] = grow;
+    this.baseAlpha[i] = alpha;
+    const i4 = i * 4;
+    this.col[i4] = color.r;
+    this.col[i4 + 1] = color.g;
+    this.col[i4 + 2] = color.b;
+    this.col[i4 + 3] = alpha;
+    if (this.alive < this.max) this.alive++;
+  }
+
+  update(dt: number): void {
+    if (this.alive === 0) return;
+    const damp = Math.exp(-this.drag * dt);
+    let any = false;
+    for (let i = 0; i < this.max; i++) {
+      const l = this.life[i] ?? 0;
+      if (l <= 0) continue;
+      any = true;
+      const nl = l - dt;
+      const i3 = i * 3;
+      const i4 = i * 4;
+      if (nl <= 0) {
+        this.life[i] = 0;
+        this.col[i4 + 3] = 0;
+        this.size[i] = 0;
+        continue;
+      }
+      this.life[i] = nl;
+      const vx = (this.vel[i3] ?? 0) * damp;
+      const vy = ((this.vel[i3 + 1] ?? 0) + this.gravity * dt) * damp;
+      const vz = (this.vel[i3 + 2] ?? 0) * damp;
+      this.vel[i3] = vx;
+      this.vel[i3 + 1] = vy;
+      this.vel[i3 + 2] = vz;
+      this.pos[i3] = (this.pos[i3] ?? 0) + vx * dt;
+      this.pos[i3 + 1] = (this.pos[i3 + 1] ?? 0) + vy * dt;
+      this.pos[i3 + 2] = (this.pos[i3 + 2] ?? 0) + vz * dt;
+      this.size[i] = (this.size[i] ?? 0) + (this.grow[i] ?? 0) * dt;
+      const t = nl / (this.maxLife[i] ?? 1);
+      this.col[i4 + 3] = (this.baseAlpha[i] ?? 0) * t * t;
+    }
+    if (!any) this.alive = 0;
+    this.posAttr.needsUpdate = true;
+    this.colAttr.needsUpdate = true;
+    this.sizeAttr.needsUpdate = true;
+  }
+
+  clear(): void {
+    this.life.fill(0);
+    this.col.fill(0);
+    this.size.fill(0);
+    this.alive = 0;
+    this.posAttr.needsUpdate = true;
+    this.colAttr.needsUpdate = true;
+    this.sizeAttr.needsUpdate = true;
+  }
+
+  dispose(): void {
+    this.points.removeFromParent();
+    this.geo.dispose();
+    this.mat.dispose();
+  }
+}
