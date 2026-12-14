@@ -171,6 +171,7 @@ export function placeBales(data: StageData, index: RoadIndex): Box[] {
   const B = CONFIG.barriers;
   const out: Box[] = [];
   for (const bz of data.params.barriers) {
+    if (bz.kind === 'rock') continue;
     const side = bz.side === 'R' ? 1 : -1;
     for (let s = bz.from; s < bz.to; s += B.baleLen) {
       const i = sampleNear(data, s + B.baleLen / 2);
@@ -188,6 +189,39 @@ export function placeBales(data: StageData, index: RoadIndex): Box[] {
       for (let row = 0; row < B.rows; row++) {
         out.push({ x, y: ground + B.baleH * (row + 0.5), z, yaw, hx: B.baleLen / 2 - 0.02, hy: B.baleH / 2, hz: B.baleDepth / 2 });
       }
+    }
+  }
+  return out;
+}
+
+/** Rock walls (canyon sections): big, slightly jumbled boulders along the verge. Seeded. */
+export function placeRocks(data: StageData, index: RoadIndex): Box[] {
+  const R = CONFIG.rockWalls;
+  const out: Box[] = [];
+  const rng = new Rng((data.params.def.seed ^ R.seedSalt) >>> 0);
+  const hit = makeRoadHit();
+  for (const bz of data.params.barriers) {
+    if (bz.kind !== 'rock') continue;
+    const side = bz.side === 'R' ? 1 : -1;
+    for (let s = bz.from; s < bz.to; s += R.spacingM) {
+      const i = sampleNear(data, s + R.spacingM / 2);
+      const w = data.width[i] ?? 0;
+      const hz = rng.range(R.depthM[0], R.depthM[1]) / 2;
+      // Taper: the first and last boulders of a wall stand further out, so a car running along
+      // the edge is guided in instead of hitting an end face.
+      const fromEnd = Math.min(s - bz.from, bz.to - s);
+      const taper = Math.max(0, 1 - fromEnd / R.taperM) * R.taperOutM;
+      const off = side * (w / 2 + R.offsetM + taper + hz);
+      const rx = data.right[i * 3] ?? 0;
+      const rz = data.right[i * 3 + 2] ?? 1;
+      const rl = Math.hypot(rx, rz) || 1;
+      const x = (data.pos[i * 3] ?? 0) + (rx / rl) * off;
+      const z = (data.pos[i * 3 + 2] ?? 0) + (rz / rl) * off;
+      index.nearest(x, z, 50, hit);
+      const ground = hit.planeY - CONFIG.stage.roadAboveTerrainM;
+      const hy = rng.range(R.heightM[0], R.heightM[1]) / 2;
+      const yaw = Math.atan2(-(data.tan[i * 3 + 2] ?? 0), data.tan[i * 3] ?? 1) + rng.signed() * R.yawJitter;
+      out.push({ x, y: ground + hy - R.sinkM, z, yaw, hx: R.lenM / 2, hy, hz });
     }
   }
   return out;

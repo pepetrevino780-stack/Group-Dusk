@@ -404,6 +404,18 @@ export const CONFIG = {
     rows: 2,
     offsetM: 1.5, // from the road edge to the bale centre
   },
+  rockWalls: {
+    spacingM: 2.4,
+    lenM: 2.9, // boulders overlap a little so the wall has no gaps
+    depthM: [1.6, 2.6],
+    heightM: [2.2, 4.2],
+    offsetM: 1.8, // from the road edge to the wall face
+    taperM: 10, // wall ends ease out over this length...
+    taperOutM: 2.5, // ...by this much
+    sinkM: 0.4,
+    yawJitter: 0.25,
+    seedSalt: 0x70c4,
+  },
   gates: {
     spacingM: 250,
     min: 3,
@@ -412,7 +424,7 @@ export const CONFIG = {
     sensorHalfY: 4,
     sensorMarginM: 10, // beyond the road edge each side (posts stand inside this)
     respawnLift: 1.0, // stored gate pose above the road (the vehicle adds handling.respawnLift)
-    postOffsetM: 1.6, // gate posts this far beyond the road edge
+    postOffsetM: 3.2, // gate posts this far beyond the road edge (room to run wide)
     postHalf: 0.18,
     postH: 4.6,
     bannerH: 0.9,
@@ -485,6 +497,88 @@ export const CONFIG = {
     lineSmoothM: 24,
     brakeLookS: 0.35, // target speed is read this far ahead (reaction)
     sampleM: 1.5,
+    // --- phase 6: personalities, mistakes, traction control ---
+    brakeMulBase: 0.9, // braking decel = mu g (brakeMulBase + (1 - base) * aggression)
+    lateZoneM: 60, // "brake late" mistake: braking zone length affected
+    minBrakeLookS: 0.15,
+    reactionLookMul: 0.5, // look-ahead shortened by reactionDelayS * this
+    tcSlipStart: 3, // m/s of driven-wheel slip where traction control starts cutting throttle
+    tcSlipRange: 5,
+    tcMinThrottle: 0.25,
+    offLineStartM: 1.2, // cross-track error where the driver starts slowing down
+    offLineRangeM: 3,
+    offLineSlow: 0.35, // max target-speed cut when far off the line
+  },
+  /** Coins, prices, rating (section 13.4). */
+  economy: {
+    finishCoins: 50,
+    medalBonus: { none: 0, bronze: 25, silver: 50, gold: 100, author: 150 },
+    tierMul: [1, 2, 3],
+    upgradeBase: 250,
+    upgradeGrowth: 1.45,
+    powerPartMul: 1.5, // engine + turbo cost more
+    ratingClasses: [
+      { cls: 'D', below: 110 },
+      { cls: 'C', below: 125 },
+      { cls: 'B', below: 140 },
+      { cls: 'A', below: 155 },
+    ],
+    topClass: 'S',
+    rewardedCoinMul: 2, // finish screen "2x coins"
+    challengeWinCoins: [80, 140, 220, 320, 450], // per tier
+    dailyRecordCoins: 60,
+    dailyRallyCoins: 150,
+    maxCoins: 1_000_000_000,
+  },
+  /** Progression gates (section 8, 21). See NOTES "Progression" for how medals/golds count. */
+  unlocks: {
+    medalPoints: { none: 0, bronze: 1, silver: 2, gold: 3, author: 4 },
+  },
+  shop: {
+    featuredCount: 4,
+    featuredDiscount: 0.2,
+    adTiers: [
+      { upTo: 400, ads: 1 },
+      { upTo: 800, ads: 2 },
+      { upTo: 1500, ads: 3 },
+    ],
+    maxAds: 3,
+  },
+  daily: {
+    rallyStages: 3,
+    freeRepairs: 1,
+    adRepairs: 1,
+    lengthM: [1100, 1500],
+    rallyLengthM: [900, 1300],
+    /** Author time = simulated profile time x this (calibrated against the autopilot). */
+    authorFromSimMul: 1.0,
+  },
+  challenge: {
+    tiers: 5,
+    racesPerTier: 4,
+    lossesForOffer: 3,
+    easierGripDrop: 0.03,
+    behindGripDropS: 10, // tiers 1-2 only: AI this far ahead -> gripUse -2% (hidden)
+    behindGripDrop: 0.02,
+    biorhythmAmp: 0.01,
+    biorhythmPeriodS: 100,
+    bubbleM: 150, // full physics within this distance of the player
+    bubbleHysteresisM: 15,
+    lateBrakeM: 15, // mistake: brake this much later
+    wideM: 1, // mistake: run this much wide
+    mistakeLenM: 60, // a "run wide" mistake lasts this far
+    mistakeLeadM: 15,
+    kinLateMul: 0.75, // kinematic mode: speed through a late-brake mistake corner
+    kinWideMul: 0.88,
+    kinAccel: 5, // m/s^2
+    kinPace: 1.0, // kinematic speed = profile x pace (calibrated vs the physics AI, NOTES)
+    reviveOncePerSession: true,
+    respawnBackM: 10, // AI respawn: back on its line this far behind, at rest
+    rideHeightM: 0.636, // chassis origin above the road surface at rest (measured: all 6 cars 0.635-0.636)
+    wakeLiftM: 0.08, // extra lift when a kinematic car wakes into full physics
+    kinSteerK: 9, // kinematic wheels: visual steer = line curvature x this
+    gridBackM: 9, // second grid row this far behind the first
+    gridSideFrac: 0.25, // grid slots at +-25% of the road width
   },
   save: {
     key: 'group-dusk-save',

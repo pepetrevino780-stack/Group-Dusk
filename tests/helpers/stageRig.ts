@@ -3,19 +3,17 @@ import { CONFIG } from '../../src/config';
 import { createPhysicsWorld, initRapier, type PhysicsWorld } from '../../src/core/physics';
 import { Vehicle } from '../../src/car/vehicle';
 import { defaultSetup } from '../../src/car/setup';
-import { getCarDef } from '../../src/car/carDefs';
 import { emptyInput } from '../../src/core/input';
 import { buildStagePhysics, type StagePhysics } from '../../src/stage/stagePhysics';
 import { getStage } from '../../src/stage/stages';
 import { RaceState } from '../../src/game/race';
-import { buildRacingLine } from '../../src/game/ai/racingLine';
-import { speedProfile } from '../../src/game/ai/speedProfile';
-import { AutoDriver } from '../../src/game/ai/driver';
+import type { AutoDriver } from '../../src/game/ai/driver';
+import { bestTyre, makeAutoDriver, planDriver } from '../../src/game/ai/aiSetup';
+import type { Personality } from '../../src/game/challenge';
 import { terrainHeightAt } from '../../src/stage/terrain';
 import type { CarId } from '../../src/types';
 
 const A = CONFIG.ai;
-const H = CONFIG.handling;
 
 export interface StageRig {
   pw: PhysicsWorld;
@@ -25,6 +23,10 @@ export interface StageRig {
   driver: AutoDriver;
   /** Lowest (chassis y - terrain y) seen. */
   minAboveTerrain: number;
+  /** Respawns since the last restart (stuck, off-track, auto-right, fall-through). */
+  respawns: number;
+  /** "reason@metres" per respawn. */
+  respawnLog: string[];
   tick(): void;
   /** Drive until finish or maxS; returns race ms or -1. */
   run(maxS: number): number;
@@ -38,6 +40,8 @@ export interface RigOptions {
   carId?: CarId;
   gripUse?: number;
   lineBias?: number;
+  personality?: Personality;
+  seed?: number;
 }
 
 const noop = (): void => {};
@@ -45,34 +49,26 @@ const noop = (): void => {};
 export async function makeStageRig(stageId: string, o: RigOptions = {}): Promise<StageRig> {
   await initRapier();
   const pw = createPhysicsWorld();
-  const stage = buildStagePhysics(pw, getStage(stageId));
+  const params = getStage(stageId);
+  const stage = buildStagePhysics(pw, params);
   const carId = o.carId ?? 'comet';
-  const def = getCarDef(carId);
-  const vehicle = new Vehicle({ world: pw.world, surfaces: pw.surfaces, setup: defaultSetup(carId), spawn: stage.spawn });
-  const race = new RaceState(stage, 0, CONFIG.race.aiStuckS);
   const d = stage.data;
+  const setup = { ...defaultSetup(carId), tyre: bestTyre(d) };
+  const vehicle = new Vehicle({ world: pw.world, surfaces: pw.surfaces, setup, spawn: stage.spawn, stageGripMul: params.gripMul ?? 1 });
+  const race = new RaceState(stage, 0, CONFIG.race.aiStuckS);
   const makeDriver = (gripUse: number, lineBias: number): AutoDriver => {
-    const line = buildRacingLine(d, {
-      insideFrac: A.insideFrac,
-      fullAtCurv: A.fullInsideCurv,
-      smoothSamples: Math.round(A.lineSmoothM / CONFIG.stage.sampleM / 2),
-      bias: lineBias,
-    });
-    const mu = A.profileMu * gripUse;
-    const profile = speedProfile(line.curvature, line.s, line.count, line.closed, line.lengthM, { mu, g: A.gravity, accel: A.accelLimit, vmax: def.cfg.vmax });
-    return new AutoDriver(line, profile, {
-      wheelbase: def.wheels[0].pos.x - def.wheels[2].pos.x,
-      maxSteerAt: (v) => H.maxSteerLow + (H.maxSteerHigh - H.maxSteerLow) * Math.min(1, v / def.cfg.vmax),
-    });
+    const opts = { gripUse, lineBias, ...(o.personality ? { personality: o.personality } : {}), ...(o.seed !== undefined ? { seed: o.seed } : {}) };
+    return makeAutoDriver(planDriver(d, setup, opts), setup);
   };
   let driver = makeDriver(o.gripUse ?? A.gripUse[4] ?? 1, o.lineBias ?? 0);
   const input = emptyInput();
-  const kin = { x: 0, z: 0, fx: 1, fz: 0, speed: 0 };
+  const kin = { x: 0, z: 0, fx: 1, fz: 0, speed: 0, slip: 0 };
   const step = CONFIG.physics.step;
   const chassis = vehicle.collider.handle;
   const cabin = vehicle.cabin.handle;
   const onEv = (h1: number, h2: number, started: boolean): void => race.onCollision(h1, h2, started, chassis, cabin);
   driver.relocate(stage.spawn.pos.x, stage.spawn.pos.z);
+  let lastS = 0;
   const rig: StageRig = {
     pw,
     stage,
@@ -80,6 +76,8 @@ export async function makeStageRig(stageId: string, o: RigOptions = {}): Promise
     race,
     driver,
     minAboveTerrain: Infinity,
+    respawns: 0,
+    respawnLog: [],
     tick() {
       const q = vehicle.currQuat;
       kin.x = vehicle.currPos.x;
@@ -90,6 +88,7 @@ export async function makeStageRig(stageId: string, o: RigOptions = {}): Promise
       kin.fx = fx / fl2;
       kin.fz = fz / fl2;
       kin.speed = vehicle.speed;
+      kin.slip = Math.max(vehicle.wheelSlip[2] ?? 0, vehicle.wheelSlip[3] ?? 0);
       driver.update(kin, step, input);
       vehicle.savePrev();
       race.preTick();
@@ -99,7 +98,12 @@ export async function makeStageRig(stageId: string, o: RigOptions = {}): Promise
       pw.eventQueue.drainContactForceEvents(noop);
       vehicle.captureCurrent();
       race.postTick(vehicle);
-      if (race.events.respawned) driver.relocate(vehicle.currPos.x, vehicle.currPos.z);
+      if (race.events.respawned) {
+        rig.respawns++;
+        rig.respawnLog.push(`${race.lastRespawnReason}@${Math.round(lastS)}`);
+        driver.relocate(vehicle.currPos.x, vehicle.currPos.z);
+      }
+      if (!race.events.respawned) lastS = race.progress.s;
       const p = vehicle.currPos;
       const gap = p.y - terrainHeightAt(stage.terrain, p.x, p.z);
       if (gap < rig.minAboveTerrain) rig.minAboveTerrain = gap;
@@ -118,6 +122,8 @@ export async function makeStageRig(stageId: string, o: RigOptions = {}): Promise
       driver.relocate(vehicle.currPos.x, vehicle.currPos.z);
     },
     restart() {
+      rig.respawns = 0;
+      rig.respawnLog.length = 0;
       vehicle.reset(stage.spawn);
       race.reset();
       driver.reset();

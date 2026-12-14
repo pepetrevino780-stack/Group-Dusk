@@ -10,11 +10,12 @@ import { CONFIG } from '../config';
 import { Rng } from '../core/rng';
 import type { PaceNote, Surface } from '../types';
 import { buildPaceNotes } from './paceNotes';
-import type { Piece, StageParams } from './stages';
+import type { LoopShape, Piece, StageParams, WalkParams } from './stages';
 import type { Pose } from '../car/vehicle';
 
 const G = CONFIG.stage;
 const DEG = Math.PI / 180;
+const DEFAULT_LOOP: LoopShape = { aspect: 1.3, wobble: 0.1, heightAmpM: 3, points: 16 };
 
 export interface StageBounds {
   minX: number;
@@ -81,8 +82,9 @@ function scriptPoints(script: readonly Piece[]): Vector3[] {
   return pts;
 }
 
-/** Spec random walk: heading +-35 deg per segment, 40-90 m, +-6 m height, grade <= 12%. */
-function walkPoints(rng: Rng, lengthM: number): Vector3[] {
+/** Spec random walk: heading +-35 deg per segment, 40-90 m, +-6 m height, grade <= 12%
+ *  (per-stage overrides in StageParams.walk). */
+function walkPoints(rng: Rng, lengthM: number, w: WalkParams = {}): Vector3[] {
   const pts = [new Vector3(0, 0, 0)];
   let x = 0;
   let y = 0;
@@ -99,17 +101,53 @@ function walkPoints(rng: Rng, lengthM: number): Vector3[] {
   add(G.startStraightM / 2, 0, 0);
   let len = G.startStraightM;
   const target = lengthM - G.finishStraightM;
-  const maxTurn = G.headingMaxDeg * DEG;
+  const maxTurn = (w.headingMaxDeg ?? G.headingMaxDeg) * DEG;
+  const segM = w.segmentM ?? G.segmentM;
+  const heightMax = w.heightMaxM ?? G.heightMaxM;
   const maxPts = G.controlPoints[1] - 2;
   while ((len < target || pts.length < G.controlPoints[0] - 2) && pts.length < maxPts) {
-    const seg = rng.range(G.segmentM[0], G.segmentM[1]);
-    const dy = clamp(rng.signed() * G.heightMaxM, -G.maxGrade * seg, G.maxGrade * seg);
+    const seg = rng.range(segM[0], segM[1]);
+    const dy = clamp(rng.signed() * heightMax, -G.maxGrade * seg, G.maxGrade * seg);
     add(seg, rng.signed() * maxTurn, dy);
     len += seg;
   }
   add(G.finishStraightM / 2, 0, 0);
   add(G.finishStraightM / 2, 0, 0);
   return pts;
+}
+
+/**
+ * Closed circuit: a star-shaped polar curve r(theta) = 1 + a2 sin(2 theta + p2) + a3 sin(3 theta + p3),
+ * stretched by `aspect` along X and scaled to the target length. Star-shaped with small harmonics,
+ * so it can never cross itself. Starts mid-way along a long side, driving counter-clockwise.
+ */
+function loopPoints(rng: Rng, lengthM: number, shape: LoopShape): Vector3[] {
+  const n = clamp(Math.round(shape.points), G.controlPoints[0], G.controlPoints[1]);
+  const p2 = rng.range(0, Math.PI * 2);
+  const p3 = rng.range(0, Math.PI * 2);
+  const a2 = shape.wobble * rng.range(0.5, 1);
+  const a3 = shape.wobble * rng.range(0.2, 0.6);
+  const h1 = rng.range(0, Math.PI * 2);
+  const h2 = rng.range(0, Math.PI * 2);
+  const raw: Vector3[] = [];
+  for (let k = 0; k < n; k++) {
+    const th = Math.PI / 2 + (2 * Math.PI * k) / n;
+    const r = 1 + a2 * Math.sin(2 * th + p2) + a3 * Math.sin(3 * th + p3);
+    const y = shape.heightAmpM * (Math.sin(th + h1) + 0.5 * Math.sin(2 * th + h2));
+    raw.push(new Vector3(r * Math.cos(th) * shape.aspect, y, -r * Math.sin(th)));
+  }
+  // Scale the plan (not the heights) so the closed polygon has the target length.
+  let per = 0;
+  for (let k = 0; k < n; k++) {
+    const a = raw[k] as Vector3;
+    const b = raw[(k + 1) % n] as Vector3;
+    per += Math.hypot(b.x - a.x, b.z - a.z);
+  }
+  const sc = lengthM / Math.max(1e-6, per);
+  const o = raw[0] as Vector3;
+  const ox = o.x * sc;
+  const oz = o.z * sc;
+  return raw.map((p) => new Vector3(p.x * sc - ox, p.y, p.z * sc - oz));
 }
 
 /** True if the sampled centerline comes within width + clearance of another part of itself. */
@@ -218,7 +256,11 @@ export function generateStage(params: StageParams): StageData {
   let attempts = 0;
   for (;;) {
     attempts++;
-    const pts = params.script ? scriptPoints(params.script) : walkPoints(rng, params.def.lengthM);
+    const pts = params.script
+      ? scriptPoints(params.script)
+      : closed
+        ? loopPoints(rng, params.def.lengthM, params.loop ?? DEFAULT_LOOP)
+        : walkPoints(rng, params.def.lengthM, params.walk);
     const data = sample(params, pts, closed, attempts);
     if (!selfIntersects(data.pos, data.dist, data.count, maxW, closed, data.lengthM)) return data;
     if (params.script) throw new Error(`Stage ${params.def.id}: hand-made layout comes too close to itself`);
@@ -308,7 +350,8 @@ function sample(params: StageParams, pts: Vector3[], closed: boolean, attempts: 
   // Bank: clamp(curvature * K, +-8 deg), smoothed so the surface never twists abruptly.
   const maxBank = G.maxBankDeg * DEG;
   const bankRaw = new Float32Array(n);
-  for (let i = 0; i < n; i++) bankRaw[i] = clamp((curvature[i] ?? 0) * G.bankK, -maxBank, maxBank);
+  const bankK = G.bankK * (params.bankMul ?? 1);
+  for (let i = 0; i < n; i++) bankRaw[i] = clamp((curvature[i] ?? 0) * bankK, -maxBank, maxBank);
   const bank = movingAverage(bankRaw, n, Math.round(G.bankSmoothM / G.sampleM / 2), closed);
   // World-up frame (horizontal lateral axis), then banked about the tangent.
   const right = new Float32Array(n * 3);

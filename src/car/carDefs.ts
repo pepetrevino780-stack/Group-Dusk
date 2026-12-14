@@ -56,7 +56,3 @@ export function getCarDef(id: CarId): CarDef {
 export function allCarDefs(): CarDef[] {
   return CAR_IDS.map(getCarDef);
 }
-
-export function carUnlocked(id: CarId, goldMedals: number): boolean {
-  return goldMedals >= CONFIG.cars[id].unlockGolds;
-}

@@ -311,6 +311,7 @@ export function buildStageVisual(scene: THREE.Scene, st: StagePhysics, treeDensi
     group.add(im);
   };
   boxes(st.bales, L.bale, 'bales');
+  boxes(st.rocks, L[st.data.params.def.biome].rock, 'rocks');
   boxes(st.posts, L.gate.post, 'gatePosts');
 
   // --- Gate banners (start, splits, finish) ---

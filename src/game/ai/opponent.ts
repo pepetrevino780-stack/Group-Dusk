@@ -1,0 +1,344 @@
+// A Challenge AI car (CLAUDE.md section 13.6). Within the simulation bubble (150 m of the player)
+// it is a full Rapier vehicle driven by the AutoDriver; farther away it moves kinematically along
+// its racing line at profile speed (same mistake model). Switching matches pose and speed, so
+// there is no visible pop. Ghost rivals (tiers 1-2) are kinematic only and translucent.
+// Progress / finish are measured along the stage (AI cars do not trigger gate sensors).
+import * as THREE from 'three';
+import { CONFIG } from '../../config';
+import type { PhysicsWorld } from '../../core/physics';
+import { emptyInput } from '../../core/input';
+import { Vehicle, type Pose } from '../../car/vehicle';
+import { CarVisual } from '../../car/carVisual';
+import { TranslucentCar } from '../../car/translucentCar';
+import { ProgressTracker } from '../../stage/progress';
+import { makePose, type StagePhysics } from '../../stage/stagePhysics';
+import { terrainHeightAt } from '../../stage/terrain';
+import { ticksToMs } from '../medals';
+import type { CarSetup, InputState } from '../../types';
+import { behindAssist, biorhythm, type Rival } from '../challenge';
+import type { AutoDriver, CarKinematics } from './driver';
+import type { KinematicRunner } from './kinematic';
+import { makeAutoDriver, makeKinematic, planDriver, type AiPlan } from './aiSetup';
+
+const C = CONFIG.challenge;
+const STEP = CONFIG.physics.step;
+
+const _m = new THREE.Matrix4();
+const _q = new THREE.Quaternion();
+const _q2 = new THREE.Quaternion();
+const _t = new THREE.Vector3();
+const _u = new THREE.Vector3();
+const _r = new THREE.Vector3();
+
+export interface OpponentOptions {
+  pw: PhysicsWorld;
+  stage: StagePhysics;
+  scene: THREE.Scene;
+  rival: Rival;
+  setup: CarSetup;
+  gripUse: number;
+  tier: number;
+  seed: number;
+  /** Ghost rival: kinematic only, translucent, no contact. */
+  ghost: boolean;
+  /** Grid slot (start pose). */
+  grid: Pose;
+}
+
+export class Opponent {
+  readonly name: string;
+  readonly setup: CarSetup;
+  readonly ghost: boolean;
+  readonly vehicle: Vehicle | null;
+  private readonly visual: CarVisual | null;
+  private readonly ghostVisual: TranslucentCar | null;
+  private readonly o: OpponentOptions;
+  private readonly plan: AiPlan;
+  private readonly driver: AutoDriver;
+  private readonly kin: KinematicRunner;
+  private readonly progress: ProgressTracker;
+  private readonly input: InputState = emptyInput();
+  private readonly kinState: CarKinematics = { x: 0, z: 0, fx: 1, fz: 0, speed: 0, slip: 0 };
+  mode: 'full' | 'kinematic';
+  /** Distance along the stage, unwrapped over laps (m). */
+  u = 0;
+  private lastS = 0;
+  /** Race tick at the finish line, -1 = not finished. */
+  finishTick = -1;
+  private readonly finishU: number;
+  private stuckTicks = 0;
+  private assist = 0;
+  // Interpolated kinematic pose
+  private readonly prevPos = new THREE.Vector3();
+  private readonly currPos = new THREE.Vector3();
+  private readonly prevQuat = new THREE.Quaternion();
+  private readonly currQuat = new THREE.Quaternion();
+  private kinSteer = 0;
+  private readonly pose: Pose = makePose();
+
+  constructor(o: OpponentOptions) {
+    this.o = o;
+    this.name = o.rival.name;
+    this.setup = o.setup;
+    this.ghost = o.ghost;
+    const d = o.stage.data;
+    this.plan = planDriver(d, o.setup, { gripUse: o.gripUse, personality: o.rival.personality, seed: o.seed });
+    this.driver = makeAutoDriver(this.plan, o.setup);
+    this.kin = makeKinematic(this.plan, o.gripUse);
+    this.progress = new ProgressTracker(o.stage.index);
+    const finishS = d.dist[d.gates[d.gates.length - 1] ?? d.count - 1] ?? d.lengthM;
+    this.finishU = finishS + (d.closed ? d.lengthM * (d.params.def.laps - 1) : 0);
+    if (o.ghost) {
+      this.vehicle = null;
+      this.visual = null;
+      this.ghostVisual = new TranslucentCar(o.setup, 'rival');
+      o.scene.add(this.ghostVisual.root);
+      this.mode = 'kinematic';
+    } else {
+      this.vehicle = new Vehicle({ world: o.pw.world, surfaces: o.pw.surfaces, setup: o.setup, spawn: o.grid, isAI: true, stageGripMul: d.params.gripMul ?? 1 });
+      this.visual = new CarVisual(o.setup.carId, o.setup.look);
+      o.scene.add(this.visual.root);
+      this.ghostVisual = null;
+      this.mode = 'full';
+    }
+    this.reset();
+  }
+
+  get finished(): boolean {
+    return this.finishTick >= 0;
+  }
+
+  get finishMs(): number {
+    return this.finished ? ticksToMs(this.finishTick) : -1;
+  }
+
+  /** World position (for the bubble test and the HUD strip). */
+  get position(): THREE.Vector3 {
+    return this.mode === 'full' && this.vehicle ? this.vehicle.currPos : this.currPos;
+  }
+
+  get speed(): number {
+    return this.mode === 'full' && this.vehicle ? this.vehicle.speed : this.kin.v;
+  }
+
+  reset(): void {
+    const g = this.o.grid;
+    const d = this.o.stage.data;
+    this.finishTick = -1;
+    this.stuckTicks = 0;
+    this.assist = 0;
+    this.progress.reset(d.spawnIndex);
+    this.progress.update(g.pos.x, g.pos.z);
+    this.lastS = this.progress.s;
+    this.u = this.lastS;
+    this.driver.reset();
+    this.driver.relocate(g.pos.x, g.pos.z);
+    this.kin.set(this.plan.line.s[this.progress.sample] ?? 0, 0);
+    if (this.vehicle) {
+      this.vehicle.setActive(true);
+      this.vehicle.reset(g);
+      this.mode = 'full';
+      this.visual?.updateFromVehicle(this.vehicle, 1);
+    } else {
+      this.kinematicPose();
+      this.prevPos.copy(this.currPos);
+      this.prevQuat.copy(this.currQuat);
+      this.ghostVisual?.teleported();
+    }
+  }
+
+  savePrev(): void {
+    if (this.mode === 'full') this.vehicle?.savePrev();
+    this.prevPos.copy(this.currPos);
+    this.prevQuat.copy(this.currQuat);
+  }
+
+  /**
+   * Before world.step. raceTicks: the race timer; running: after GO; player: the player's
+   * position and progress (bubble + hidden assist); fullSlots: may this car use full physics.
+   */
+  fixedUpdate(running: boolean, raceTicks: number, playerPos: THREE.Vector3, playerU: number, fullSlot: boolean): void {
+    const tS = raceTicks * STEP;
+    // Speed multiplier: biorhythm (+ the hidden tier 1-2 assist when far ahead). v ~ sqrt(mu).
+    const ahead = this.u - playerU;
+    if (this.assist === 0 && ahead > 0) {
+      const aheadS = ahead / Math.max(10, this.speed);
+      this.assist = behindAssist(this.o.tier, aheadS);
+    }
+    const grip = biorhythm(this.o.gripUse * (1 + this.assist), tS);
+    const speedMul = Math.sqrt(grip / this.o.gripUse);
+    // Bubble with hysteresis.
+    if (this.vehicle && !this.finished) {
+      const dist = this.position.distanceTo(playerPos);
+      if (this.mode === 'full' && (dist > C.bubbleM + C.bubbleHysteresisM || !fullSlot)) this.toKinematic();
+      else if (this.mode === 'kinematic' && dist < C.bubbleM && fullSlot) this.toFull();
+    }
+    if (this.mode === 'full' && this.vehicle) {
+      const v = this.vehicle;
+      const k = this.kinState;
+      const q = v.currQuat;
+      k.x = v.currPos.x;
+      k.z = v.currPos.z;
+      const fx = 1 - 2 * (q.y * q.y + q.z * q.z);
+      const fz = 2 * (q.x * q.z - q.w * q.y);
+      const fl = Math.hypot(fx, fz) || 1;
+      k.fx = fx / fl;
+      k.fz = fz / fl;
+      k.speed = v.speed;
+      k.slip = Math.max(v.wheelSlip[2] ?? 0, v.wheelSlip[3] ?? 0);
+      this.driver.speedMul = speedMul;
+      this.driver.update(k, STEP, this.input);
+      if (!running) {
+        this.input.throttle = 0;
+        this.input.brake = 0;
+        this.input.handbrake = true;
+      } else if (this.finished) {
+        this.input.throttle = 0;
+        this.input.brake = v.speed > CONFIG.race.finishStopSpeed ? CONFIG.race.finishBrake : 0;
+        this.input.handbrake = v.speed <= CONFIG.race.finishStopSpeed;
+      }
+      v.fixedUpdate(this.input, STEP);
+    } else if (running) {
+      if (!this.finished || this.kin.v > 0.1) {
+        this.kin.step(STEP, this.finished ? 0 : speedMul);
+        if (this.finished) this.kin.v = Math.max(0, this.kin.v - CONFIG.race.finishBrake * 9.81 * STEP);
+      }
+      this.kinematicPose();
+    }
+  }
+
+  /** After world.step: progress, finish, stuck / off-track respawn. */
+  postPhysics(raceTicks: number, running: boolean): void {
+    const d = this.o.stage.data;
+    if (this.mode === 'full' && this.vehicle) {
+      const v = this.vehicle;
+      v.captureCurrent();
+      this.progress.update(v.currPos.x, v.currPos.z);
+      let ds = this.progress.s - this.lastS;
+      if (d.closed) {
+        if (ds < -d.lengthM / 2) ds += d.lengthM;
+        else if (ds > d.lengthM / 2) ds -= d.lengthM;
+      }
+      this.lastS = this.progress.s;
+      this.u += ds;
+      if (running && !this.finished) {
+        this.stuckTicks = Math.abs(v.speed) < CONFIG.race.aiStuckSpeed ? this.stuckTicks + 1 : 0;
+        const ground = terrainHeightAt(this.o.stage.terrain, v.currPos.x, v.currPos.z);
+        const fell = v.currPos.y < ground - CONFIG.race.fallThroughM;
+        if (fell || this.progress.edge > CONFIG.race.offTrackM || v.events.autoRight || this.stuckTicks >= Math.round(CONFIG.race.aiStuckS / STEP)) {
+          this.respawnOnLine();
+        }
+      }
+    } else {
+      // Kinematic: the stage sample under the line position.
+      const i = this.kin.index;
+      const lap = this.kin.lap;
+      this.u = (d.dist[i] ?? 0) + lap * d.lengthM;
+      this.progress.sample = i;
+      this.progress.s = d.dist[i] ?? 0;
+      this.lastS = this.progress.s;
+    }
+    if (running && !this.finished && this.u >= this.finishU) this.finishTick = raceTicks;
+  }
+
+  /** Back on the racing line a little behind, at rest (AI respawn). */
+  private respawnOnLine(): void {
+    const v = this.vehicle;
+    if (!v) return;
+    const d = this.o.stage.data;
+    const back = Math.round(CONFIG.challenge.respawnBackM / CONFIG.stage.sampleM);
+    let i = this.progress.sample - back;
+    if (d.closed) i = ((i % d.count) + d.count) % d.count;
+    else i = Math.max(0, i);
+    this.linePose(i, 0, this.pose);
+    v.respawn(this.pose);
+    this.stuckTicks = 0;
+    this.driver.relocate(v.currPos.x, v.currPos.z);
+    this.progress.update(v.currPos.x, v.currPos.z);
+  }
+
+  private toKinematic(): void {
+    const v = this.vehicle;
+    if (!v) return;
+    const lap = Math.max(0, Math.floor(this.u / this.o.stage.data.lengthM));
+    const i = this.progress.sample;
+    this.kin.set((this.plan.line.s[i] ?? 0) + (this.plan.line.closed ? lap * this.plan.line.lengthM : 0), Math.max(0, v.speed));
+    this.currPos.copy(v.currPos);
+    this.currQuat.copy(v.currQuat);
+    this.prevPos.copy(v.prevPos);
+    this.prevQuat.copy(v.prevQuat);
+    v.setActive(false);
+    this.mode = 'kinematic';
+  }
+
+  private toFull(): void {
+    const v = this.vehicle;
+    if (!v) return;
+    this.linePose(this.kin.index, CONFIG.challenge.wakeLiftM, this.pose);
+    v.setActive(true);
+    v.place(this.pose, this.kin.v);
+    this.driver.relocate(this.pose.pos.x, this.pose.pos.z);
+    this.progress.update(this.pose.pos.x, this.pose.pos.z);
+    this.lastS = this.progress.s;
+    this.mode = 'full';
+  }
+
+  /** Pose on the racing line at sample i (stage frame, line lateral offset). */
+  private linePose(i: number, extraLift: number, out: Pose): Pose {
+    const d = this.o.stage.data;
+    const k = Math.max(0, Math.min(d.count - 1, i)) * 3;
+    _t.set(d.tan[k] ?? 1, d.tan[k + 1] ?? 0, d.tan[k + 2] ?? 0);
+    _u.set(d.up[k] ?? 0, d.up[k + 1] ?? 1, d.up[k + 2] ?? 0);
+    _r.set(d.right[k] ?? 0, d.right[k + 1] ?? 0, d.right[k + 2] ?? 1);
+    _m.makeBasis(_t, _u, _r);
+    _q.setFromRotationMatrix(_m);
+    const off = this.plan.line.offset[Math.max(0, Math.min(d.count - 1, i))] ?? 0;
+    const lift = CONFIG.challenge.rideHeightM + extraLift;
+    out.pos.x = (d.pos[k] ?? 0) + _r.x * off + _u.x * lift;
+    out.pos.y = (d.pos[k + 1] ?? 0) + _r.y * off + _u.y * lift;
+    out.pos.z = (d.pos[k + 2] ?? 0) + _r.z * off + _u.z * lift;
+    out.rot.x = _q.x;
+    out.rot.y = _q.y;
+    out.rot.z = _q.z;
+    out.rot.w = _q.w;
+    return out;
+  }
+
+  /** Kinematic pose: interpolate between the two line samples around the runner. */
+  private kinematicPose(): void {
+    const d = this.o.stage.data;
+    const i = this.kin.index;
+    const j = d.closed ? (i + 1) % d.count : Math.min(d.count - 1, i + 1);
+    const f = this.kin.frac;
+    this.linePose(i, 0, this.pose);
+    const ax = this.pose.pos.x;
+    const ay = this.pose.pos.y;
+    const az = this.pose.pos.z;
+    _q.set(this.pose.rot.x, this.pose.rot.y, this.pose.rot.z, this.pose.rot.w);
+    this.linePose(j, 0, this.pose);
+    this.currPos.set(ax + (this.pose.pos.x - ax) * f, ay + (this.pose.pos.y - ay) * f, az + (this.pose.pos.z - az) * f);
+    _q2.set(this.pose.rot.x, this.pose.rot.y, this.pose.rot.z, this.pose.rot.w);
+    this.currQuat.slerpQuaternions(_q, _q2, f);
+    this.kinSteer = Math.max(-1, Math.min(1, -(this.plan.line.curvature[i] ?? 0) * CONFIG.challenge.kinSteerK));
+  }
+
+  render(alpha: number): void {
+    if (this.mode === 'full' && this.vehicle && this.visual) {
+      this.visual.updateFromVehicle(this.vehicle, alpha);
+      return;
+    }
+    _t.lerpVectors(this.prevPos, this.currPos, alpha);
+    _q.slerpQuaternions(this.prevQuat, this.currQuat, alpha);
+    if (this.ghostVisual) {
+      this.ghostVisual.setPose(_t.x, _t.y, _t.z, _q.x, _q.y, _q.z, _q.w, this.kinSteer);
+    } else if (this.visual) {
+      this.visual.setPose(_t, _q);
+    }
+  }
+
+  dispose(): void {
+    this.visual?.dispose();
+    this.ghostVisual?.dispose();
+    this.vehicle?.dispose();
+  }
+}

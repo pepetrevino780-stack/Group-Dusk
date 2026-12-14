@@ -9,6 +9,7 @@ import { terrainHeightAt } from '../stage/terrain';
 import { ticksToMs } from './medals';
 
 export type RacePhase = 'countdown' | 'running' | 'finished';
+export type RespawnReason = 'fell' | 'lost' | 'offTrack' | 'autoRight' | 'stuck' | 'manual';
 
 export interface RaceEvents {
   /** Countdown digit that just appeared (3, 2, 1), 0 = GO, -1 = none. */
@@ -37,6 +38,7 @@ export class RaceState {
   readonly respawnPose: Pose = makePose();
   /** Total fall-through safety-net respawns (should stay 0; logged by tests). */
   fallCount = 0;
+  lastRespawnReason: RespawnReason = 'manual';
   private readonly hits = new Int32Array(MAX_HITS);
   private hitCount = 0;
 
@@ -140,16 +142,18 @@ export class RaceState {
     if (this.stuckTicksMax > 0 && this.phase === 'running') {
       this.stuckTicks = Math.abs(v.speed) < CONFIG.race.aiStuckSpeed ? this.stuckTicks + 1 : 0;
     }
-    if (fell || lost || offTrack || v.events.autoRight || (this.stuckTicksMax > 0 && this.stuckTicks >= this.stuckTicksMax)) {
+    const stuck = this.stuckTicksMax > 0 && this.stuckTicks >= this.stuckTicksMax;
+    if (fell || lost || offTrack || v.events.autoRight || stuck) {
       if (fell) {
         this.fallCount++;
         this.events.fellThrough = true;
       }
-      this.respawn(v);
+      this.respawn(v, fell ? 'fell' : lost ? 'lost' : offTrack ? 'offTrack' : v.events.autoRight ? 'autoRight' : 'stuck');
     }
   }
 
-  respawn(v: Vehicle): void {
+  respawn(v: Vehicle, reason: RespawnReason = 'manual'): void {
+    this.lastRespawnReason = reason;
     v.respawn(this.respawnPose);
     this.stuckTicks = 0;
     this.progress.update(v.currPos.x, v.currPos.z);

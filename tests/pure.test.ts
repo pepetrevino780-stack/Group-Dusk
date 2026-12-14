@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { buildPaceNotes, severityForRadius, visibleNotes, type PaceInput } from '../src/stage/paceNotes';
 import { formatDelta, formatTime, medalFor, medalTimesFromAuthor, ticksToMs } from '../src/game/medals';
 import { GhostRecorder, decodeGhost, encodeGhost, makeGhostPose, sampleGhost, type GhostHeader } from '../src/game/ghost';
-import { defaultSave, ghostTotal, migrate, parseSave, putGhost, serializeSave } from '../src/core/save';
+import { SAVE_VERSION, defaultSave, ghostTotal, migrate, parseSave, putGhost, serializeSave } from '../src/core/save';
 import { base64ToBytes, bytesToBase64 } from '../src/core/base64';
 import { fbm2, valueNoise2 } from '../src/core/noise';
 import { defaultSetup } from '../src/car/setup';
@@ -163,7 +163,7 @@ describe('save', () => {
     const d = defaultSave();
     for (const g of [null, undefined, 42, 'x', [], [1, 2], { v: 99 }, { coins: -5, ownedCars: 'all', medals: [1] }, { settings: { volume: 9, quality: 'ultra' } }]) {
       const s = migrate(g);
-      expect(s.v).toBe(1);
+      expect(s.v).toBe(SAVE_VERSION);
       expect(s.coins).toBeGreaterThanOrEqual(0);
       expect(s.ownedCars).toContain('comet');
       expect(s.settings.volume).toBeLessThanOrEqual(1);
