@@ -51,6 +51,15 @@ class Text {
 export class Hud {
   readonly root: HTMLDivElement;
   private readonly timer: Text;
+  private readonly posPanel: HTMLDivElement;
+  private readonly posText: Text;
+  private readonly posTotal: Text;
+  private readonly gap: HTMLDivElement;
+  private readonly gapText: Text;
+  private posShown = false;
+  private rivalMarks: ReadonlyArray<{ x: number; z: number }> = [];
+  /** Pause button (top right). */
+  onPause: (() => void) | null = null;
   private readonly cpLabel: Text;
   private readonly cpValue: Text;
   private readonly split: HTMLDivElement;
@@ -83,6 +92,10 @@ export class Hud {
     this.root = el('div', 'hud', parent);
     const top = el('div', 'top', this.root);
     const board = el('div', 'board', top);
+    this.posPanel = el('div', 'panel pos', board);
+    this.posText = new Text(el('b', '', this.posPanel, 'P1'));
+    this.posTotal = new Text(el('span', '', this.posPanel, '/2'));
+    this.posPanel.style.display = 'none';
     this.timer = new Text(el('div', 'panel timer', board, '0:00.000'));
     const cp = el('div', 'panel cp', board);
     this.cpLabel = new Text(el('span', '', cp, 'CP'));
@@ -93,6 +106,9 @@ export class Hud {
     const sctx = this.strip.getContext('2d');
     if (!sctx) throw new Error('2D canvas unavailable');
     this.sctx = sctx;
+    this.gap = el('div', 'panel gap', top);
+    this.gapText = new Text(this.gap);
+    this.gap.style.display = 'none';
     this.split = el('div', 'panel split', top);
     this.splitArrow = new Text(el('span', 'arrow', this.split));
     this.splitValue = new Text(el('span', '', this.split));
@@ -119,6 +135,31 @@ export class Hud {
     this.countdown = el('div', 'countdown', this.root);
     this.legacy = el('div', 'legacy', this.root);
     this.respawnMsg = el('div', 'panel respawn', this.root, 'RESPAWNED AT LAST CHECKPOINT');
+    const pause = el('button', 'gd-btn alt hud-pause', this.root, 'II');
+    pause.type = 'button';
+    pause.title = 'Pause (Esc)';
+    pause.setAttribute('aria-label', 'Pause');
+    pause.tabIndex = -1;
+    pause.addEventListener('click', () => this.onPause?.());
+  }
+
+  /** Race position (Challenge duels / heats). total 0 hides the panel. gap: text such as "+1.2". */
+  setPosition(pos: number, total: number, gapLabel: string): void {
+    const show = total > 0;
+    if (show !== this.posShown) {
+      this.posShown = show;
+      this.posPanel.style.display = show ? '' : 'none';
+      this.gap.style.display = show ? '' : 'none';
+    }
+    if (!show) return;
+    this.posText.set(`P${pos}`);
+    this.posTotal.set(`/${total}`);
+    this.gapText.set(gapLabel);
+  }
+
+  /** Rival positions drawn on the road-ahead strip (array is read at 10 Hz, not copied). */
+  setRivalMarks(pts: ReadonlyArray<{ x: number; z: number }>): void {
+    this.rivalMarks = pts;
   }
 
   setStage(d: StageData): void {
@@ -343,6 +384,25 @@ export class Hud {
       g.fillRect(x - 13, y - 9, 26, 18);
       g.fillStyle = '#1a1030';
       g.fillText(`${GLYPH[n.dir]}${n.severity}`, x, y + 1);
+    }
+    // Rivals.
+    for (const r of this.rivalMarks) {
+      const c = this.sCar;
+      const fwd = (r.x - c.x) * c.fx + (r.z - c.z) * c.fz;
+      if (fwd < -4 || fwd > ahead) continue;
+      const x = pad + fwd * sx;
+      const y = Math.max(8, Math.min(H - 8, H / 2 + ((r.x - c.x) * -c.fz + (r.z - c.z) * c.fx) * sy));
+      g.fillStyle = '#2de2e6';
+      g.strokeStyle = '#1a1030';
+      g.lineWidth = 2;
+      g.beginPath();
+      g.moveTo(x, y - 7);
+      g.lineTo(x + 7, y);
+      g.lineTo(x, y + 7);
+      g.lineTo(x - 7, y);
+      g.closePath();
+      g.fill();
+      g.stroke();
     }
     // Car marker.
     g.fillStyle = '#ff5a8a';

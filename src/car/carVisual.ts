@@ -5,6 +5,7 @@ import { CONFIG } from '../config';
 import type { CarId, CarLook } from '../types';
 import { getCarDef } from './carDefs';
 import { buildCarModel, buildRim, type BuiltCar, type CarNodeName } from './carModel';
+import { CarDecor } from './carDecor';
 import type { Vehicle } from './vehicle';
 
 /** finish -> metalness / roughness (section 13.9). */
@@ -25,6 +26,7 @@ export class CarVisual {
   private readonly wheelNodes: THREE.Object3D[];
   private readonly wheelBaseY: number[];
   private readonly extraGeometries: THREE.BufferGeometry[] = [];
+  private readonly decor: CarDecor;
   private look: CarLook;
 
   constructor(carId: CarId, look: CarLook) {
@@ -36,6 +38,7 @@ export class CarVisual {
     this.wheelNodes = [n.wheel_FL, n.wheel_FR, n.wheel_RL, n.wheel_RR];
     const def = getCarDef(carId);
     this.wheelBaseY = def.wheels.map((w) => w.pos.y);
+    this.decor = new CarDecor(carId, n);
     this.applyLook(look);
   }
 
@@ -56,6 +59,7 @@ export class CarVisual {
     mats.rim.color.set(look.rimColor);
     mats.glass.color.setHex(TINT_COLORS[look.tint] ?? TINT_COLORS[1]);
     if (look.rimId !== this.look.rimId || look.rimScale !== this.look.rimScale) this.swapRims(look.rimId, look.rimScale);
+    this.decor.draw(look);
     this.look = look;
   }
 
@@ -105,6 +109,7 @@ export class CarVisual {
   }
 
   dispose(): void {
+    this.decor.dispose();
     for (const g of this.built.geometries) g.dispose();
     for (const g of this.extraGeometries) g.dispose();
     for (const m of Object.values(this.built.materials)) m.dispose();

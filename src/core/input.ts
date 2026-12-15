@@ -96,6 +96,15 @@ export class InputManager {
     const s = this.state;
     s.steer = s.throttle = s.brake = 0;
     s.handbrake = s.resetPressed = s.cameraPressed = false;
+    // Buttons held right now (e.g. the Start press that closed the pause menu) are not new presses.
+    const pads = typeof navigator !== 'undefined' && navigator.getGamepads ? navigator.getGamepads() : null;
+    if (pads) {
+      for (const p of pads) {
+        if (!p || !p.connected) continue;
+        for (let i = 0; i < 16; i++) this.padPrev[i] = p.buttons[i]?.pressed ?? false;
+        break;
+      }
+    }
   }
 
   private down(code: string): boolean {

@@ -32,6 +32,8 @@ export class RaceState {
   phase: RacePhase = 'countdown';
   /** Race ticks since GO (the timer). */
   ticks = 0;
+  /** Time penalties (Challenge auto-right), in ticks; added to the timer and the splits. */
+  penaltyTicks = 0;
   /** Ticks into the countdown. */
   private countTicks = 0;
   private readonly countdownTicks: number;
@@ -56,7 +58,11 @@ export class RaceState {
   }
 
   get timeMs(): number {
-    return ticksToMs(this.ticks);
+    return ticksToMs(this.ticks + this.penaltyTicks);
+  }
+
+  addPenalty(seconds: number): void {
+    this.penaltyTicks += Math.round(seconds / CONFIG.physics.step);
   }
 
   get running(): boolean {
@@ -66,6 +72,7 @@ export class RaceState {
   reset(): void {
     this.phase = this.countdownTicks > 0 ? 'countdown' : 'running';
     this.ticks = 0;
+    this.penaltyTicks = 0;
     this.countTicks = 0;
     this.tracker.reset();
     this.hitCount = 0;
@@ -122,7 +129,7 @@ export class RaceState {
     for (let k = 0; k < this.hitCount; k++) {
       if (this.phase !== 'running') break;
       const g = this.hits[k] ?? -1;
-      const r = this.tracker.pass(g, this.ticks);
+      const r = this.tracker.pass(g, this.ticks + this.penaltyTicks);
       if (r === 'ignored') continue;
       this.events.gate = g;
       this.events.gateResult = r;

@@ -12,7 +12,8 @@ export interface RenderContext {
   sun: THREE.DirectionalLight;
   hemi: THREE.HemisphereLight;
   quality: QualityPreset;
-  setBiome(b: Biome): void;
+  /** Biome sky + lights; night 0..1 darkens toward the finale's night sky. */
+  setBiome(b: Biome, night?: number): void;
   /** Keep the shadow frustum centred on a point (the car). */
   followShadow(x: number, y: number, z: number): void;
   resize(): void;
@@ -20,6 +21,7 @@ export interface RenderContext {
 }
 
 const _sunDir = new THREE.Vector3();
+const _c = new THREE.Color();
 
 export function createRenderContext(container: HTMLElement, quality: QualityPreset, onContextLost: () => void): RenderContext {
   const q = CONFIG.quality[quality];
@@ -70,17 +72,21 @@ export function createRenderContext(container: HTMLElement, quality: QualityPres
     sun,
     hemi,
     quality,
-    setBiome(b: Biome) {
+    setBiome(b: Biome, night = 0) {
       const p = CONFIG.sky[b];
-      sky.setPalette(p);
+      const N = CONFIG.sky.night;
+      const k = Math.max(0, Math.min(1, night));
+      const dark = (hex: number, f: number): number => _c.setHex(hex).multiplyScalar(1 - f * k).getHex();
+      sky.setPalette({ top: dark(p.top, N.skyDark), mid: dark(p.mid, N.skyDark), horizon: dark(p.horizon, N.horizonDark), ground: dark(p.ground, N.skyDark), sun: p.sun });
       hemi.color.setHex(p.hemiSky);
       hemi.groundColor.setHex(p.hemiGround);
-      hemi.intensity = p.hemiIntensity;
+      hemi.intensity = p.hemiIntensity * (1 - N.lightDark * k);
       sun.color.setHex(p.sunLight);
-      sun.intensity = p.sunIntensity;
-      renderer.toneMappingExposure = p.exposure;
-      scene.fog = new THREE.Fog(p.fog, CONFIG.sky.fogNear, CONFIG.sky.fogFar);
-      renderer.setClearColor(p.top);
+      sun.intensity = p.sunIntensity * (1 - N.lightDark * k);
+      renderer.toneMappingExposure = p.exposure * (1 - N.exposureDark * k);
+      if (scene.fog) (scene.fog as THREE.Fog).color.setHex(dark(p.fog, N.horizonDark));
+      else scene.fog = new THREE.Fog(dark(p.fog, N.horizonDark), CONFIG.sky.fogNear, CONFIG.sky.fogFar);
+      renderer.setClearColor(dark(p.top, N.skyDark));
     },
     followShadow(x: number, y: number, z: number) {
       sky.getSunDirection(_sunDir);
