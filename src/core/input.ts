@@ -47,8 +47,10 @@ export class InputManager {
     left: false, right: false, gas: false, brake: false, handbrake: false, tilt: null, resetTap: false, cameraTap: false,
   };
   autoAccel = false;
-  /** Escape / gamepad Start. Called from the DOM event (works while the loop is paused).
-   *  Returns true when it opened the pause menu; the Escape event is then marked handled
+  /** Escape / P / gamepad Start. Called from the DOM event (works while the loop is paused).
+   *  P is there because Esc also leaves fullscreen on CrazyGames (their technical requirements
+   *  suggest an extra pause key). Returns true when it opened the pause menu; the event is then
+   *  marked handled
    *  (defaultPrevented) so the menu router does not treat the same key press as "back". */
   onPause: (() => boolean) | null = null;
   private readonly keys = new Set<string>();
@@ -59,7 +61,7 @@ export class InputManager {
 
   private readonly onKeyDown = (e: KeyboardEvent): void => {
     if (PREVENT.has(e.code)) e.preventDefault();
-    if (e.code === 'Escape') {
+    if (e.code === 'Escape' || e.code === 'KeyP') {
       if (!e.repeat && this.onPause?.()) e.preventDefault();
       return;
     }

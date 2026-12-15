@@ -34,6 +34,16 @@ export class Router {
   private readonly padPrev: boolean[] = [];
   private padAxisPrev = 0;
   private padRepeatAt = 0;
+  /** While true (an ad is requested or playing) keys and pad input are ignored; the ad
+   *  overlay blocks the pointer. */
+  get blocked(): boolean {
+    return this.isBlocked;
+  }
+  set blocked(on: boolean) {
+    if (this.isBlocked && !on) this.syncPad(); // buttons held through the ad are not new presses
+    this.isBlocked = on;
+  }
+  private isBlocked = false;
   /** UI sounds (set by the app once audio exists). */
   onMove: () => void = () => {};
   onBackSound: () => void = () => {};
@@ -112,6 +122,10 @@ export class Router {
   }
 
   private onKey(e: KeyboardEvent): void {
+    if (this.blocked) {
+      e.preventDefault();
+      return;
+    }
     const l = this.modal ?? this.current;
     if (!l) return;
     if (e.code === 'Escape') {
@@ -123,6 +137,11 @@ export class Router {
       return;
     }
     if (l.screen.passive) return;
+    if (e.code === 'KeyP' && l.screen.id === 'pause' && !e.defaultPrevented) {
+      e.preventDefault(); // P toggles the pause menu (the press that opened it is defaultPrevented)
+      if (!e.repeat) this.back();
+      return;
+    }
     const dir = NAV_KEYS[e.code];
     if (dir) {
       const t = e.target;
@@ -191,7 +210,7 @@ export class Router {
   /** Called every render frame: gamepad menu navigation (edge-triggered, with repeat). */
   pollGamepad(nowS: number): void {
     const { pad } = this.padState();
-    if (!pad) return;
+    if (!pad || this.blocked) return;
     const l = this.modal ?? this.current;
     const pressed = (i: number): boolean => {
       const p = pad.buttons[i]?.pressed ?? false;

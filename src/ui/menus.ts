@@ -15,10 +15,26 @@ import { TIERS, challengeRace, offerHelp, raceId, raceUnlocked, ladderComplete }
 import { dailyCar, dailyParamsFor, dailyRallyBestKey, dailyRecordId, dailyTyre, rallyFinished } from '../game/daily';
 import { lapGhostKey } from '../game/session';
 import { track } from '../game/analytics';
-import { garage, shop } from './garage';
 import { service } from './raceScreens';
+import { requestTiltPermission } from './touch';
 
-export { garage, shop };
+/** Garage and shop (with the turntable preview) live in their own chunk, loaded on first use. */
+export async function openGarage(app: App, tab: 'cars' | 'upgrades' | 'paint'): Promise<void> {
+  const m = await loadChunk(app, () => import('./garage'));
+  if (m) app.router.show(m.garage(app, tab));
+}
+export async function openShop(app: App, tab: 'featured' | 'catalogue' | 'earned'): Promise<void> {
+  const m = await loadChunk(app, () => import('./garage'));
+  if (m) app.router.show(m.shop(app, tab));
+}
+async function loadChunk<T>(app: App, load: () => Promise<T>): Promise<T | null> {
+  try {
+    return await load();
+  } catch {
+    app.toast('Could not load this screen. Check your connection and try again.');
+    return null;
+  }
+}
 
 const BIOME_NAME: Record<Biome, string> = { forest: 'FOREST', desert: 'DESERT', snow: 'SNOW' };
 const FORMAT_TEXT = {
@@ -77,8 +93,8 @@ export function mainMenu(app: App): Screen {
       button(col, 'DAILY', () => app.router.show(daily(app)), { alt: true });
       button(col, 'CHALLENGE', () => app.router.show(challengeLadder(app)), { alt: true });
       button(col, 'TIME ATTACK', () => app.router.show(timeAttack(app)), { alt: true });
-      button(col, 'GARAGE', () => app.router.show(garage(app, 'cars')), { alt: true });
-      button(col, 'SHOP', () => app.router.show(shop(app, 'featured')), { alt: true });
+      button(col, 'GARAGE', () => void openGarage(app, 'cars'), { alt: true });
+      button(col, 'SHOP', () => void openShop(app, 'featured'), { alt: true });
       button(col, 'SETTINGS', () => app.router.show(settings(app, () => app.showMain(), false)), { alt: true });
       h('div', 'muted small', `${medalPoints(s.medals)} medals · ${s.ownedCars.length}/6 cars`, col);
     },
@@ -344,13 +360,13 @@ export function raceCard(app: App, tier: number, race: number): Screen {
       });
       go.dataset['autofocus'] = '';
       if (offerHelp(c, tier, race)) {
-        h('p', 'muted', 'Tough one? Try an easier attempt, or skip this race by watching an ad.', panel);
+        h('p', 'muted', app.adsOn ? 'Tough one? Try an easier attempt, or skip this race by watching an ad.' : 'Tough one? Try an easier attempt.', panel);
         const help = h('div', 'gd-row equal', '', panel);
         button(help, 'EASIER ATTEMPT', () => {
           const plan = app.challengePlan(tier, race, true);
           if (plan) app.preStage(plan);
         }, { alt: true });
-        button(help, 'SKIP RACE (WATCH AD)', async () => {
+        if (app.adsOn) button(help, '▶ SKIP RACE (WATCH AD)', async () => {
           if (await app.rewarded('skip_race')) {
             applyChallenge(app.save.data, tier, race, true);
             track('challenge_result', { tier, race, won: true });
@@ -414,8 +430,39 @@ export function settings(app: App, onBack: () => void, modal: boolean): Screen {
       };
       // Controls
       const ctl = section('CONTROLS');
-      h('p', 'small keys', 'W/▲ gas · S/▼ brake/reverse · A D/◀ ▶ steer · SPACE handbrake · R restart · C camera · ESC pause. Gamepad: RT gas, LT brake, A handbrake, Y restart, X camera, START pause.', panel);
+      const keys = h('p', 'small keys', app.mobile
+        ? '◀ ▶ steer · GAS · BRAKE (hold to reverse) · HANDBRAKE · CAM camera · II pause. Retry is in the pause menu.'
+        : 'W/▲ gas · S/▼ brake/reverse · A D/◀ ▶ steer · SPACE handbrake · R restart · C camera · ESC or P pause. Gamepad: RT gas, LT brake, A handbrake, Y restart, X camera, START pause.', panel);
       toggle(ctl, { label: 'AUTO-ACCELERATE', get: () => st.autoAccel, set: (v) => (st.autoAccel = v) });
+      if (app.mobile) {
+        // Tilt: iOS shows its motion permission prompt, which needs this tap (a user gesture).
+        const tilt = button(ctl, '', () => {
+          if (st.tilt) {
+            st.tilt = false;
+            apply();
+            drawTilt();
+            return;
+          }
+          void requestTiltPermission().then((ok) => {
+            if (!ok) {
+              app.toast('Tilt steering needs motion sensor access.');
+              return;
+            }
+            st.tilt = true;
+            apply();
+            drawTilt();
+          });
+        }, { alt: true, cls: 'toggle' });
+        const drawTilt = (): void => {
+          tilt.textContent = `TILT STEERING: ${st.tilt ? 'ON' : 'OFF'}`;
+          tilt.classList.toggle('on', st.tilt);
+        };
+        drawTilt();
+        const touchRow = h('div', 'gd-row wrap', '', panel);
+        keys.before(touchRow);
+        choice(touchRow, 'BUTTON SIZE', ['S', 'M', 'L'] as const, () => st.buttonSize, (v) => (st.buttonSize = v));
+        toggle(touchRow, { label: 'LEFT-HANDED', get: () => st.leftHanded, set: (v) => (st.leftHanded = v) });
+      }
       choice(ctl, 'CAMERA', ['chase', 'incar', 'bumper'] as const, () => st.camera, (v) => (st.camera = v));
       // Graphics
       const gfx = section('GRAPHICS');

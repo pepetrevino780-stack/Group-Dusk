@@ -63,6 +63,9 @@ export class Hud {
   private readonly cpLabel: Text;
   private readonly cpValue: Text;
   private readonly split: HTMLDivElement;
+  private readonly top: HTMLDivElement;
+  private readonly head: HTMLDivElement;
+  private compact = false;
   private readonly splitArrow: Text;
   private readonly splitValue: Text;
   private splitUntil = 0;
@@ -91,7 +94,9 @@ export class Hud {
   constructor(parent: HTMLElement) {
     this.root = el('div', 'hud', parent);
     const top = el('div', 'top', this.root);
-    const board = el('div', 'board', top);
+    this.top = top;
+    this.head = el('div', 'head', top);
+    const board = el('div', 'board', this.head);
     this.posPanel = el('div', 'panel pos', board);
     this.posText = new Text(el('b', '', this.posPanel, 'P1'));
     this.posTotal = new Text(el('span', '', this.posPanel, '/2'));
@@ -137,7 +142,7 @@ export class Hud {
     this.respawnMsg = el('div', 'panel respawn', this.root, 'RESPAWNED AT LAST CHECKPOINT');
     const pause = el('button', 'gd-btn alt hud-pause', this.root, 'II');
     pause.type = 'button';
-    pause.title = 'Pause (Esc)';
+    pause.title = 'Pause (Esc / P)';
     pause.setAttribute('aria-label', 'Pause');
     pause.tabIndex = -1;
     pause.addEventListener('click', () => this.onPause?.());
@@ -174,6 +179,17 @@ export class Hud {
 
   setTextScale(pct: 100 | 125): void {
     this.root.style.setProperty('--hud-scale', String(pct / 100));
+  }
+
+  /** Mobile layout (section 23): smaller timer, split under the timer, speed number top right
+   *  next to pause, tacho hidden (not drawn). */
+  setCompact(on: boolean): void {
+    if (on === this.compact) return;
+    this.compact = on;
+    this.root.classList.toggle('compact', on);
+    if (on) this.head.appendChild(this.split);
+    else this.top.appendChild(this.split);
+    this.tachoStep = -1;
   }
 
   setVisible(on: boolean): void {
@@ -248,7 +264,7 @@ export class Hud {
       this.lastGear = gear;
       this.gear.set(gear < 0 ? 'R' : String(gear));
     }
-    this.drawTacho(car.rpmNorm);
+    if (!this.compact) this.drawTacho(car.rpmNorm);
     this.updateNotes(distM, car.speed);
     this.stripAcc += dt;
     if (this.stripAcc >= 1 / HUD.stripHz) {

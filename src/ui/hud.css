@@ -49,8 +49,22 @@
 .hud .legacy { position: absolute; top: calc(max(10px, env(safe-area-inset-top)) + 4px); right: 84px; font-size: 0.7em; opacity: 0.8; }
 .hud .respawn { position: absolute; left: 50%; top: 30%; transform: translateX(-50%); padding: 6px 14px; display: none; }
 .hud .respawn.on { display: block; }
+/* Mobile layout (section 23). Top right, from the edge: PAUSE, CAMERA (touch pad), speed. */
+.hud.compact { font-size: calc(12px * var(--hud-scale)); }
+.hud.compact .head { position: relative; display: flex; justify-content: center; }
+.hud.compact .timer { font-size: 1.7em; min-width: 7.2em; padding: 4px 8px 3px; }
+.hud.compact .strip { width: 300px; height: 44px; }
+.hud.compact .split { position: absolute; top: calc(100% + 4px); left: 50%; transform: translateX(-50%); z-index: 1; white-space: nowrap; }
+.hud.compact .notes { top: calc(max(10px, env(safe-area-inset-top)) + 106px * var(--hud-scale)); }
+.hud.compact .tacho { top: max(10px, env(safe-area-inset-top)); bottom: auto; right: calc(max(10px, env(safe-area-inset-right)) + 132px); width: auto; height: 56px; transform: none; background: var(--hud-panel); border: 3px solid var(--hud-edge); box-shadow: 4px 4px 0 #00000066; padding: 0 10px; box-sizing: border-box; }
+.hud.compact .tacho canvas, .hud.compact .tacho .gear { display: none; }
+.hud.compact .tacho .speed { position: static; height: 100%; display: flex; flex-direction: column; justify-content: center; align-items: center; }
+.hud.compact .tacho .speed b { font-size: 1.9em; line-height: 1; }
+.hud.compact .tacho .speed small { font-size: 0.6em; }
+.hud.compact .hud-pause::before { content: ''; position: absolute; inset: -4px; } /* 64 px touch target */
+.hud.compact .legacy { top: calc(max(10px, env(safe-area-inset-top)) + 64px); right: max(10px, env(safe-area-inset-right)); }
 @media (max-width: 760px), (max-height: 480px) {
   .hud { font-size: calc(12px * var(--hud-scale)); }
   .hud .strip { width: 300px; height: 44px; }
-  .hud .tacho { transform: scale(0.75); transform-origin: 100% 100%; }
+  .hud:not(.compact) .tacho { transform: scale(0.75); transform-origin: 100% 100%; }
 }

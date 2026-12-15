@@ -1,7 +1,7 @@
 // SaveData persistence through the platform (section 11): debounced to max 1 write per 2 s,
 // immediate on stage finish and pagehide. Corrupt data never crashes (parseSave -> migrate).
 import { CONFIG } from '../config';
-import type { Platform } from '../platform/platform';
+import { isLowEndDevice, type Platform } from '../platform/platform';
 import { parseSave, serializeSave, type SaveData } from './save';
 
 export class SaveStore {
@@ -12,7 +12,7 @@ export class SaveStore {
 
   constructor(platform: Platform) {
     this.platform = platform;
-    this.data = parseSave(platform.getItem(CONFIG.save.key), platform.isMobile());
+    this.data = parseSave(platform.getItem(CONFIG.save.key), platform.isMobile(), isLowEndDevice());
   }
 
   /** Was there a save before this session (returning player)? */

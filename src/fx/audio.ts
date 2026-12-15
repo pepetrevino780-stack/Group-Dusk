@@ -71,7 +71,17 @@ export class AudioEngine {
     this.applyMasterGain();
   }
 
-  /** Mute for a reason ('ad', 'hidden', ...); unmuted when every reason is cleared. */
+  /** True while any mute reason is active or the volume is 0 (also silences speechSynthesis). */
+  get silent(): boolean {
+    return this.muteReasons.size > 0 || this.volume <= 0;
+  }
+
+  /** Master volume 0..1 (for sounds outside the Web Audio graph, e.g. the co-driver voice). */
+  get level(): number {
+    return this.volume;
+  }
+
+  /** Mute for a reason ('ad', 'hidden', 'platform', ...); unmuted when every reason is cleared. */
   setMuted(reason: string, muted: boolean): void {
     if (muted) this.muteReasons.add(reason);
     else this.muteReasons.delete(reason);

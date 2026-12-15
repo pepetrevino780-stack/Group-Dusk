@@ -629,10 +629,47 @@ export const CONFIG = {
     key: 'group-dusk-save',
     debounceS: 2,
   },
-  ads: { firstAdAfterS: 120, midgameSpacingS: 180 },
+  ads: {
+    firstAdAfterS: 120,
+    midgameSpacingS: 180,
+    startTimeoutS: 20, // an ad request that has not started by then counts as failed (UI unblocks)
+  },
+  // In-game banners (garage, upgrades, shop only). Static sizes from the CrazyGames banner docs,
+  // largest first; the first that fits the free area beside the panel is requested.
+  banner: {
+    sizes: [
+      [300, 250],
+      [320, 100],
+      [468, 60],
+      [320, 50],
+    ] as ReadonlyArray<readonly [number, number]>,
+    marginPx: 14,
+    gapPx: 16, // min distance to the side panel
+    maxHeightFrac: 0.36, // banner height <= this share of the viewport (small screens: 320x100 / 50)
+  },
+  ui: { toastS: 3.5 },
+  // Touch controls (section 23). Sizes are CSS px at button size M; S/L scale them. Every
+  // touch target is at least minHitPx (S keeps the 72 px handbrake above 64).
+  touch: {
+    steerPx: 88,
+    gasPx: 104,
+    brakePx: 88,
+    handbrakePx: 72,
+    smallPx: 56, // pause / camera: drawn 56 px, hit area padded to minHitPx
+    minHitPx: 64,
+    gapPx: 12,
+    edgePx: 16, // distance from the safe-area edge
+    sizeScale: { S: 0.9, M: 1, L: 1.15 },
+    tiltMaxDeg: 28, // device tilt for full steering lock
+    tiltDeadDeg: 2.5,
+  },
+  device: {
+    lowEndMemoryGB: 4, // navigator.deviceMemory at or below this: first-run quality default is low
+  },
   quality: {
-    low: { pixelRatioCap: 1, shadowMap: 512, antialias: false, maxFullAI: 2, treeDensity: 0.5 },
-    high: { pixelRatioCap: 2, shadowMap: 1024, antialias: true, maxFullAI: 4, treeDensity: 1 },
+    // farM / fogFarM: view distance (fog fully covers the cut); treeShadows: trees in the shadow pass.
+    low: { pixelRatioCap: 1, shadowMap: 512, antialias: false, maxFullAI: 2, treeDensity: 0.5, farM: 700, fogFarM: 620, treeShadows: false },
+    high: { pixelRatioCap: 2, shadowMap: 1024, antialias: true, maxFullAI: 4, treeDensity: 1, farM: 1400, fogFarM: 900, treeShadows: true },
   },
   render: {
     near: 0.1,
@@ -654,8 +691,7 @@ export const CONFIG = {
     sunElevationDeg: 7,
     sunSizeDeg: 9,
     sunStripes: 7,
-    fogNear: 90,
-    fogFar: 900,
+    fogNear: 90, // fog end: CONFIG.quality[preset].fogFarM
   },
   decor: {
     // Livery / decal quads (car/carDecor.ts), chassis metres

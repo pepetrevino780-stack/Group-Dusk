@@ -16,6 +16,9 @@ import { defaultSetup } from '../car/setup';
 import { CATALOGUE, addAdProgress, adsToday, buyWithCoins, canClaimFree, claimFree, featuredItems, isFeatured, isOwned, priceToday, type ShopCategory, type ShopItem } from '../game/shop';
 import { track } from '../game/analytics';
 import { page } from './menus';
+import { GaragePreview } from './garagePreview';
+
+const newPreview = (): GaragePreview => new GaragePreview();
 
 export type GarageTab = 'cars' | 'upgrades' | 'paint';
 export type ShopTab = 'featured' | 'catalogue' | 'earned';
@@ -31,11 +34,6 @@ function tabs<T extends string>(parent: HTMLElement, list: ReadonlyArray<[T, str
   }
 }
 
-function bannerSlot(root: HTMLElement): void {
-  const b = h('div', 'banner-slot', '', root);
-  b.id = 'banner-slot';
-}
-
 function rating(st: CarSetup): string {
   const r = performanceRating(upgradeMultipliers(st.upgrades, st.chassisChoice));
   return `CLASS ${performanceClass(r)} · ${r}`;
@@ -47,7 +45,7 @@ function setLook(app: App, carId: CarId, look: CarLook): void {
   if (!st) return;
   st.look = look;
   app.save.save();
-  app.showGarageView(carId, app.setupFor(carId));
+  app.showGarageView(carId, app.setupFor(carId), newPreview);
 }
 
 // ---------------------------------------------------------------- garage
@@ -59,17 +57,19 @@ export function garage(app: App, tab: GarageTab): Screen {
       const s = app.save.data;
       const panel = page(root, app, 'GARAGE', () => this.back());
       panel.classList.add('side');
-      bannerSlot(root);
+      app.banners.acquire(); // banner screens: garage, upgrades, shop (section 13.10)
       tabs(panel, [['cars', 'CARS'], ['upgrades', 'UPGRADES'], ['paint', 'CUSTOMIZE']], tab, (t) => app.router.show(garage(app, t)));
       const body = h('div', 'tab-body', '', panel);
       if (tab === 'cars') carsTab(app, body);
       else if (tab === 'upgrades') upgradesTab(app, body);
       else paintTab(app, body);
-      app.showGarageView(s.selectedCar, app.setupFor(s.selectedCar));
+      app.showGarageView(s.selectedCar, app.setupFor(s.selectedCar), newPreview);
       // Focus the first control of the tab body rather than the tabs.
       body.querySelector<HTMLElement>('button:not([disabled])')?.setAttribute('data-autofocus', '');
     },
-    exit() {},
+    exit() {
+      app.banners.release();
+    },
     back() {
       app.hideGarageView();
       app.showMain();
@@ -88,7 +88,7 @@ function carsTab(app: App, body: HTMLElement): void {
     h('div', 'small', `${c.layout} · ${c.drive}${c.turbo ? ' · TURBO' : c.supercharged ? ' · SUPERCHARGED' : ''} · ${c.massKg} KG · ${Math.round(c.vmax * 3.6)} KM/H`, info);
     h('div', 'muted small', c.personality, info);
     if (s.ownedCars.includes(id)) h('div', 'small', rating(app.setupFor(id)), info);
-    app.showGarageView(id, s.ownedCars.includes(id) ? app.setupFor(id) : defaultSetup(id));
+    app.showGarageView(id, s.ownedCars.includes(id) ? app.setupFor(id) : defaultSetup(id), newPreview);
   };
   const list = h('div', 'gd-col', '', body);
   for (const id of CAR_IDS) {
@@ -105,9 +105,11 @@ function carsTab(app: App, body: HTMLElement): void {
     b.addEventListener('focus', () => showInfo(id));
     if (!owned) {
       h('span', 'small lock', carUnlockText(id, pv), row);
-      button(row, 'TEST DRIVE (AD)', async () => {
-        if (await app.rewarded('test_drive')) void app.drive(app.testDrivePlan(id));
-      }, { alt: true, cls: 'small-btn' });
+      if (app.adsOn) {
+        button(row, '▶ TEST DRIVE (AD)', async () => {
+          if (await app.rewarded('test_drive')) void app.drive(app.testDrivePlan(id));
+        }, { alt: true, cls: 'small-btn' });
+      }
     }
   }
   showInfo(s.selectedCar);
@@ -246,7 +248,7 @@ function tryOn(app: App, it: ShopItem): void {
       look.liveryId = it.value;
       break;
   }
-  app.showGarageView(id, { ...app.setupFor(id), look });
+  app.showGarageView(id, { ...app.setupFor(id), look }, newPreview);
 }
 
 function itemTile(app: App, parent: HTMLElement, it: ShopItem, redraw: () => void, freeOffer: boolean): void {
@@ -283,7 +285,8 @@ function itemTile(app: App, parent: HTMLElement, it: ShopItem, redraw: () => voi
   }, { disabled: s.coins < price, cls: 'small-btn' });
   const need = adsToday(it, day);
   const have = s.shop.adProgress[it.id] ?? 0;
-  button(row, `WATCH AD ${have}/${need}`, async () => {
+  if (!app.adsOn) return; // no dead ad buttons (ad blocker / ads disabled): coins only
+  button(row, `▶ WATCH AD ${have}/${need}`, async () => {
     if (await app.rewarded('shop_unlock')) {
       if (addAdProgress(s.shop, it.id, day)) {
         track('shop_buy', { itemId: it.id, payMethod: 'ads' });
@@ -294,7 +297,7 @@ function itemTile(app: App, parent: HTMLElement, it: ShopItem, redraw: () => voi
     }
   }, { alt: true, cls: 'small-btn' });
   if (freeOffer && canClaimFree(s.shop, day)) {
-    button(tile, 'FREE TODAY (WATCH AD)', async () => {
+    button(tile, '▶ FREE TODAY (WATCH AD)', async () => {
       if (await app.rewarded('free_featured') && claimFree(s.shop, it.id, day)) {
         track('shop_buy', { itemId: it.id, payMethod: 'ads' });
         app.audio.uiPurchase();
@@ -312,7 +315,7 @@ export function shop(app: App, tab: ShopTab): Screen {
       const s = app.save.data;
       const panel = page(root, app, 'SHOP', () => this.back());
       panel.classList.add('side');
-      bannerSlot(root);
+      app.banners.acquire(); // banner screens: garage, upgrades, shop (section 13.10)
       tabs(panel, [['featured', 'FEATURED'], ['catalogue', 'CATALOGUE'], ['earned', 'EARNED']], tab, (t) => app.router.show(shop(app, t)));
       const body = h('div', 'tab-body items', '', panel);
       const redraw = (): void => app.router.show(shop(app, tab));
@@ -328,10 +331,12 @@ export function shop(app: App, tab: ShopTab): Screen {
         h('p', 'muted small', 'Won in the Challenge ladder.', body);
         for (const it of CATALOGUE) if (it.earnedBy) itemTile(app, body, it, redraw, false);
       }
-      app.showGarageView(s.selectedCar, app.setupFor(s.selectedCar));
+      app.showGarageView(s.selectedCar, app.setupFor(s.selectedCar), newPreview);
       body.querySelector<HTMLElement>('button:not([disabled])')?.setAttribute('data-autofocus', '');
     },
-    exit() {},
+    exit() {
+      app.banners.release();
+    },
     back() {
       app.hideGarageView();
       app.showMain();

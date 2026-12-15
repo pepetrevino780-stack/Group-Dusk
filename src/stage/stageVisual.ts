@@ -149,7 +149,7 @@ function treeGeometry(kind: TreeKind, biome: Biome): THREE.BufferGeometry {
   return merged;
 }
 
-export function buildStageVisual(scene: THREE.Scene, st: StagePhysics, treeDensity: number): StageVisual {
+export function buildStageVisual(scene: THREE.Scene, st: StagePhysics, treeDensity: number, treeShadows = true): StageVisual {
   const own = new Owned();
   const group = new THREE.Group();
   group.name = `stage_${st.data.params.def.id}`;
@@ -285,7 +285,7 @@ export function buildStageVisual(scene: THREE.Scene, st: StagePhysics, treeDensi
     });
     im.instanceMatrix.needsUpdate = true;
     im.computeBoundingSphere(); // per-chunk sphere: frustum culling works (pitfall 17)
-    im.castShadow = true;
+    im.castShadow = treeShadows; // low preset: trees stay out of the shadow pass
     im.receiveShadow = false;
     im.name = `trees_${key}`;
     group.add(im);

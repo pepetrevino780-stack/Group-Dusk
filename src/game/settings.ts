@@ -19,9 +19,10 @@ export interface Settings {
   tilt: boolean;
 }
 
-export function defaultSettings(isMobile: boolean): Settings {
+/** `lowEnd`: a desktop with little memory (4 GB Chromebook) also starts on the low preset. */
+export function defaultSettings(isMobile: boolean, lowEnd = false): Settings {
   return {
-    quality: isMobile ? 'low' : 'high',
+    quality: isMobile || lowEnd ? 'low' : 'high',
     units: 'kmh',
     reduceMotion: false,
     volume: 0.8,

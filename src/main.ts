@@ -8,7 +8,7 @@ import { FixedLoop } from './core/loop';
 import { InputManager } from './core/input';
 import { createPhysicsWorld, initRapier } from './core/physics';
 import { SaveStore } from './core/saveStore';
-import { LocalPlatform } from './platform/platform';
+import { createPlatform } from './platform/crazy';
 import { createRenderContext } from './render/renderer';
 import { CameraRig } from './camera/cameras';
 import { AudioEngine } from './fx/audio';
@@ -27,10 +27,13 @@ async function boot(): Promise<void> {
   useDefaultSink(isDev);
   const params = new URLSearchParams(location.search);
 
-  // 2-3. Platform (never throws), loading start.
-  const platform = new LocalPlatform(isDev);
+  // 2-3. Platform (never throws): CrazyGames SDK v3 when usable, else the local fallback.
+  const platform = await createPlatform(isDev, params);
   await platform.init();
   platform.loadingStart();
+  document.documentElement.classList.toggle('mobile', platform.isMobile());
+  // No browser context menu on the game (section 13.2).
+  document.addEventListener('contextmenu', (e) => e.preventDefault());
 
   // 4. Physics + renderer.
   await initRapier(); // MUST finish before any RAPIER.* call
@@ -104,8 +107,10 @@ async function boot(): Promise<void> {
     audio.setMuted('hidden', document.hidden);
     input.clear();
     if (document.hidden) {
-      platform.gameplayStop();
-      if (a.session && !a.session.finished) a.pause(); // shows the pause menu
+      // Pause and mute, but send no gameplayStop: the CrazyGames docs say not to report focus
+      // changes (the platform tracks them). Resuming from the pause menu sends gameplayStart,
+      // which the wrapper ignores while gameplay is still marked as running. NOTES phase 7.
+      if (a.session && !a.session.finished) a.pause(false); // shows the pause menu
       loop.paused = true;
     } else {
       loop.resetAccumulator();
@@ -118,6 +123,7 @@ async function boot(): Promise<void> {
   // Tiny debug handle for automated browser checks (no gameplay effect).
   (window as unknown as { __gd?: unknown }).__gd = {
     app: a,
+    platform,
     get session() {
       return a.session;
     },

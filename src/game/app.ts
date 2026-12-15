@@ -21,7 +21,9 @@ import { buildStageVisual } from '../stage/stageVisual';
 import { findStage, getStage, type StageParams } from '../stage/stages';
 import { sampleAtDist } from '../stage/stageGen';
 import { Router } from '../ui/router';
-import { GaragePreview } from '../ui/garagePreview';
+import { BannerManager } from '../ui/banner';
+import { TouchPad } from '../ui/touch';
+import type { GaragePreview } from '../ui/garagePreview';
 import { RaceSession, type GhostChoice, type LoadedStage, type OpponentSpec, type RaceResult } from './session';
 import { track } from './analytics';
 import { canShowMidgame, newAdClock, noteMidgame, type AdClock } from './adPolicy';
@@ -30,9 +32,8 @@ import { challengeRace } from './challenge';
 import { dailyCar, dailyParamsFor, dailyRallyId, dailyRecordId, dailyTyre, newRally, touchStreak, utcDay } from './daily';
 import { medalFor } from './medals';
 import { sanitizeLook } from './shop';
-import { bestTyre } from './ai/aiSetup';
-import { AutoDriver } from './ai/driver';
-import { makeAutoDriver, planDriver } from './ai/aiSetup';
+import type { AutoDriver } from './ai/driver';
+import type { Opponent } from './ai/opponent';
 import * as menus from '../ui/menus';
 import * as race from '../ui/raceScreens';
 
@@ -92,7 +93,12 @@ export class App {
   readonly params: URLSearchParams;
   readonly router: Router;
   readonly music: Music;
+  readonly banners: BannerManager;
   readonly uiRoot: HTMLElement;
+  /** Phone / tablet (platform device info): touch controls, mobile HUD, landscape only. */
+  readonly mobile: boolean;
+  /** On-screen driving buttons (mobile only). */
+  readonly touchPad: TouchPad | null;
   session: RaceSession | null = null;
   plan: DrivePlan | null = null;
   stage: LoadedStage | null = null;
@@ -101,6 +107,10 @@ export class App {
   private readonly adClock: AdClock;
   private reviveUsed = false;
   private adBusy = false;
+  private adWasPaused = false;
+  private adWaitEl: HTMLDivElement | null = null;
+  private toastEl: HTMLDivElement | null = null;
+  private toastTimer: ReturnType<typeof setTimeout> | null = null;
   private menuS = 0;
   private readonly menuCamPos = new THREE.Vector3();
   private readonly menuCamLook = new THREE.Vector3();
@@ -124,6 +134,9 @@ export class App {
     this.isDev = core.isDev;
     this.params = core.params;
     this.uiRoot = document.body;
+    this.mobile = this.platform.isMobile();
+    this.touchPad = this.mobile ? new TouchPad(document.body, this.input.touch) : null;
+    if (this.mobile) this.installRotateGuard();
     const host = document.createElement('div');
     host.className = 'gd-screens';
     document.body.appendChild(host);
@@ -131,8 +144,25 @@ export class App {
     this.router.onMove = () => this.audio.uiHover();
     this.router.onBackSound = () => this.audio.uiBack();
     this.music = new Music(this.audio);
+    this.banners = new BannerManager(this.platform, this.isDev && this.params.has('banners'));
     this.adClock = newAdClock(performance.now() / 1000);
     this.input.onPause = () => this.pause();
+    // Ads (CrazyGames docs): mute and pause only once an ad really starts; restore after.
+    this.platform.setAdHooks({
+      started: () => {
+        this.adWasPaused = this.loop.paused;
+        this.loop.paused = true;
+        this.audio.setMuted('ad', true);
+      },
+      ended: () => {
+        this.audio.setMuted('ad', false);
+        this.loop.paused = this.adWasPaused;
+        this.loop.resetAccumulator();
+      },
+    });
+    // The platform's muteAudio setting wins over the in-game audio settings.
+    this.audio.setMuted('platform', this.platform.muted);
+    this.platform.onMutedChange((m) => this.audio.setMuted('platform', m));
     // UI click sound for every menu button (delegated).
     host.addEventListener('click', (e) => {
       if (e.target instanceof HTMLButtonElement) this.audio.uiClick();
@@ -155,20 +185,34 @@ export class App {
     const s = this.settings;
     this.audio.setVolume(s.volume);
     this.music.setEnabled(s.music);
-    this.input.autoAccel = s.autoAccel;
+    this.syncAutoAccel();
+    this.touchPad?.setLayout({ size: s.buttonSize, leftHanded: s.leftHanded, tilt: s.tilt });
     this.session?.applySettings(s);
     const root = document.documentElement;
     root.classList.toggle('cb', s.colorBlind);
     root.style.setProperty('--ui-scale', String(s.textSize / 100));
-    // Live part of the quality preset (antialias needs a reload).
-    const q = CONFIG.quality[s.quality];
-    this.rc.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, q.pixelRatioCap));
-    const sm = this.rc.sun.shadow;
-    if (sm.mapSize.x !== q.shadowMap) {
-      sm.mapSize.set(q.shadowMap, q.shadowMap);
-      sm.map?.dispose();
-      sm.map = null;
-    }
+    this.rc.setQuality(s.quality);
+  }
+
+  /** Auto-accelerate: the setting, and always during the tutorial on mobile (section 20). */
+  private syncAutoAccel(): void {
+    this.input.autoAccel = this.settings.autoAccel || (this.mobile && this.session !== null && this.plan?.tutorial === true);
+  }
+
+  /** Section 23: portrait shows a full-screen "rotate" message and pauses a running stage. */
+  private installRotateGuard(): void {
+    const el = document.createElement('div');
+    el.className = 'gd-rotate';
+    el.setAttribute('role', 'alert');
+    el.innerHTML = '<div class="phone"></div><div>ROTATE YOUR DEVICE</div><div style="font-size:14px;opacity:.8">Group Dusk is played in landscape.</div>';
+    document.body.appendChild(el);
+    const mq = window.matchMedia('(orientation: portrait)');
+    const update = (): void => {
+      el.classList.toggle('on', mq.matches);
+      if (mq.matches) this.pause();
+    };
+    mq.addEventListener('change', update);
+    update();
   }
 
   /** Register a coin display; refreshed by coinsChanged(). */
@@ -191,8 +235,9 @@ export class App {
   // ---------------------------------------------------------------- views
 
   /** Garage / shop: render the turntable preview instead of the stage. */
-  showGarageView(carId: CarId, setup: CarSetup): void {
-    if (!this.preview) this.preview = new GaragePreview();
+  /** Garage turntable; `make` comes from the lazily loaded garage chunk. */
+  showGarageView(carId: CarId, setup: CarSetup, make: () => GaragePreview): void {
+    if (!this.preview) this.preview = make();
     this.preview.setCar(carId, setup.look);
     this.preview.attach(this.rc.renderer.domElement);
     this.view = 'garage';
@@ -300,7 +345,7 @@ export class App {
   testDrivePlan(carId: CarId): DrivePlan {
     const id = this.save.data.lastStage && findStage(this.save.data.lastStage)?.def.kind === 'point' ? this.save.data.lastStage : 'forest-01';
     const p = getStage(id);
-    return { mode: 'career', params: p, setup: { ...defaultSetup(carId), look: defaultSetup(carId).look }, ghost: 'none', tutorial: false, challenge: null, testDrive: true, carLocked: true, tyreLocked: false, back: () => this.router.show(menus.garage(this, 'cars')) };
+    return { mode: 'career', params: p, setup: { ...defaultSetup(carId), look: defaultSetup(carId).look }, ghost: 'none', tutorial: false, challenge: null, testDrive: true, carLocked: true, tyreLocked: false, back: () => void menus.openGarage(this, 'cars') };
   }
 
   /** Main menu "Continue": the last stage, straight into the drive (one click). */
@@ -324,7 +369,8 @@ export class App {
     this.stage?.dispose();
     this.stage = null;
     const physics = buildStagePhysics(this.pw, p);
-    const visual = buildStageVisual(this.rc.scene, physics, CONFIG.quality[this.settings.quality].treeDensity);
+    const q = CONFIG.quality[this.settings.quality];
+    const visual = buildStageVisual(this.rc.scene, physics, q.treeDensity, q.treeShadows);
     this.stage = {
       params: p,
       physics,
@@ -379,9 +425,13 @@ export class App {
     }
     if (!plan.testDrive && !plan.carLocked) s.selectedCar = plan.setup.carId;
     const opponents: OpponentSpec[] = [];
+    let opponentClass: typeof Opponent | null = null;
     if (plan.challenge) {
       const cr = challengeRace(plan.challenge.tier, plan.challenge.race);
       if (cr) {
+        // Challenge AI is only needed here: a separate chunk, loaded on demand.
+        const [{ bestTyre }, ai] = await Promise.all([import('./ai/aiSetup'), import('./ai/opponent')]);
+        opponentClass = ai.Opponent;
         const tyre = bestTyre(st.physics.data);
         const grip = cr.gripUse * (plan.challenge.easier ? 1 - CONFIG.challenge.easierGripDrop : 1);
         cr.rivals.forEach((rv, i) => {
@@ -403,6 +453,7 @@ export class App {
         opponents,
         damageStart,
         autoRightPenaltyS: plan.mode === 'challenge' ? CONFIG.challenge.autoRightPenaltyS : 0,
+        opponentClass,
       },
       {
         onFinish: (r) => this.onRaceFinish(plan, r),
@@ -411,7 +462,9 @@ export class App {
       },
     );
     this.view = 'drive';
-    this.autodrive = this.params.has('autodrive') ? this.makeAutodrive() : null;
+    this.syncAutoAccel();
+    this.autodrive = null;
+    if (this.params.has('autodrive')) this.setAutodrive(true);
     this.save.save();
     this.router.show(race.driving(this));
     this.music.play(this.settings.musicWhileDriving ? 'drive' : null);
@@ -430,12 +483,13 @@ export class App {
   }
 
   /** Esc / pause button / tab hidden. */
-  /** Opens the pause menu while driving. Returns false when there is nothing to pause. */
-  pause(): boolean {
+  /** Opens the pause menu while driving. Returns false when there is nothing to pause.
+   *  `report` = send gameplayStop (false when the tab was hidden: the platform tracks focus). */
+  pause(report = true): boolean {
     const s = this.session;
     if (!s || this.router.modalScreen || this.router.top?.passive !== true) return false;
     this.loop.paused = true;
-    s.setPaused(true);
+    s.setPaused(true, report);
     this.input.clear();
     this.router.openModal(race.pauseMenu(this));
     return true;
@@ -482,7 +536,7 @@ export class App {
   }
 
   private onWreck(): boolean {
-    if (this.plan?.mode !== 'challenge' || this.reviveUsed) return false;
+    if (this.plan?.mode !== 'challenge' || this.reviveUsed || !this.adsOn) return false;
     const s = this.session;
     if (!s) return false;
     this.loop.paused = true;
@@ -541,7 +595,14 @@ export class App {
 
   // ---------------------------------------------------------------- ads
 
-  /** Rewarded ad: true only if fully watched. Never while a stage is running. */
+  /** Rewarded ads can be offered: false once the platform reports ads unavailable (ad
+   *  blocker, ads disabled, no SDK in production). Ad buttons are hidden then. */
+  get adsOn(): boolean {
+    return this.platform.adsAvailable;
+  }
+
+  /** Rewarded ad: true only if fully watched. Never while a stage is running. The UI is
+   *  blocked from the request until the ad finished or failed (ad requirements). */
   async rewarded(placement: string): Promise<boolean> {
     if (this.adBusy) return false;
     const s = this.session;
@@ -549,42 +610,73 @@ export class App {
       if (this.isDev) throw new Error('ad requested while driving');
       return false;
     }
+    if (!this.platform.adsAvailable) {
+      this.toast('Ads are not available right now.');
+      return false;
+    }
     this.adBusy = true;
     track('ad_offer', { type: 'rewarded', placement });
-    const wasPaused = this.loop.paused;
-    this.loop.paused = true;
-    this.audio.setMuted('ad', true);
-    this.platform.gameplayStop();
+    this.setAdWait(true);
     let ok = false;
     try {
       ok = await this.platform.rewardedAd();
-    } catch {
-      ok = false;
+    } finally {
+      this.setAdWait(false);
+      this.adBusy = false;
     }
-    this.audio.setMuted('ad', false);
-    this.loop.paused = wasPaused;
-    this.loop.resetAccumulator();
-    this.adBusy = false;
-    track('ad_result', { type: 'rewarded', placement, result: ok ? 'watched' : 'skipped' });
+    track('ad_result', { type: 'rewarded', placement, result: ok ? 'watched' : 'error' });
+    if (!ok) this.toast(this.platform.adsAvailable ? 'No ad available right now. Please try again later.' : 'Ads are not available right now.');
     return ok;
   }
 
-  /** Midgame ad when leaving the finish screen to the menu (policy: 2 min in, 3 min apart). */
+  /** Midgame ad when leaving the finish screen to the menu (policy: 2 min in, 3 min apart;
+   *  the SDK enforces its own spacing too and answers adCooldown). */
   private async midgame(): Promise<void> {
     const now = performance.now() / 1000;
-    if (this.adBusy || this.session || !canShowMidgame(this.adClock, now)) return;
+    if (this.adBusy || this.session || !this.platform.adsAvailable || !canShowMidgame(this.adClock, now)) return;
     this.adBusy = true;
     noteMidgame(this.adClock, now);
     track('ad_offer', { type: 'midgame', placement: 'finish_to_menu' });
-    this.audio.setMuted('ad', true);
+    this.setAdWait(true);
     try {
       await this.platform.midgameAd();
-    } catch {
-      /* never rejects; guarded anyway */
+    } finally {
+      this.setAdWait(false);
+      this.adBusy = false;
     }
-    this.audio.setMuted('ad', false);
-    this.adBusy = false;
-    track('ad_result', { type: 'midgame', placement: 'finish_to_menu', result: 'watched' });
+    track('ad_result', { type: 'midgame', placement: 'finish_to_menu', result: 'done' });
+  }
+
+  /** Blocks every input (pointer, keys, pad) while an ad is requested or playing. */
+  private setAdWait(on: boolean): void {
+    this.router.blocked = on;
+    if (on && !this.adWaitEl) {
+      const el = document.createElement('div');
+      el.className = 'gd-adwait';
+      el.setAttribute('role', 'status');
+      el.innerHTML = '<div class="spin"></div><div>ADVERTISEMENT</div>';
+      document.body.appendChild(el);
+      this.adWaitEl = el;
+    } else if (!on && this.adWaitEl) {
+      this.adWaitEl.remove();
+      this.adWaitEl = null;
+    }
+  }
+
+  /** Short message at the bottom of the screen (never blocks input). */
+  toast(text: string): void {
+    if (!this.toastEl) {
+      const el = document.createElement('div');
+      el.className = 'gd-toast';
+      el.setAttribute('role', 'status');
+      document.body.appendChild(el);
+      this.toastEl = el;
+    }
+    const el = this.toastEl;
+    el.textContent = text;
+    el.classList.add('on');
+    if (this.toastTimer !== null) clearTimeout(this.toastTimer);
+    this.toastTimer = setTimeout(() => el.classList.remove('on'), CONFIG.ui.toastS * 1000);
   }
 
   // ---------------------------------------------------------------- loop hooks
@@ -638,6 +730,7 @@ export class App {
       return;
     }
     const s = this.session;
+    this.touchPad?.setVisible(s !== null && !s.finished && !this.loop.paused && this.router.modalScreen === null);
     if (s) {
       this.loop.timeScale = s.render(dt, alpha);
     } else {
@@ -678,17 +771,18 @@ export class App {
   }
 
   /** Debug autopilot (?autodrive): the AI driver drives the player car. */
-  private makeAutodrive(): AutoDriver | null {
-    const s = this.session;
-    if (!s) return null;
-    const plan = planDriver(s.stageData, s.vehicle.setup, { gripUse: CONFIG.ai.gripUse[4] ?? 0.985 });
-    const d = makeAutoDriver(plan, s.vehicle.setup);
-    d.relocate(s.vehicle.currPos.x, s.vehicle.currPos.z);
-    return d;
-  }
-
+  /** Dev / test autopilot (`?autodrive`); the AI chunk is loaded on demand. */
   setAutodrive(on: boolean): void {
-    this.autodrive = on ? this.makeAutodrive() : null;
+    this.autodrive = null;
+    const s = this.session;
+    if (!on || !s) return;
+    void import('./ai/aiSetup').then(({ makeAutoDriver, planDriver }) => {
+      if (this.session !== s) return;
+      const plan = planDriver(s.stageData, s.vehicle.setup, { gripUse: CONFIG.ai.gripUse[4] ?? 0.985 });
+      const d = makeAutoDriver(plan, s.vehicle.setup);
+      d.relocate(s.vehicle.currPos.x, s.vehicle.currPos.z);
+      this.autodrive = d;
+    });
   }
 
   carName(id: CarId): string {
