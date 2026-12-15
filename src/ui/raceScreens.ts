@@ -1,0 +1,428 @@
+// Race screens (section 19): Pre-stage, Driving (passive), Pause, Finish, Crash dialog (Challenge)
+// and Service (Daily Rally).
+import './screens.css';
+import { CONFIG } from '../config';
+import { CAR_IDS, DAMAGE_PARTS, SURFACES, type CarId, type DamagePart, type TyreType } from '../types';
+import type { App, DrivePlan } from '../game/app';
+import type { RaceResult } from '../game/session';
+import type { AppliedResult } from '../game/results';
+import { doubleCoins } from '../game/results';
+import { formatDelta, formatTime } from '../game/medals';
+import { challengeRace, TIERS } from '../game/challenge';
+import { dailyRallyBestKey, isDamaged, repair, repairAvailable } from '../game/daily';
+import { nextStageId } from '../stage/stages';
+import { stageUnlockedById } from '../game/progression';
+import { progressView } from '../game/results';
+import { performanceClass, performanceRating } from '../game/economy';
+import { upgradeMultipliers } from '../car/upgrades';
+import { shopItem } from '../game/shop';
+import type { Screen } from './router';
+import { button, h, medalIcon } from './dom';
+import * as menus from './menus';
+
+const MEDAL_LABEL: Record<string, string> = { none: 'NO MEDAL', bronze: 'BRONZE', silver: 'SILVER', gold: 'GOLD', author: 'AUTHOR' };
+const TYRE_LABEL: Record<TyreType, string> = { gravel: 'GRAVEL', tarmac: 'TARMAC', snow: 'SNOW' };
+const PART_LABEL: Record<DamagePart, string> = { hood: 'Hood', doorL: 'Left door', doorR: 'Right door', bumperF: 'Front bumper', bumperR: 'Rear bumper' };
+const MODE_LABEL: Record<DrivePlan['mode'], string> = { career: 'CAREER', timeAttack: 'TIME ATTACK', dailyRecord: 'DAILY RECORD', dailyRally: 'DAILY RALLY', challenge: 'CHALLENGE' };
+
+export function carClass(app: App, id: CarId): string {
+  const st = app.setupFor(id);
+  const r = performanceRating(upgradeMultipliers(st.upgrades, st.chassisChoice));
+  return `${performanceClass(r)} ${r}`;
+}
+
+/** Share of the stage length per surface (from StageParams.surfaces). */
+function surfaceShares(plan: DrivePlan): Record<TyreType, number> {
+  const out: Record<TyreType, number> = { gravel: 0, tarmac: 0, snow: 0 };
+  const list = plan.params.surfaces;
+  list.forEach((s, i) => {
+    const to = list[i + 1]?.from ?? 1;
+    out[s.surface] += Math.max(0, to - s.from);
+  });
+  return out;
+}
+
+// ---------------------------------------------------------------- Pre-stage
+
+export function preStage(app: App, plan: DrivePlan): Screen {
+  return {
+    id: 'prestage',
+    enter(root) {
+      const p = plan.params;
+      const s = app.save.data;
+      const daily = plan.mode === 'dailyRally' || plan.mode === 'dailyRecord';
+      const panel = menus.page(root, app, daily ? p.name.toUpperCase() : `${MODE_LABEL[plan.mode]} — ${p.name.toUpperCase()}`, () => this.back());
+      const info = h('div', 'gd-row info', '', panel);
+      h('span', 'chip', `${p.def.biome.toUpperCase()}`, info);
+      h('span', 'chip', p.surfaceLabel.toUpperCase(), info);
+      h('span', 'chip', `${(p.def.lengthM / 1000).toFixed(1)} KM${p.def.laps > 1 ? ` × ${p.def.laps} LAPS` : ''}`, info);
+      h('span', 'chip', '★'.repeat(p.stars), info);
+      if (p.character) h('p', 'muted', p.character, panel);
+      if (plan.challenge) {
+        const cr = challengeRace(plan.challenge.tier, plan.challenge.race);
+        if (cr) {
+          const vs = h('div', 'vs', '', panel);
+          h('b', '', 'VS ', vs);
+          h('span', '', cr.rivals.map((r) => `${r.name} (${app.carName(r.carId)})`).join(' + '), vs);
+          if (plan.challenge.easier) h('div', 'muted', 'Easier attempt: your rivals drive a little slower.', panel);
+        }
+      } else if (plan.mode === 'career' || plan.mode === 'timeAttack' || plan.mode === 'dailyRecord') {
+        const m = p.def.medalTimesMs;
+        const times = h('div', 'medal-times', '', panel);
+        for (const k of ['gold', 'silver', 'bronze'] as const) {
+          const t = h('span', '', '', times);
+          medalIcon(t, k);
+          h('span', '', formatTime(m[k]), t);
+        }
+        const best = plan.mode === 'dailyRecord' ? s.daily.bestMs[p.def.id] : s.bestMs[p.def.id];
+        if (best !== undefined) h('div', 'muted', `YOUR BEST ${formatTime(best)}`, panel);
+      }
+      // Car
+      h('h3', '', 'CAR', panel);
+      const cars = h('div', 'gd-row wrap', '', panel);
+      const choose = (id: CarId): void => {
+        const tyre = plan.setup.tyre;
+        plan.setup = { ...app.setupFor(id), tyre: plan.tyreLocked ? tyre : app.setupFor(id).tyre };
+        render();
+      };
+      // Tyres
+      h('h3', '', 'TYRES', panel);
+      const tyres = h('div', 'gd-row', '', panel);
+      const hint = h('div', 'muted small', '', panel);
+      const shares = surfaceShares(plan);
+      const best = SURFACES.reduce((a, b) => (shares[b] > shares[a] ? b : a), 'gravel' as TyreType);
+      const btns = h('div', 'gd-row btns', '', panel);
+      const drive = button(btns, 'DRIVE', () => {
+        if (!plan.tyreLocked && !plan.testDrive && plan.mode !== 'dailyRecord') {
+          const st = s.setups[plan.setup.carId];
+          if (st) st.tyre = plan.setup.tyre;
+        }
+        void app.drive(plan);
+      }, { cls: 'big' });
+      drive.dataset['autofocus'] = '';
+      button(btns, 'BACK', () => this.back(), { alt: true });
+      const render = (): void => {
+        cars.replaceChildren();
+        if (plan.carLocked) {
+          h('div', 'card sel', `${app.carName(plan.setup.carId).toUpperCase()}`, cars);
+        } else {
+          for (const id of CAR_IDS) {
+            if (!s.ownedCars.includes(id)) continue;
+            const b = button(cars, `${app.carName(id).toUpperCase()}  ·  ${carClass(app, id)}`, () => choose(id), { alt: id !== plan.setup.carId, cls: 'card' });
+            if (id === plan.setup.carId) b.classList.add('sel');
+          }
+        }
+        tyres.replaceChildren();
+        for (const t of SURFACES) {
+          const b = button(tyres, TYRE_LABEL[t], () => {
+            plan.setup = { ...plan.setup, tyre: t };
+            render();
+          }, { alt: t !== plan.setup.tyre, disabled: plan.tyreLocked && t !== plan.setup.tyre });
+          if (t === plan.setup.tyre) b.classList.add('sel');
+        }
+        hint.textContent = plan.tyreLocked ? "Fixed tyres today: everyone drives the same setup." : `Best match for this stage: ${TYRE_LABEL[best]}. Grip: ${SURFACES.map((sf) => `${sf} ${Math.round(CONFIG.tyreGrip[plan.setup.tyre][sf] * 100)}%`).join(' · ')}`;
+      };
+      render();
+    },
+    exit() {},
+    back() {
+      plan.back();
+    },
+  };
+}
+
+// ---------------------------------------------------------------- Driving / pause
+
+export function driving(app: App): Screen {
+  return {
+    id: 'driving',
+    passive: true,
+    enter() {},
+    exit() {},
+    back() {
+      app.pause();
+    },
+  };
+}
+
+export function pauseMenu(app: App): Screen {
+  return {
+    id: 'pause',
+    enter(root) {
+      const p = h('div', 'gd-panel dialog', '', root);
+      h('h2', '', 'PAUSED', p);
+      const col = h('div', 'gd-col', '', p);
+      const resume = button(col, 'RESUME', () => app.resume());
+      resume.dataset['autofocus'] = '';
+      button(col, 'RESTART  [R]', () => app.restart(), { alt: true });
+      const cam = button(col, `CAMERA: ${app.rig.mode.toUpperCase()}`, () => {
+        const m = app.rig.cycleMode();
+        app.settings.camera = m;
+        app.save.save();
+        cam.textContent = `CAMERA: ${m.toUpperCase()}`;
+      }, { alt: true });
+      button(col, 'SETTINGS', () => app.router.openModal(menus.settings(app, () => app.router.openModal(pauseMenu(app)), true)), { alt: true });
+      button(col, 'QUIT TO MENU', () => app.leaveRace(false), { alt: true });
+    },
+    exit() {},
+    back() {
+      app.resume();
+    },
+  };
+}
+
+export function crashDialog(app: App): Screen {
+  return {
+    id: 'crash',
+    enter(root) {
+      const p = h('div', 'gd-panel dialog', '', root);
+      h('h2', '', 'WRECKED!', p);
+      h('p', '', `Revive: no time penalty and the car is repaired. Continuing without it costs +${CONFIG.challenge.autoRightPenaltyS} s.`, p);
+      const row = h('div', 'gd-row equal', '', p);
+      const rv = button(row, 'REVIVE (WATCH AD)', () => void app.revive());
+      rv.dataset['autofocus'] = '';
+      button(row, 'RESTART', () => app.restart(), { alt: true });
+    },
+    exit() {},
+    back() {
+      // Declined: the normal penalty applies and the race goes on.
+      app.session?.applyPenalty();
+      app.resume();
+    },
+  };
+}
+
+// ---------------------------------------------------------------- Finish
+
+export function finishScreen(app: App, plan: DrivePlan, r: RaceResult, a: AppliedResult | null): Screen {
+  let doubled = false;
+  return {
+    id: 'finish',
+    enter(root) {
+      const s = app.save.data;
+      const p = h('div', 'gd-panel finish', '', root);
+      let title = `${plan.params.name.toUpperCase()} — FINISH`;
+      if (plan.mode === 'challenge') title = r.won ? 'RACE WON' : 'RACE LOST';
+      if (plan.mode === 'dailyRally' && s.dailyRally) title = `RALLY STAGE ${s.dailyRally.stage}/${CONFIG.daily.rallyStages}`;
+      if (plan.testDrive) title = `TEST DRIVE — ${app.carName(plan.setup.carId).toUpperCase()}`;
+      h('h2', plan.mode === 'challenge' ? (r.won ? 'won' : 'lost') : '', title, p);
+      h('div', 'ftime', formatTime(r.timeMs), p);
+      if (r.penaltyMs > 0) h('div', 'fnote', `INCLUDES +${(r.penaltyMs / 1000).toFixed(0)} S PENALTY`, p);
+      if (a && plan.mode !== 'challenge' && plan.mode !== 'dailyRally') {
+        if (a.improved) h('div', 'fpb new', a.prevBestMs === null ? 'FIRST TIME SET' : `NEW BEST  ${formatDelta(r.timeMs - a.prevBestMs)}`, p);
+        else if (a.prevBestMs !== null) h('div', 'fpb', `BEST ${formatTime(a.prevBestMs)}  ${formatDelta(r.timeMs - a.prevBestMs)}`, p);
+        const m = h('div', `medal medal-${a.medal}`, '', p);
+        h('i', '', '', m);
+        h('span', '', MEDAL_LABEL[a.medal] ?? '', m);
+      }
+      // Laps (loops)
+      if (r.lapMs.length > 0) {
+        const t = h('table', '', '', p);
+        const bestLap = Math.min(...r.lapMs);
+        const bestK = r.lapMs.indexOf(bestLap); // ties: only the first lap to set the time
+        r.lapMs.forEach((ms, k) => {
+          const tr = h('tr', k === bestK ? 'best' : '', '', t);
+          h('td', '', `LAP ${k + 1}`, tr);
+          h('td', '', formatTime(ms), tr);
+          h('td', 'tag', k === bestK ? (a?.lapImproved ? 'LAP RECORD' : 'BEST') : '', tr);
+        });
+      } else if (r.splitsMs.length > 0 && plan.mode !== 'challenge') {
+        const t = h('table', '', '', p);
+        r.splitsMs.forEach((ms, k) => {
+          const tr = h('tr', '', '', t);
+          h('td', '', k === r.splitsMs.length - 1 ? 'FINISH' : `CP ${k + 1}`, tr);
+          h('td', '', formatTime(ms), tr);
+          const pb = r.pbSplitsMs?.[k];
+          if (pb !== undefined) {
+            const d = ms - pb;
+            h('td', d <= 0 ? 'ahead' : 'behind', `${d <= 0 ? '▼' : '▲'} ${formatDelta(d)}`, tr);
+          }
+        });
+      }
+      // Rivals
+      if (r.rivals.length > 0) {
+        const t = h('table', 'rivals', '', p);
+        const tr0 = h('tr', 'you', '', t);
+        h('td', '', 'YOU', tr0);
+        h('td', '', formatTime(r.timeMs), tr0);
+        for (const rv of r.rivals) {
+          const tr = h('tr', '', '', t);
+          h('td', '', `${rv.name.toUpperCase()} · ${app.carName(rv.carId)}`, tr);
+          h('td', '', rv.finishMs >= 0 ? formatTime(rv.finishMs) : 'BEHIND', tr);
+        }
+      }
+      // Daily rally
+      if (plan.mode === 'dailyRally' && a) {
+        if (a.rallyDone) {
+          h('div', 'fpb new', `RALLY COMPLETE  ${formatTime(a.rallyTotalMs ?? 0)}`, p);
+          const best = s.daily.bestMs[dailyRallyBestKey(app.day)];
+          if (best !== undefined) h('div', 'fpb', `TODAY'S BEST ${formatTime(best)}`, p);
+        } else if (a.rallyTotalMs !== null) h('div', 'fpb', `RALLY TOTAL ${formatTime(a.rallyTotalMs)}`, p);
+      }
+      // Rewards
+      if (a) {
+        for (const c of a.newCars) h('div', 'fnew', `NEW CAR UNLOCKED: ${app.carName(c).toUpperCase()}`, p);
+        if (a.rewardItem) h('div', 'fnew', `REWARD: ${(shopItem(a.rewardItem)?.name ?? a.rewardItem).toUpperCase()}`, p);
+        if (a.tierCompleted !== null) h('div', 'fnew', `TIER ${a.tierCompleted} COMPLETE: ${TIERS[a.tierCompleted - 1]?.name.toUpperCase() ?? ''}`, p);
+      }
+      const coinsEl = a && a.coins > 0 ? h('div', 'fcoins', '', p) : null;
+      const showCoins = (): void => {
+        if (!coinsEl || !a) return;
+        coinsEl.textContent = `${a.coinLines.map((l) => `${l.label} +${l.coins}`).join('  ·  ')}  =  ◆ ${a.coins * (doubled ? CONFIG.economy.rewardedCoinMul : 1)}`;
+      };
+      showCoins();
+      if (plan.params.tutorial && plan.tutorial) h('div', 'ftip', 'Press R / ↻ to retry instantly and beat your time', p);
+      const btns = h('div', 'fbtns', '', p);
+      let primary: HTMLButtonElement | null = null;
+      const canRetry = plan.mode !== 'dailyRally';
+      if (canRetry) primary = button(btns, 'RETRY  [R]', () => app.restart());
+      const next = nextAction(app, plan, r, a);
+      if (next) {
+        const b = button(btns, next.label, next.go, { alt: canRetry });
+        if (!canRetry || next.primary) primary = b;
+      }
+      if (a && a.coins > 0) {
+        const dbl = button(btns, `${CONFIG.economy.rewardedCoinMul}× COINS (WATCH AD)`, async () => {
+          if (doubled) return;
+          const ok = await app.rewarded('double_coins');
+          if (ok && !doubled) {
+            doubled = true;
+            doubleCoins(s, a);
+            app.save.saveNow();
+            app.coinsChanged();
+            dbl.disabled = true;
+            dbl.textContent = 'COINS DOUBLED';
+            showCoins();
+          }
+        }, { alt: true });
+      }
+      button(btns, 'MENU', () => app.leaveRace(true), { alt: true });
+      if (primary) primary.dataset['autofocus'] = '';
+    },
+    exit() {},
+    back() {
+      app.leaveRace(true);
+    },
+  };
+}
+
+function nextAction(app: App, plan: DrivePlan, r: RaceResult, a: AppliedResult | null): { label: string; go: () => void; primary: boolean } | null {
+  const s = app.save.data;
+  if (plan.testDrive) return null;
+  if (plan.tutorial) {
+    // Section 20: after the tutorial, show the medal grid once (with an arrow at forest-02).
+    return {
+      label: 'CONTINUE',
+      primary: true,
+      go: () => {
+        app.leaveRace(false);
+        app.router.show(menus.stageGrid(app, 'forest'));
+      },
+    };
+  }
+  switch (plan.mode) {
+    case 'career': {
+      const id = nextStageId(plan.params.def.id);
+      if (!id || !stageUnlockedById(id, progressView(s))) return null;
+      return {
+        label: 'NEXT STAGE',
+        primary: a !== null && a.medal !== 'none',
+        go: () => {
+          app.leaveRace(false);
+          app.preStage(app.careerPlan(id));
+        },
+      };
+    }
+    case 'challenge': {
+      const c = plan.challenge;
+      if (!c || !r.won) return null;
+      const nr = c.race < CONFIG.challenge.racesPerTier ? { tier: c.tier, race: c.race + 1 } : { tier: c.tier + 1, race: 1 };
+      if (!challengeRace(nr.tier, nr.race)) return null;
+      return {
+        label: 'NEXT RACE',
+        primary: true,
+        go: () => {
+          app.leaveRace(false);
+          app.router.show(menus.raceCard(app, nr.tier, nr.race));
+        },
+      };
+    }
+    case 'dailyRally': {
+      if (!a || a.rallyDone) return null;
+      return {
+        label: 'SERVICE PARK',
+        primary: true,
+        go: () => {
+          app.leaveRace(false);
+          app.router.show(service(app));
+        },
+      };
+    }
+    default:
+      return null;
+  }
+}
+
+// ---------------------------------------------------------------- Service (Daily Rally)
+
+export function service(app: App): Screen {
+  return {
+    id: 'service',
+    enter(root) {
+      const panel = menus.page(root, app, 'SERVICE PARK', () => this.back());
+      const s = app.save.data;
+      const r = s.dailyRally;
+      if (!r || r.day !== app.day) {
+        h('p', '', 'No rally running today.', panel);
+        return;
+      }
+      h('p', 'muted', `Stage ${r.stage} of ${CONFIG.daily.rallyStages} done · rally time ${formatTime(r.totalMs)} · ${app.carName(r.carId)}`, panel);
+      const list = h('div', 'damage-list', '', panel);
+      const btns = h('div', 'gd-row equal', '', panel);
+      const draw = (): void => {
+        list.replaceChildren();
+        const parts: Array<[string, number, string]> = DAMAGE_PARTS.map((id) => {
+          const ps = r.damage.parts[id];
+          return [PART_LABEL[id], ps.state === 'detached' ? 0 : ps.health, ps.state.toUpperCase()];
+        });
+        parts.push(['Engine', r.damage.engine, r.damage.engine >= 100 ? 'OK' : 'WORN']);
+        for (const [name, hp, state] of parts) {
+          const row = h('div', 'dmg', '', list);
+          h('span', '', name, row);
+          const bar = h('span', 'bar', '', row);
+          const fill = h('i', hp < 50 ? 'low' : '', '', bar);
+          fill.style.width = `${Math.max(0, Math.min(100, hp))}%`;
+          h('span', 'state', `${Math.round(Math.max(0, hp))}% ${state}`, row);
+        }
+        btns.replaceChildren();
+        const dmg = isDamaged(r.damage);
+        const free = button(btns, `REPAIR (FREE ${CONFIG.daily.freeRepairs - r.freeRepairsUsed}/${CONFIG.daily.freeRepairs})`, () => {
+          if (repair(r, 'free')) {
+            app.save.saveNow();
+            draw();
+          }
+        }, { disabled: !dmg || !repairAvailable(r, 'free') });
+        button(btns, 'REPAIR (WATCH AD)', async () => {
+          if (!repairAvailable(r, 'ad')) return;
+          if (await app.rewarded('repair')) {
+            repair(r, 'ad');
+            app.save.saveNow();
+            draw();
+          }
+        }, { alt: true, disabled: !dmg || !repairAvailable(r, 'ad') });
+        const cont = button(btns, `CONTINUE TO STAGE ${r.stage + 1}`, () => {
+          const plan = app.dailyRallyPlan();
+          if (plan) app.preStage(plan);
+        });
+        if (!dmg || (!repairAvailable(r, 'free') && !repairAvailable(r, 'ad'))) cont.dataset['autofocus'] = '';
+        else free.dataset['autofocus'] = '';
+        app.router.autofocus();
+      };
+      draw();
+    },
+    exit() {},
+    back() {
+      app.router.show(menus.daily(app));
+    },
+  };
+}

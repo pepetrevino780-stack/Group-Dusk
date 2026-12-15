@@ -5,7 +5,7 @@ import { RAPIER, type PhysicsWorld } from '../core/physics';
 import { hashArrays } from '../core/rng';
 import type { Pose } from '../car/vehicle';
 import { createGateSensors, type GateSensor } from './checkpoints';
-import { placeBales, placeGatePosts, scatterTrees, treeHasCollider, type Box, type TreeSet } from './decoration';
+import { placeBales, placeGatePosts, placeRocks, scatterTrees, treeHasCollider, type Box, type TreeSet } from './decoration';
 import { buildRoadChunks, createRoadColliders, type RoadChunk } from './road';
 import { RoadIndex } from './roadIndex';
 import { generateStage, poseAtSample, type StageData } from './stageGen';
@@ -19,6 +19,7 @@ export interface StagePhysics {
   road: RoadChunk[];
   trees: TreeSet;
   bales: Box[];
+  rocks: Box[];
   posts: Box[];
   gateSensors: GateSensor[];
   /** sensor collider handle -> gate index */
@@ -42,6 +43,7 @@ export function generateStageGeometry(params: StageParams): Omit<StagePhysics, '
   const road = buildRoadChunks(data);
   const trees = scatterTrees(data, index, terrain, seed);
   const bales = placeBales(data, index);
+  const rocks = placeRocks(data, index);
   const posts = placeGatePosts(data, index, [data.startLineIndex, ...data.gates]);
   const lift = CONFIG.gates.respawnLift;
   const spawn = poseAtSample(data, data.spawnIndex, CONFIG.stage.spawnLift, makePose());
@@ -52,6 +54,7 @@ export function generateStageGeometry(params: StageParams): Omit<StagePhysics, '
     road,
     trees,
     bales,
+    rocks,
     posts,
     spawn,
     respawnAtGate: (g, out) => poseAtSample(data, data.gates[g] ?? data.spawnIndex, lift, out),
@@ -95,7 +98,7 @@ export function buildStagePhysics(pw: PhysicsWorld, params: StageParams): StageP
       body,
     );
   }
-  for (const b of [...g.bales, ...g.posts]) {
+  for (const b of [...g.bales, ...g.rocks, ...g.posts]) {
     const h = b.yaw / 2;
     world.createCollider(
       RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz)

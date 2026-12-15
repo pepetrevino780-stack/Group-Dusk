@@ -14,12 +14,16 @@ export interface CarKinematics {
   fz: number;
   /** Signed forward speed (m/s). */
   speed: number;
+  /** Largest driven-wheel slip (m/s), for traction control (0 if unknown). */
+  slip?: number;
 }
 
 export interface DriverCar {
   wheelbase: number;
   /** Max steer angle (rad) at the given |speed|. */
   maxSteerAt(absSpeed: number): number;
+  /** Target-speed look-ahead (s); default CONFIG.ai.brakeLookS. */
+  brakeLookS?: number;
 }
 
 export class AutoDriver {
@@ -32,6 +36,8 @@ export class AutoDriver {
   private lastErr = 0;
   /** Target speed scale (personality / variation). */
   speedMul = 1;
+  /** Distance from the racing line at the last update (m). */
+  lineError = 0;
 
   constructor(line: RacingLine, profile: Float32Array, car: DriverCar) {
     this.line = line;
@@ -80,6 +86,9 @@ export class AutoDriver {
     }
     if (bestD > 30 * 30) this.relocate(k.x, k.z);
     else this.index = best;
+    // Off the line (sliding wide, recovering from a mistake): slow down until back on it.
+    const cross = Math.sqrt(bestD);
+    this.lineError = cross;
     const absV = Math.abs(k.speed);
     // Pure pursuit: look-ahead Ld = 0.6 v + 6.
     const ld = A.lookAheadK * absV + A.lookAheadMin;
@@ -101,8 +110,10 @@ export class AutoDriver {
     const maxSteer = this.car.maxSteerAt(absV);
     out.steer = Math.max(-1, Math.min(1, -delta / maxSteer)); // input + = right
     // Speed: target a little ahead (braking reaction), PID on the error.
-    const ahead = this.wrap(this.index + Math.round((absV * A.brakeLookS) / Math.max(0.5, A.sampleM)));
-    const target = Math.max(A.minSpeed, (this.profile[ahead] ?? 0) * this.speedMul);
+    const look = this.car.brakeLookS ?? A.brakeLookS;
+    const ahead = this.wrap(this.index + Math.round((absV * look) / Math.max(0.5, A.sampleM)));
+    const offLine = Math.min(1, Math.max(0, (cross - A.offLineStartM) / A.offLineRangeM));
+    const target = Math.max(A.minSpeed, (this.profile[ahead] ?? 0) * this.speedMul * (1 - A.offLineSlow * offLine));
     const err = target - k.speed;
     const P = A.pid;
     this.integ = Math.max(-P.iClamp, Math.min(P.iClamp, this.integ + err * dt));
@@ -110,6 +121,11 @@ export class AutoDriver {
     this.lastErr = err;
     const u = P.kp * err + P.ki * this.integ + P.kd * deriv;
     out.throttle = u > 0 ? Math.min(1, u) : 0;
+    // Traction control: wheelspin cuts the throttle (RWD cars on loose surfaces).
+    const slip = k.slip ?? 0;
+    if (out.throttle > 0 && slip > A.tcSlipStart) {
+      out.throttle *= Math.max(A.tcMinThrottle, 1 - (slip - A.tcSlipStart) / A.tcSlipRange);
+    }
     out.brake = u < 0 ? Math.min(1, -u) : 0;
     out.handbrake = false;
     out.resetPressed = false;

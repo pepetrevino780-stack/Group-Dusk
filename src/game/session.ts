@@ -1,14 +1,16 @@
-// One drive on one stage: player vehicle + damage + race rules (countdown, tick timer, gates,
-// splits, finish) + PB ghost record/playback + HUD + tutorial + game-feel FX.
+// One drive on one stage, in any mode: player vehicle + damage + race rules (countdown, tick timer,
+// gates, splits, laps, finish) + PB / best-lap ghost record & playback + Challenge rivals + HUD +
+// tutorial + game-feel FX. Results are reported to the app (which updates the save); the session
+// itself only stores ghosts and the tutorial flag.
 import * as THREE from 'three';
 import { CONFIG } from '../config';
-import type { InputState, CarSetup } from '../types';
+import type { InputState, CarSetup, CarId } from '../types';
 import type { PhysicsWorld } from '../core/physics';
 import { emptyInput } from '../core/input';
 import type { SaveStore } from '../core/saveStore';
 import { putGhost, touchGhost } from '../core/save';
 import type { Platform } from '../platform/platform';
-import { Vehicle } from '../car/vehicle';
+import { Vehicle, type Pose } from '../car/vehicle';
 import { CarVisual } from '../car/carVisual';
 import { CarDamage, type DamageSystem } from '../car/damage';
 import { DamageVisual } from '../car/damageVisual';
@@ -18,21 +20,27 @@ import { Skidmarks } from '../fx/skidmarks';
 import { TimeFx } from '../fx/timeFx';
 import { SmokeFx } from '../fx/smoke';
 import { CarSound, type AudioEngine } from '../fx/audio';
+import { CoDriver } from '../fx/voice';
 import type { RenderContext } from '../render/renderer';
 import { HoodOverlay } from '../ui/hoodOverlay';
 import { Hud, type HudCar } from '../ui/hud';
-import { FinishPanel, type FinishInfo } from '../ui/finishPanel';
 import { TutorialOverlay } from '../ui/tutorialOverlay';
 import type { StagePhysics } from '../stage/stagePhysics';
 import type { StageVisual } from '../stage/stageVisual';
 import type { StageParams } from '../stage/stages';
+import { makePose } from '../stage/stagePhysics';
+import { poseAtSample, type StageData } from '../stage/stageGen';
 import { forceBucket, track } from './analytics';
 import type { Settings } from './settings';
 import { RaceState } from './race';
 import { GhostRecorder, decodeGhost, encodeGhost, type Ghost } from './ghost';
 import { GhostCar } from './ghostCar';
-import { MEDAL_RANK, betterMedal, medalFor, ticksToMs } from './medals';
+import { MEDAL_RANK, medalFor, ticksToMs } from './medals';
 import { Tutorial, tutorialSteps } from './tutorial';
+import { Opponent } from './ai/opponent';
+import type { Rival } from './challenge';
+import type { CarDamageSnapshot } from './daily';
+import type { GameMode } from './results';
 
 const DMG = CONFIG.damage;
 const STEP = CONFIG.physics.step;
@@ -58,10 +66,86 @@ export interface SessionDeps {
   platform: Platform;
 }
 
+export type GhostChoice = 'pb' | 'lap' | 'none';
+
+export interface OpponentSpec {
+  rival: Rival;
+  setup: CarSetup;
+  gripUse: number;
+  tier: number;
+  seed: number;
+  /** Ghost rival (tiers 1-2): translucent, kinematic, no contact. */
+  ghost: boolean;
+}
+
 export interface SessionOptions {
+  mode: GameMode;
+  setup: CarSetup;
   tutorial: boolean;
-  nextLabel: string | null;
-  onNext: () => void;
+  ghost: GhostChoice;
+  /** Store a new PB / best-lap ghost when beaten (not in Challenge / Daily / test drives). */
+  recordGhosts: boolean;
+  opponents: readonly OpponentSpec[];
+  /** Daily Rally: damage carried in from the previous stage (restored on every retry). */
+  damageStart: CarDamageSnapshot | null;
+  /** Seconds added to the timer when the car is auto-righted (Challenge: 5). */
+  autoRightPenaltyS: number;
+}
+
+export interface RivalResult {
+  name: string;
+  carId: CarId;
+  /** -1 = had not finished when the result was decided (behind the player). */
+  finishMs: number;
+}
+
+export interface RaceResult {
+  stageId: string;
+  timeMs: number;
+  splitsMs: number[];
+  lapMs: number[];
+  pbSplitsMs: number[] | null;
+  legacyGhost: boolean;
+  damage: CarDamageSnapshot;
+  rivals: RivalResult[];
+  /** Challenge: finished ahead of every rival. */
+  won: boolean | null;
+  restarts: number;
+  penaltyMs: number;
+}
+
+export interface SessionHooks {
+  /** Once per run, when the result is decided and the car has coasted (finish screen time). */
+  onFinish(r: RaceResult): void;
+  /** Pause button / Esc. */
+  onPause(): void;
+  /** Car wrecked (auto-righted). Return true if the app opened the crash dialog (it then calls
+   *  revive() or restart()); false = the normal penalty applies. */
+  onWreck(): boolean;
+}
+
+/** Grid slots: 1 car = the spawn; 2 = side by side; 3 = two in front, one behind (centre). */
+export function gridPoses(d: StageData, n: number): Pose[] {
+  const C = CONFIG.challenge;
+  const lift = CONFIG.stage.spawnLift;
+  const out: Pose[] = [];
+  const at = (i: number, frac: number): Pose => {
+    const p = poseAtSample(d, i, lift, makePose());
+    const k = Math.max(0, Math.min(d.count - 1, i)) * 3;
+    const off = frac * (d.width[Math.max(0, Math.min(d.count - 1, i))] ?? 6);
+    p.pos.x += (d.right[k] ?? 0) * off;
+    p.pos.y += (d.right[k + 1] ?? 0) * off;
+    p.pos.z += (d.right[k + 2] ?? 1) * off;
+    return p;
+  };
+  if (n <= 1) {
+    out.push(poseAtSample(d, d.spawnIndex, lift, makePose()));
+    return out;
+  }
+  const front = n >= 3 ? d.spawnIndex + Math.round(C.gridBackM / CONFIG.stage.sampleM) : d.spawnIndex;
+  out.push(at(front, -C.gridSideFrac), at(front, C.gridSideFrac));
+  for (let k = 2; k < n; k++) out.push(at(d.spawnIndex, 0));
+  return out;
 }
 
 export class RaceSession {
@@ -72,40 +156,61 @@ export class RaceSession {
   readonly stage: LoadedStage;
   readonly race: RaceState;
   readonly hud: Hud;
+  readonly opts: SessionOptions;
+  readonly opponents: Opponent[] = [];
   readonly timeFx = new TimeFx();
   private readonly deps: SessionDeps;
-  private readonly opts: SessionOptions;
+  private readonly hooks: SessionHooks;
   private readonly dust: DustFx;
   private readonly smoke: SmokeFx;
   private readonly skid: Skidmarks;
   private readonly hoodOverlay: HoodOverlay;
-  private readonly finishPanel: FinishPanel;
+  private readonly coDriver: CoDriver;
   private readonly recorder = new GhostRecorder();
+  private readonly lapRecorder = new GhostRecorder();
+  private readonly bestLapRecorder = new GhostRecorder();
   private ghost: Ghost | null = null;
+  private ghostB64: string | null = null;
   private ghostCar: GhostCar | null = null;
   private tutorial: Tutorial | null = null;
   private tutorialOverlay: TutorialOverlay | null = null;
   private readonly gated: InputState = emptyInput();
   private readonly hudCar: HudCar = { x: 0, z: 0, fx: 1, fz: 0, speed: 0, gear: 1, rpmNorm: 0 };
+  private readonly rivalMarks: Array<{ x: number; z: number }> = [];
   private lastCrashTick = Number.NEGATIVE_INFINITY;
   private carSound: CarSound | null = null;
   private readonly camTarget: { object: THREE.Object3D; eye: THREE.Object3D; speed: number };
+  private readonly grid: Pose;
   /** drainCollisionEvents callback (collect only; preallocated). */
   readonly onCollision: (h1: number, h2: number, started: boolean) => void;
-  /** Fixed ticks since GO (keeps running after the finish so the ghost can finish too). */
+  /** Fixed ticks since GO (keeps running after the finish so ghosts and rivals can finish). */
   private sinceGo = 0;
+  /** Player distance along the stage, unwrapped over laps (m). */
+  private playerU = 0;
+  private lastS = 0;
+  private lapStartTicks = 0;
+  private bestLapTicks = Infinity;
   private finishShowIn = -1;
-  private finishInfo: FinishInfo | null = null;
+  private pending: RaceResult | null = null;
+  private playerFinishTick = -1;
+  private reported = false;
   private restarts = 0;
   private lastSteer = 0;
+  private paused = false;
 
-  constructor(deps: SessionDeps, stage: LoadedStage, setup: CarSetup, opts: SessionOptions) {
+  constructor(deps: SessionDeps, stage: LoadedStage, opts: SessionOptions, hooks: SessionHooks) {
     this.deps = deps;
     this.stage = stage;
     this.opts = opts;
+    this.hooks = hooks;
     const { rc, pw } = deps;
     const st = stage.physics;
-    this.vehicle = new Vehicle({ world: pw.world, surfaces: pw.surfaces, setup, spawn: st.spawn });
+    const d = st.data;
+    const setup = opts.setup;
+    const real = opts.opponents.filter((o) => !o.ghost);
+    const grid = gridPoses(d, real.length + 1);
+    this.grid = grid[0] ?? st.spawn;
+    this.vehicle = new Vehicle({ world: pw.world, surfaces: pw.surfaces, setup, spawn: this.grid, stageGripMul: stage.params.gripMul ?? 1 });
     const chassis = this.vehicle.collider.handle;
     const cabin = this.vehicle.cabin.handle;
     this.race = new RaceState(st);
@@ -122,28 +227,45 @@ export class RaceSession {
     this.hoodOverlay = new HoodOverlay(deps.uiRoot);
     this.skid = new Skidmarks(rc.scene);
     this.hud = new Hud(deps.uiRoot);
-    this.hud.setStage(st.data);
-    this.finishPanel = new FinishPanel(
-      deps.uiRoot,
-      () => this.restart(),
-      () => this.opts.onNext(),
-    );
+    this.hud.setStage(d);
+    this.hud.onPause = () => this.hooks.onPause();
+    this.coDriver = new CoDriver(deps.audio);
+    // Rivals: real cars take grid slots 1.., ghost rivals start from the player's spawn.
+    let slot = 1;
+    for (const o of opts.opponents) {
+      const pose = o.ghost ? st.spawn : (grid[slot++] ?? st.spawn);
+      this.opponents.push(new Opponent({ pw, stage: st, scene: rc.scene, rival: o.rival, setup: o.setup, gripUse: o.gripUse, tier: o.tier, seed: o.seed, ghost: o.ghost, grid: pose }));
+      this.rivalMarks.push({ x: 0, z: 0 });
+    }
+    this.hud.setRivalMarks(this.rivalMarks);
     if (opts.tutorial) this.startTutorial();
     this.camTarget = { object: this.visual.root, eye: this.visual.node('seat_eye'), speed: 0 };
     deps.rig.setWorld(pw.world);
     deps.rig.mode = deps.settings.camera;
     this.applySettings(deps.settings);
-    rc.setBiome(stage.params.def.biome);
+    rc.setBiome(stage.params.def.biome, stage.params.night ?? 0);
     this.loadGhost();
-    this.resetHud();
-    this.visual.updateFromVehicle(this.vehicle, 1);
-    deps.rig.snap();
-    deps.platform.gameplayStart();
-    track('stage_start', { stageId: this.stageId, mode: 'career', carId: setup.carId, tyre: setup.tyre });
+    this.resetRun();
+    track('stage_start', { stageId: this.stageId, mode: opts.mode, carId: setup.carId, tyre: setup.tyre });
   }
 
   get stageId(): string {
     return this.stage.params.def.id;
+  }
+
+  get stageData(): StageData {
+    return this.stage.physics.data;
+  }
+
+  /** 0..100 along the stage (laps included), for analytics. */
+  get progressPercent(): number {
+    const d = this.stage.physics.data;
+    const total = d.lengthM * (d.closed ? d.params.def.laps : 1);
+    return Math.max(0, Math.min(100, Math.round((100 * this.playerU) / Math.max(1, total))));
+  }
+
+  get finished(): boolean {
+    return this.race.tracker.finished;
   }
 
   applySettings(s: Settings): void {
@@ -151,8 +273,9 @@ export class RaceSession {
     this.timeFx.reduceMotion = s.reduceMotion;
     this.hud.units = s.units;
     this.hud.setColorBlind(s.colorBlind);
-    this.finishPanel.setColorBlind(s.colorBlind);
     this.hud.setTextScale(s.textSize);
+    this.coDriver.enabled = s.voice;
+    if (!s.voice) this.coDriver.reset(this.race.progress.s);
   }
 
   private startTutorial(): void {
@@ -176,26 +299,28 @@ export class RaceSession {
     return this.tutorial !== null && !this.tutorial.skipped;
   }
 
-  /** PB ghost from storage (if any) for this stage. */
+  private ghostKey(): string {
+    return this.opts.ghost === 'lap' ? lapGhostKey(this.stageId) : this.stageId;
+  }
+
+  /** PB or best-lap ghost from storage (if any) for this stage. */
   private loadGhost(): void {
     this.ghostCar?.dispose();
     this.ghostCar = null;
     this.ghost = null;
-    const b64 = this.deps.save.data.ghosts[this.stageId];
+    this.ghostB64 = null;
+    if (this.opts.ghost === 'none') return;
+    const key = this.ghostKey();
+    const b64 = this.deps.save.data.ghosts[key];
     if (!b64) return;
     const g = decodeGhost(b64);
     if (!g || g.header.stageId !== this.stageId) return;
     this.ghost = g;
+    this.ghostB64 = b64;
     this.ghostCar = new GhostCar(g);
     this.ghostCar.update(0);
     this.deps.rc.scene.add(this.ghostCar.root);
-    touchGhost(this.deps.save.data, this.stageId);
-  }
-
-  private resetHud(): void {
-    this.hud.setTime(0);
-    this.hud.setCheckpoint(0, this.stage.physics.data.gates.length, 0, this.stage.params.def.laps);
-    this.hud.setLegacyGhost(this.ghost?.legacy ?? false);
+    touchGhost(this.deps.save.data, key);
   }
 
   private ensureSound(): void {
@@ -207,6 +332,7 @@ export class RaceSession {
   savePrev(): void {
     this.vehicle.savePrev();
     this.damage.savePrev();
+    for (const o of this.opponents) o.savePrev();
   }
 
   fixedUpdate(input: InputState, step: number): void {
@@ -224,10 +350,11 @@ export class RaceSession {
       this.deps.audio.countdownBeep(cd === 0);
     }
     // Ghost sample k = state at time k / sampleHz (every recordEveryTicks race ticks).
-    if (race.running && race.ticks % CONFIG.ghost.recordEveryTicks === 0) {
+    if (race.running) {
       const p = v.currPos;
       const q = v.currQuat;
-      this.recorder.push(p.x, p.y, p.z, q.x, q.y, q.z, q.w, this.lastSteer);
+      if (race.ticks % CONFIG.ghost.recordEveryTicks === 0) this.recorder.push(p.x, p.y, p.z, q.x, q.y, q.z, q.w, this.lastSteer);
+      if ((race.ticks - this.lapStartTicks) % CONFIG.ghost.recordEveryTicks === 0) this.lapRecorder.push(p.x, p.y, p.z, q.x, q.y, q.z, q.w, this.lastSteer);
     }
     const g = this.gated;
     g.steer = input.steer;
@@ -258,7 +385,11 @@ export class RaceSession {
     }
     if (ev.shifted) this.carSound?.onShift();
     this.timeFx.onAirTime(v.airTime);
-    if (race.phase !== 'countdown') this.sinceGo++;
+    const going = race.phase !== 'countdown';
+    for (let i = 0; i < this.opponents.length; i++) {
+      this.opponents[i]?.fixedUpdate(going, this.sinceGo, v.currPos, this.playerU, i < CONFIG.quality[this.deps.settings.quality].maxFullAI);
+    }
+    if (going) this.sinceGo++;
   }
 
   /** After world.step and the damage drain. */
@@ -267,17 +398,58 @@ export class RaceSession {
     v.captureCurrent();
     this.damage.captureCurrent();
     this.race.postTick(v);
+    const going = this.race.phase !== 'countdown';
+    for (const o of this.opponents) o.postPhysics(this.sinceGo, going);
+    this.trackPlayerU();
     const e = this.race.events;
     if (e.gate >= 0) this.onGate(e.gate);
-    if (e.finished) this.onFinish();
+    if (e.finished) this.onPlayerFinish();
     if (e.respawned) {
       this.damage.snapHanging();
       this.deps.rig.snap();
       this.hud.showRespawn();
+      this.coDriver.reset(this.race.progress.s - 1);
+      if (this.race.lastRespawnReason === 'autoRight' && this.opts.autoRightPenaltyS > 0 && !this.finished) {
+        if (!this.hooks.onWreck()) this.applyPenalty();
+      }
     }
+    if (this.pending && !this.reported) this.resolveRivals();
     this.onDamageEvents();
     this.skid.update(v);
     this.updateTutorial();
+  }
+
+  private trackPlayerU(): void {
+    const d = this.stage.physics.data;
+    const s = this.race.progress.s;
+    let ds = s - this.lastS;
+    if (d.closed) {
+      if (ds < -d.lengthM / 2) {
+        ds += d.lengthM;
+        this.coDriver.reset(s - 1); // new lap: notes start over
+      } else if (ds > d.lengthM / 2) ds -= d.lengthM;
+    }
+    this.lastS = s;
+    this.playerU += ds;
+  }
+
+  /** Challenge: +5 s for being auto-righted (crash dialog declined or unavailable). */
+  applyPenalty(): void {
+    const s = this.opts.autoRightPenaltyS;
+    if (s <= 0) return;
+    this.race.addPenalty(s);
+    // Keep ghost samples in step with the timer: the car "waits" during the penalty.
+    const p = this.vehicle.currPos;
+    const q = this.vehicle.currQuat;
+    const n = Math.round(s * CONFIG.ghost.sampleHz);
+    for (let i = 0; i < n; i++) this.recorder.push(p.x, p.y, p.z, q.x, q.y, q.z, q.w, 0);
+  }
+
+  /** Crash dialog "Revive": no penalty, damage repaired (the car is already at the checkpoint). */
+  revive(): void {
+    this.damage.reset();
+    this.damageVisual.reset();
+    this.smoke.clear();
   }
 
   private onGate(gate: number): void {
@@ -285,13 +457,30 @@ export class RaceSession {
     const total = this.stage.physics.data.gates.length;
     this.hud.setCheckpoint(gate + 1, total, race.tracker.lap, this.stage.params.def.laps);
     const ms = race.timeMs;
-    const pb = this.ghost && !this.ghost.legacy ? this.ghost.header.splitsMs[gate] : undefined;
+    const r = race.events.gateResult;
+    if (r === 'lap' || r === 'finish') this.onLap();
+    const k = race.tracker.splitTicks.length - 1;
+    const pb = this.ghost && !this.ghost.legacy && this.opts.ghost === 'pb' ? this.ghost.header.splitsMs[k] : undefined;
     if (pb !== undefined) {
       this.hud.showSplit(ms - pb);
       this.deps.audio.checkpoint(ms <= pb);
     } else {
       this.deps.audio.checkpoint(null);
     }
+  }
+
+  /** Loops: a lap was completed (the tracker recorded its time). */
+  private onLap(): void {
+    const t = this.race.tracker;
+    if (this.stage.params.def.kind !== 'loop') return;
+    const lapTicks = t.lapTicks[t.lapTicks.length - 1] ?? Infinity;
+    if (lapTicks < this.bestLapTicks) {
+      this.bestLapTicks = lapTicks;
+      this.bestLapRecorder.copyFrom(this.lapRecorder);
+    }
+    this.lapRecorder.reset();
+    this.lapStartTicks = this.race.ticks;
+    if (this.ghostCar && this.opts.ghost === 'lap') this.ghostCar.update(0);
   }
 
   private updateTutorial(): void {
@@ -316,60 +505,84 @@ export class RaceSession {
     if (t.weakenHood) this.damage.setPartHealth('hood', Math.min(this.damage.parts.hood.health, CONFIG.tutorial.weakHoodHealth));
   }
 
-  private onFinish(): void {
+  private onPlayerFinish(): void {
     const { save, platform, audio } = this.deps;
     const id = this.stageId;
     const def = this.stage.params.def;
     const timeMs = this.race.timeMs;
     const splitsMs = this.race.tracker.splitTicks.map(ticksToMs);
-    const medal = medalFor(timeMs, def.medalTimesMs);
+    const lapMs = def.kind === 'loop' ? this.race.tracker.lapTicks.map(ticksToMs) : [];
     const data = save.data;
-    const prevBest = data.bestMs[id];
-    const improved = prevBest === undefined || timeMs < prevBest;
-    const pbSplits = this.ghost && !this.ghost.legacy ? this.ghost.header.splitsMs : null;
-    if (improved) {
-      data.bestMs[id] = timeMs;
-      const b64 = encodeGhost(
-        {
-          v: 1,
-          physicsVersion: CONFIG.physics.version,
-          stageId: id,
-          totalMs: timeMs,
-          splitsMs,
-          setup: this.vehicle.setup,
-          name: 'PB',
-          sampleHz: CONFIG.ghost.sampleHz,
-        },
-        this.recorder,
-      );
-      putGhost(data, id, b64);
-    }
-    data.medals[id] = betterMedal(data.medals[id] ?? 'none', medal);
-    const wasTutorial = this.tutorialActive;
-    if (wasTutorial) {
+    const pbSplits = this.ghost && !this.ghost.legacy && this.opts.ghost === 'pb' ? this.ghost.header.splitsMs : null;
+    if (this.opts.recordGhosts) this.storeGhosts(timeMs, splitsMs);
+    if (this.tutorialActive) {
       data.tutorialDone = true;
       track('tutorial_done');
       this.tutorialOverlay?.hide();
       this.tutorialOverlay?.setSkipVisible(false);
     }
-    save.saveNow(); // always save on stage finish
-    track('stage_finish', { stageId: id, timeMs, medal, improved, restartsBeforeFinish: this.restarts });
-    audio.finishStinger(MEDAL_RANK[medal]);
+    audio.finishStinger(MEDAL_RANK[medalFor(timeMs, def.medalTimesMs)]);
     platform.gameplayStop();
-    this.finishInfo = {
-      stageName: this.stage.params.name,
+    this.coDriver.reset(Infinity);
+    this.playerFinishTick = this.sinceGo;
+    this.pending = {
+      stageId: id,
       timeMs,
       splitsMs,
+      lapMs,
       pbSplitsMs: pbSplits,
-      previousBestMs: prevBest ?? null,
-      improved,
-      medal,
       legacyGhost: this.ghost?.legacy ?? false,
-      tip: this.stage.params.tutorial ? 'Press R / ↻ to retry instantly and beat your time' : '',
-      nextLabel: this.opts.nextLabel,
+      damage: this.damage.snapshot(),
+      rivals: [],
+      won: null,
+      restarts: this.restarts,
+      penaltyMs: ticksToMs(this.race.penaltyTicks),
     };
     this.finishShowIn = CONFIG.race.finishCoastS;
-    this.restarts = 0;
+    this.resolveRivals();
+  }
+
+  /** Challenge: the player wins if no rival finished first. A rival still running after the
+   *  player's (penalised) time can no longer win. */
+  private resolveRivals(): void {
+    const p = this.pending;
+    if (!p || p.won !== null || this.opponents.length === 0) return;
+    const playerTicks = this.playerFinishTick + this.race.penaltyTicks;
+    let decided = true;
+    let beaten = false;
+    for (const o of this.opponents) {
+      if (o.finished) {
+        if (o.finishTick < playerTicks) beaten = true;
+      } else if (this.sinceGo <= playerTicks) decided = false;
+    }
+    if (beaten || decided) p.won = !beaten;
+  }
+
+  private storeGhosts(timeMs: number, splitsMs: number[]): void {
+    const data = this.deps.save.data;
+    const id = this.stageId;
+    const header = (key: string, totalMs: number, splits: number[]): Parameters<typeof encodeGhost>[0] => ({
+      v: 1,
+      physicsVersion: CONFIG.physics.version,
+      stageId: id,
+      totalMs,
+      splitsMs: splits,
+      setup: this.vehicle.setup,
+      name: key === id ? 'PB' : 'LAP',
+      sampleHz: CONFIG.ghost.sampleHz,
+    });
+    const stored = (key: string): number => {
+      const b = data.ghosts[key];
+      const g = b ? decodeGhost(b) : null;
+      return g && !g.legacy ? g.header.totalMs : Infinity;
+    };
+    const best = data.bestMs[id];
+    if ((best === undefined || timeMs < best || !data.ghosts[id]) && timeMs < stored(id)) putGhost(data, id, encodeGhost(header(id, timeMs, splitsMs), this.recorder));
+    if (this.stage.params.def.kind === 'loop' && Number.isFinite(this.bestLapTicks)) {
+      const key = lapGhostKey(id);
+      const lapMs = ticksToMs(this.bestLapTicks);
+      if (lapMs < stored(key)) putGhost(data, key, encodeGhost(header(key, lapMs, []), this.bestLapRecorder));
+    }
   }
 
   private onDamageEvents(): void {
@@ -391,12 +604,44 @@ export class RaceSession {
     }
   }
 
+  /** Position among the rivals (1 = leading) and the gap label for the HUD. */
+  private updatePosition(): void {
+    if (this.opponents.length === 0) return;
+    const pu = this.playerU;
+    let pos = 1;
+    let nearestAhead = Infinity;
+    let nearestBehind = Infinity;
+    const playerDone = this.finished;
+    for (const o of this.opponents) {
+      const ahead = playerDone ? o.finished && o.finishTick < this.playerFinishTick + this.race.penaltyTicks : o.finished || o.u > pu;
+      if (ahead) {
+        pos++;
+        nearestAhead = Math.min(nearestAhead, o.u - pu);
+      } else nearestBehind = Math.min(nearestBehind, pu - o.u);
+    }
+    const sp = Math.max(CONFIG.challenge.gapMinSpeed, Math.abs(this.vehicle.speed));
+    let label = '';
+    if (!playerDone) {
+      if (pos === 1 && Number.isFinite(nearestBehind)) label = `AHEAD ${(nearestBehind / sp).toFixed(1)}s`;
+      else if (Number.isFinite(nearestAhead)) label = `BEHIND ${(Math.max(0, nearestAhead) / sp).toFixed(1)}s`;
+    } else label = pos === 1 ? 'FINISHED 1ST' : `FINISHED P${pos}`;
+    this.hud.setPosition(pos, this.opponents.length + 1, label);
+  }
+
   /** Returns the timeScale the loop should use next. */
   render(dt: number, alpha: number): number {
     const scale = this.timeFx.update(dt);
     const v = this.vehicle;
     this.visual.updateFromVehicle(v, alpha);
     this.damageVisual.update(alpha);
+    for (let i = 0; i < this.opponents.length; i++) {
+      const o = this.opponents[i];
+      const m = this.rivalMarks[i];
+      if (!o || !m) continue;
+      o.render(alpha);
+      m.x = o.position.x;
+      m.z = o.position.z;
+    }
     this.dust.update(dt * scale, v);
     this.smoke.update(dt * scale, this.damage, this.visual.root, v.vel);
     const hoodLoose = this.deps.rig.mode === 'incar' && this.damage.parts.hood.state === 'hanging';
@@ -406,8 +651,12 @@ export class RaceSession {
     const p = this.visual.root.position;
     this.deps.rc.followShadow(p.x, p.y, p.z);
     this.ensureSound();
-    this.carSound?.update(v, true);
-    if (this.ghostCar) this.ghostCar.update(this.race.phase === 'countdown' ? 0 : (this.sinceGo + alpha) * STEP * 1000);
+    this.carSound?.update(v, !this.paused);
+    if (this.ghostCar) {
+      const lap = this.opts.ghost === 'lap';
+      const t = this.race.phase === 'countdown' ? 0 : lap ? (this.race.ticks - this.lapStartTicks + alpha) * STEP * 1000 : (this.sinceGo + alpha) * STEP * 1000;
+      this.ghostCar.update(t);
+    }
     // HUD
     const q = v.currQuat;
     const hc = this.hudCar;
@@ -423,21 +672,35 @@ export class RaceSession {
     hc.rpmNorm = v.rpmNorm;
     this.hud.setTime(this.race.timeMs);
     this.hud.update(dt, hc, this.race.progress.s);
-    if (this.finishShowIn >= 0) {
-      this.finishShowIn -= dt;
-      if (this.finishShowIn < 0 && this.finishInfo) this.finishPanel.show(this.finishInfo);
+    this.updatePosition();
+    if (!this.finished && this.race.running) this.coDriver.update(this.stage.physics.data.notes, this.race.progress.s, v.speed);
+    if (this.finishShowIn >= 0) this.finishShowIn -= dt;
+    const p2 = this.pending;
+    if (p2 && !this.reported && this.finishShowIn < 0 && (this.opponents.length === 0 || p2.won !== null)) {
+      this.reported = true;
+      p2.rivals = this.opponents.map((o) => ({ name: o.name, carId: o.setup.carId, finishMs: o.finished ? o.finishMs : -1 }));
+      this.hooks.onFinish(p2);
     }
     return scale;
   }
 
-  /** Restart: reset bodies, ticks, FX. No asset reload, no rebuild (< 1 s). */
-  restart(): void {
-    if (!this.race.tracker.finished && this.race.phase !== 'countdown') {
-      this.restarts++;
-      track('stage_restart', { stageId: this.stageId, atPercent: Math.round((100 * this.race.progress.s) / this.stage.physics.data.lengthM) });
+  /** Pause / resume (pause menu, crash dialog, ads): silences the engine and the co-driver. */
+  setPaused(on: boolean): void {
+    this.paused = on;
+    if (on) {
+      this.carSound?.silence();
+      this.coDriver.reset(this.race.progress.s);
+      this.deps.platform.gameplayStop();
+    } else if (!this.finished) {
+      this.deps.platform.gameplayStart();
     }
-    this.vehicle.reset(this.stage.physics.spawn);
-    this.damage.reset();
+  }
+
+  private resetRun(): void {
+    const g = this.grid;
+    this.vehicle.reset(g);
+    if (this.opts.damageStart) this.damage.restore(this.opts.damageStart);
+    else this.damage.reset();
     this.damageVisual.reset();
     this.skid.clear();
     this.dust.clear();
@@ -445,11 +708,38 @@ export class RaceSession {
     this.timeFx.reset();
     this.race.reset();
     this.recorder.reset();
+    this.lapRecorder.reset();
+    this.bestLapRecorder.reset();
+    this.bestLapTicks = Infinity;
+    this.lapStartTicks = 0;
     this.sinceGo = 0;
     this.finishShowIn = -1;
-    this.finishInfo = null;
-    this.finishPanel.hide();
+    this.pending = null;
+    this.reported = false;
+    this.playerFinishTick = -1;
     this.lastCrashTick = Number.NEGATIVE_INFINITY;
+    for (const o of this.opponents) o.reset();
+    this.race.progress.update(g.pos.x, g.pos.z);
+    this.lastS = this.race.progress.s;
+    this.playerU = this.lastS;
+    this.coDriver.reset();
+    this.hud.setTime(0);
+    this.hud.setCheckpoint(0, this.stage.physics.data.gates.length, 0, this.stage.params.def.laps);
+    this.hud.setLegacyGhost(this.ghost?.legacy ?? false);
+    this.ghostCar?.update(0);
+    this.visual.updateFromVehicle(this.vehicle, 1);
+    for (const o of this.opponents) o.render(1);
+    this.deps.rig.snap();
+    this.paused = false;
+    this.deps.platform.gameplayStart();
+  }
+
+  /** Restart: reset bodies, ticks, FX. No asset reload, no rebuild (< 1 s). */
+  restart(): void {
+    if (!this.finished && this.race.phase !== 'countdown') {
+      this.restarts++;
+      track('stage_restart', { stageId: this.stageId, atPercent: this.progressPercent });
+    }
     if (this.tutorial && !this.tutorial.skipped && !this.deps.save.data.tutorialDone) {
       this.tutorial.reset();
     } else if (this.tutorial) {
@@ -458,12 +748,10 @@ export class RaceSession {
       this.tutorial = null;
     }
     // A new PB may have been saved: race against it.
-    const best = this.deps.save.data.bestMs[this.stageId];
-    if (this.deps.save.data.ghosts[this.stageId] && this.ghost?.header.totalMs !== best) this.loadGhost();
-    this.resetHud();
-    this.visual.updateFromVehicle(this.vehicle, 1);
-    this.deps.rig.snap();
-    this.deps.platform.gameplayStart();
+    const key = this.ghostKey();
+    const b64 = this.deps.save.data.ghosts[key];
+    if (this.opts.ghost !== 'none' && b64 && b64 !== this.ghostB64) this.loadGhost();
+    this.resetRun();
   }
 
   get skidQuads(): number {
@@ -472,6 +760,7 @@ export class RaceSession {
 
   dispose(): void {
     this.deps.platform.gameplayStop();
+    this.coDriver.reset();
     this.carSound?.dispose();
     this.deps.damage.remove(this.damage);
     this.damageVisual.dispose();
@@ -482,9 +771,16 @@ export class RaceSession {
     this.skid.dispose();
     this.visual.dispose();
     this.vehicle.dispose();
+    for (const o of this.opponents) o.dispose();
     this.ghostCar?.dispose();
     this.hud.dispose();
-    this.finishPanel.dispose();
     this.tutorialOverlay?.dispose();
   }
 }
+
+/** Storage key of a loop's best-lap ghost. */
+export function lapGhostKey(stageId: string): string {
+  return `${stageId}#lap`;
+}
+
+export type { Pose };

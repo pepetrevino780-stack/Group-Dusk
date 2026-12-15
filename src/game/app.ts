@@ -1,0 +1,697 @@
+// The game controller: screen flow (section 19), drive plans per mode, results -> save, ads
+// (section 13.10), pause, music, garage preview and the menu fly-by. main.ts boots the core
+// objects (section 4) and hands them over.
+import * as THREE from 'three';
+import { CONFIG } from '../config';
+import type { FixedLoop } from '../core/loop';
+import type { InputManager } from '../core/input';
+import type { PhysicsWorld } from '../core/physics';
+import type { SaveStore } from '../core/saveStore';
+import type { Platform } from '../platform/platform';
+import type { RenderContext } from '../render/renderer';
+import type { CameraRig } from '../camera/cameras';
+import type { AudioEngine } from '../fx/audio';
+import { Music } from '../fx/music';
+import type { DamageSystem } from '../car/damage';
+import { defaultSetup } from '../car/setup';
+import { getCarDef } from '../car/carDefs';
+import type { CarId, CarSetup, StageDef } from '../types';
+import { buildStagePhysics } from '../stage/stagePhysics';
+import { buildStageVisual } from '../stage/stageVisual';
+import { findStage, getStage, type StageParams } from '../stage/stages';
+import { sampleAtDist } from '../stage/stageGen';
+import { Router } from '../ui/router';
+import { GaragePreview } from '../ui/garagePreview';
+import { RaceSession, type GhostChoice, type LoadedStage, type OpponentSpec, type RaceResult } from './session';
+import { track } from './analytics';
+import { canShowMidgame, newAdClock, noteMidgame, type AdClock } from './adPolicy';
+import { applyChallenge, applyDailyRallyStage, applyDailyRecord, applyStageResult, type AppliedResult, type GameMode } from './results';
+import { challengeRace } from './challenge';
+import { dailyCar, dailyParamsFor, dailyRallyId, dailyRecordId, dailyTyre, newRally, touchStreak, utcDay } from './daily';
+import { medalFor } from './medals';
+import { sanitizeLook } from './shop';
+import { bestTyre } from './ai/aiSetup';
+import { AutoDriver } from './ai/driver';
+import { makeAutoDriver, planDriver } from './ai/aiSetup';
+import * as menus from '../ui/menus';
+import * as race from '../ui/raceScreens';
+
+export interface AppCore {
+  platform: Platform;
+  save: SaveStore;
+  rc: RenderContext;
+  pw: PhysicsWorld;
+  audio: AudioEngine;
+  input: InputManager;
+  rig: CameraRig;
+  damage: DamageSystem;
+  loop: FixedLoop;
+  isDev: boolean;
+  params: URLSearchParams;
+}
+
+export interface ChallengeRef {
+  tier: number;
+  race: number;
+  easier: boolean;
+}
+
+/** Everything needed to start a drive. */
+export interface DrivePlan {
+  mode: GameMode;
+  params: StageParams;
+  setup: CarSetup;
+  ghost: GhostChoice;
+  tutorial: boolean;
+  challenge: ChallengeRef | null;
+  /** Garage test drive of a locked car (rewarded): no results saved. */
+  testDrive: boolean;
+  /** Car fixed by the mode (Daily Record, Daily Rally after stage 1). */
+  carLocked: boolean;
+  /** Tyre fixed by the mode (Daily Record). */
+  tyreLocked: boolean;
+  /** Where "Menu" / back goes. */
+  back: () => void;
+}
+
+type View = 'menu' | 'garage' | 'drive';
+
+const _look = new THREE.Vector3();
+
+export class App {
+  readonly platform: Platform;
+  readonly save: SaveStore;
+  readonly rc: RenderContext;
+  readonly pw: PhysicsWorld;
+  readonly audio: AudioEngine;
+  readonly input: InputManager;
+  readonly rig: CameraRig;
+  readonly damage: DamageSystem;
+  readonly loop: FixedLoop;
+  readonly isDev: boolean;
+  readonly params: URLSearchParams;
+  readonly router: Router;
+  readonly music: Music;
+  readonly uiRoot: HTMLElement;
+  session: RaceSession | null = null;
+  plan: DrivePlan | null = null;
+  stage: LoadedStage | null = null;
+  private preview: GaragePreview | null = null;
+  private view: View = 'menu';
+  private readonly adClock: AdClock;
+  private reviveUsed = false;
+  private adBusy = false;
+  private menuS = 0;
+  private readonly menuCamPos = new THREE.Vector3();
+  private readonly menuCamLook = new THREE.Vector3();
+  private menuCamInit = false;
+  private autodrive: AutoDriver | null = null;
+  private readonly autoInput = { steer: 0, throttle: 0, brake: 0, handbrake: false, resetPressed: false, cameraPressed: false };
+  private readonly kin = { x: 0, z: 0, fx: 1, fz: 0, speed: 0, slip: 0 };
+  private readonly walletEls = new Set<HTMLElement>();
+  private loadingEl: HTMLDivElement | null = null;
+
+  constructor(core: AppCore) {
+    this.platform = core.platform;
+    this.save = core.save;
+    this.rc = core.rc;
+    this.pw = core.pw;
+    this.audio = core.audio;
+    this.input = core.input;
+    this.rig = core.rig;
+    this.damage = core.damage;
+    this.loop = core.loop;
+    this.isDev = core.isDev;
+    this.params = core.params;
+    this.uiRoot = document.body;
+    const host = document.createElement('div');
+    host.className = 'gd-screens';
+    document.body.appendChild(host);
+    this.router = new Router(host);
+    this.router.onMove = () => this.audio.uiHover();
+    this.router.onBackSound = () => this.audio.uiBack();
+    this.music = new Music(this.audio);
+    this.adClock = newAdClock(performance.now() / 1000);
+    this.input.onPause = () => this.pause();
+    // UI click sound for every menu button (delegated).
+    host.addEventListener('click', (e) => {
+      if (e.target instanceof HTMLButtonElement) this.audio.uiClick();
+    });
+    this.applySettings();
+  }
+
+  get settings(): SaveStore['data']['settings'] {
+    return this.save.data.settings;
+  }
+
+  /** UTC day (daily seeds, featured shop items). */
+  get day(): string {
+    return utcDay();
+  }
+
+  // ---------------------------------------------------------------- settings / wallet
+
+  applySettings(): void {
+    const s = this.settings;
+    this.audio.setVolume(s.volume);
+    this.music.setEnabled(s.music);
+    this.input.autoAccel = s.autoAccel;
+    this.session?.applySettings(s);
+    const root = document.documentElement;
+    root.classList.toggle('cb', s.colorBlind);
+    root.style.setProperty('--ui-scale', String(s.textSize / 100));
+    // Live part of the quality preset (antialias needs a reload).
+    const q = CONFIG.quality[s.quality];
+    this.rc.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, q.pixelRatioCap));
+    const sm = this.rc.sun.shadow;
+    if (sm.mapSize.x !== q.shadowMap) {
+      sm.mapSize.set(q.shadowMap, q.shadowMap);
+      sm.map?.dispose();
+      sm.map = null;
+    }
+  }
+
+  /** Register a coin display; refreshed by coinsChanged(). */
+  wallet(el: HTMLElement): void {
+    for (const e of this.walletEls) if (!e.isConnected) this.walletEls.delete(e);
+    this.walletEls.add(el);
+    el.textContent = `◆ ${this.save.data.coins.toLocaleString('en-US')}`;
+  }
+
+  unwallet(el: HTMLElement): void {
+    this.walletEls.delete(el);
+  }
+
+  coinsChanged(): void {
+    for (const el of this.walletEls) if (!el.isConnected) this.walletEls.delete(el);
+    for (const el of this.walletEls) el.textContent = `◆ ${this.save.data.coins.toLocaleString('en-US')}`;
+    this.save.save();
+  }
+
+  // ---------------------------------------------------------------- views
+
+  /** Garage / shop: render the turntable preview instead of the stage. */
+  showGarageView(carId: CarId, setup: CarSetup): void {
+    if (!this.preview) this.preview = new GaragePreview();
+    this.preview.setCar(carId, setup.look);
+    this.preview.attach(this.rc.renderer.domElement);
+    this.view = 'garage';
+  }
+
+  hideGarageView(): void {
+    this.preview?.detach();
+    this.view = this.session ? 'drive' : 'menu';
+  }
+
+  private disposePreview(): void {
+    this.preview?.dispose();
+    this.preview = null;
+  }
+
+  // ---------------------------------------------------------------- navigation
+
+  showMain(): void {
+    this.leaveDriveView();
+    this.music.play('menu');
+    this.router.show(menus.mainMenu(this));
+  }
+
+  /** First launch: one Drive button straight into the tutorial stage. */
+  showFirstRun(): void {
+    this.music.play('menu');
+    this.router.show(menus.firstRun(this, () => void this.drive(this.careerPlan('forest-01'))));
+  }
+
+  private leaveDriveView(): void {
+    if (this.view === 'garage' && !this.router.screen?.id.startsWith('garage') && !this.router.screen?.id.startsWith('shop')) this.hideGarageView();
+  }
+
+  // ---------------------------------------------------------------- plans
+
+  /** The player's setup for a car, with only owned cosmetics. */
+  setupFor(carId: CarId): CarSetup {
+    const s = this.save.data;
+    const st = s.setups[carId] ?? defaultSetup(carId);
+    return { ...st, look: sanitizeLook(st.look, s.shop, defaultSetup(carId).look) };
+  }
+
+  careerPlan(stageId: string): DrivePlan {
+    const p = getStage(stageId);
+    const tutorial = p.tutorial && !this.save.data.tutorialDone && !this.params.has('noTutorial');
+    return {
+      mode: 'career',
+      params: p,
+      setup: this.setupFor(this.save.data.selectedCar),
+      ghost: 'pb',
+      tutorial,
+      challenge: null,
+      testDrive: false,
+      carLocked: false,
+      tyreLocked: false,
+      back: () => (tutorial || !this.save.data.tutorialDone ? this.showMain() : this.router.show(menus.stageGrid(this, p.def.biome))),
+    };
+  }
+
+  timeAttackPlan(stageId: string, ghost: GhostChoice): DrivePlan {
+    const p = getStage(stageId);
+    return { mode: 'timeAttack', params: p, setup: this.setupFor(this.save.data.selectedCar), ghost, tutorial: false, challenge: null, testDrive: false, carLocked: false, tyreLocked: false, back: () => this.router.show(menus.timeAttack(this)) };
+  }
+
+  dailyRecordPlan(): DrivePlan | null {
+    const day = this.day;
+    const p = dailyParamsFor(dailyRecordId(day));
+    if (!p) return null;
+    const car = dailyCar(day);
+    const mine = this.setupFor(car);
+    const setup: CarSetup = { ...defaultSetup(car), look: mine.look, tyre: dailyTyre(day) };
+    return { mode: 'dailyRecord', params: p, setup, ghost: 'none', tutorial: false, challenge: null, testDrive: false, carLocked: true, tyreLocked: true, back: () => this.router.show(menus.daily(this)) };
+  }
+
+  /** Next Daily Rally stage (a new rally starts with the car picked in pre-stage). */
+  dailyRallyPlan(): DrivePlan | null {
+    const day = this.day;
+    const r = this.save.data.dailyRally;
+    const active = r && r.day === day ? r : null;
+    const k = active ? active.stage : 0;
+    if (k >= CONFIG.daily.rallyStages) return null;
+    const p = dailyParamsFor(dailyRallyId(day, k));
+    if (!p) return null;
+    const car = active ? active.carId : this.save.data.selectedCar;
+    return { mode: 'dailyRally', params: p, setup: this.setupFor(car), ghost: 'none', tutorial: false, challenge: null, testDrive: false, carLocked: active !== null && k > 0, tyreLocked: false, back: () => this.router.show(menus.daily(this)) };
+  }
+
+  challengePlan(tier: number, raceNo: number, easier: boolean): DrivePlan | null {
+    const cr = challengeRace(tier, raceNo);
+    if (!cr) return null;
+    return {
+      mode: 'challenge',
+      params: getStage(cr.stageId),
+      setup: this.setupFor(this.save.data.selectedCar),
+      ghost: 'none',
+      tutorial: false,
+      challenge: { tier, race: raceNo, easier },
+      testDrive: false,
+      carLocked: false,
+      tyreLocked: false,
+      back: () => this.router.show(menus.challengeLadder(this)),
+    };
+  }
+
+  testDrivePlan(carId: CarId): DrivePlan {
+    const id = this.save.data.lastStage && findStage(this.save.data.lastStage)?.def.kind === 'point' ? this.save.data.lastStage : 'forest-01';
+    const p = getStage(id);
+    return { mode: 'career', params: p, setup: { ...defaultSetup(carId), look: defaultSetup(carId).look }, ghost: 'none', tutorial: false, challenge: null, testDrive: true, carLocked: true, tyreLocked: false, back: () => this.router.show(menus.garage(this, 'cars')) };
+  }
+
+  /** Main menu "Continue": the last stage, straight into the drive (one click). */
+  continuePlan(): DrivePlan | null {
+    const id = this.save.data.lastStage;
+    const p = id ? findStage(id) : undefined;
+    if (!p) return null;
+    return p.def.kind === 'loop' ? this.timeAttackPlan(id, 'lap') : this.careerPlan(id);
+  }
+
+  preStage(plan: DrivePlan): void {
+    this.router.show(race.preStage(this, plan));
+  }
+
+  // ---------------------------------------------------------------- stages
+
+  private async loadStage(p: StageParams): Promise<LoadedStage> {
+    if (this.stage && this.stage.params.def.id === p.def.id) return this.stage;
+    this.showLoading(true);
+    await new Promise<void>((r) => requestAnimationFrame(() => setTimeout(r, 0))); // let the overlay paint
+    this.stage?.dispose();
+    this.stage = null;
+    const physics = buildStagePhysics(this.pw, p);
+    const visual = buildStageVisual(this.rc.scene, physics, CONFIG.quality[this.settings.quality].treeDensity);
+    this.stage = {
+      params: p,
+      physics,
+      visual,
+      dispose() {
+        visual.dispose();
+        physics.dispose();
+      },
+    };
+    this.menuCamInit = false;
+    this.showLoading(false);
+    return this.stage;
+  }
+
+  /** Stage behind the menus (boot): the last stage or the tutorial stage. */
+  async loadMenuStage(): Promise<void> {
+    const id = this.save.data.lastStage && findStage(this.save.data.lastStage) ? this.save.data.lastStage : 'forest-01';
+    const st = await this.loadStage(getStage(id));
+    this.rc.setBiome(st.params.def.biome, st.params.night ?? 0);
+  }
+
+  private showLoading(on: boolean): void {
+    if (on && !this.loadingEl) {
+      const el = document.createElement('div');
+      el.className = 'gd-loading';
+      el.textContent = 'LOADING STAGE';
+      document.body.appendChild(el);
+      this.loadingEl = el;
+    } else if (!on && this.loadingEl) {
+      this.loadingEl.remove();
+      this.loadingEl = null;
+    }
+  }
+
+  // ---------------------------------------------------------------- driving
+
+  /** Start a drive: load the stage (if needed), build the session, show the driving screen. */
+  async drive(plan: DrivePlan): Promise<void> {
+    this.disposeSession();
+    this.hideGarageView();
+    this.disposePreview();
+    const st = await this.loadStage(plan.params);
+    const s = this.save.data;
+    if (plan.mode === 'dailyRally') {
+      const day = this.day;
+      if (!s.dailyRally || s.dailyRally.day !== day) s.dailyRally = newRally(day, plan.setup.carId);
+    }
+    if (plan.mode === 'dailyRecord' || (plan.mode === 'dailyRally' && s.dailyRally?.stage === 0)) {
+      const kind = plan.mode === 'dailyRecord' ? 'record' : 'rally';
+      touchStreak(s.daily, this.day);
+      track('daily_play', { mode: kind, streak: s.daily.streak });
+    }
+    if (!plan.testDrive && !plan.carLocked) s.selectedCar = plan.setup.carId;
+    const opponents: OpponentSpec[] = [];
+    if (plan.challenge) {
+      const cr = challengeRace(plan.challenge.tier, plan.challenge.race);
+      if (cr) {
+        const tyre = bestTyre(st.physics.data);
+        const grip = cr.gripUse * (plan.challenge.easier ? 1 - CONFIG.challenge.easierGripDrop : 1);
+        cr.rivals.forEach((rv, i) => {
+          opponents.push({ rival: rv, setup: { ...defaultSetup(rv.carId), tyre }, gripUse: grip, tier: cr.tier, seed: (cr.seed + i * 7919) >>> 0, ghost: cr.format === 'ghost' });
+        });
+      }
+    }
+    const damageStart = plan.mode === 'dailyRally' ? (s.dailyRally?.damage ?? null) : null;
+    this.plan = plan;
+    this.session = new RaceSession(
+      { rc: this.rc, pw: this.pw, rig: this.rig, audio: this.audio, settings: this.settings, damage: this.damage, uiRoot: this.uiRoot, save: this.save, platform: this.platform },
+      st,
+      {
+        mode: plan.mode,
+        setup: plan.setup,
+        tutorial: plan.tutorial,
+        ghost: plan.ghost,
+        recordGhosts: (plan.mode === 'career' || plan.mode === 'timeAttack') && !plan.testDrive,
+        opponents,
+        damageStart,
+        autoRightPenaltyS: plan.mode === 'challenge' ? CONFIG.challenge.autoRightPenaltyS : 0,
+      },
+      {
+        onFinish: (r) => this.onRaceFinish(plan, r),
+        onPause: () => this.pause(),
+        onWreck: () => this.onWreck(),
+      },
+    );
+    this.view = 'drive';
+    this.autodrive = this.params.has('autodrive') ? this.makeAutodrive() : null;
+    this.save.save();
+    this.router.show(race.driving(this));
+    this.music.play(this.settings.musicWhileDriving ? 'drive' : null);
+    this.audio.duckMusic(CONFIG.audio.duckDrivingDb);
+    this.input.clear();
+    this.loop.paused = false;
+    this.loop.resetAccumulator();
+  }
+
+  private disposeSession(): void {
+    this.session?.dispose();
+    this.session = null;
+    this.autodrive = null;
+    this.loop.paused = false;
+    this.loop.timeScale = 1;
+  }
+
+  /** Esc / pause button / tab hidden. */
+  /** Opens the pause menu while driving. Returns false when there is nothing to pause. */
+  pause(): boolean {
+    const s = this.session;
+    if (!s || this.router.modalScreen || this.router.top?.passive !== true) return false;
+    this.loop.paused = true;
+    s.setPaused(true);
+    this.input.clear();
+    this.router.openModal(race.pauseMenu(this));
+    return true;
+  }
+
+  resume(): void {
+    const s = this.session;
+    this.router.closeModal();
+    if (!s) return;
+    this.input.clear();
+    this.loop.resetAccumulator();
+    this.loop.paused = false;
+    s.setPaused(false);
+  }
+
+  restart(): void {
+    const s = this.session;
+    if (!s) return;
+    this.router.closeModal();
+    this.input.clear();
+    s.restart();
+    this.loop.resetAccumulator();
+    this.loop.paused = false;
+    s.setPaused(false);
+    this.music.play(this.settings.musicWhileDriving ? 'drive' : null);
+    this.audio.duckMusic(CONFIG.audio.duckDrivingDb);
+    this.autodrive?.relocate(s.vehicle.currPos.x, s.vehicle.currPos.z);
+  }
+
+  /** Quit / Menu: dispose the drive and go to the mode's menu. Midgame ad only from Finish. */
+  leaveRace(fromFinish: boolean): void {
+    const s = this.session;
+    const plan = this.plan;
+    if (s && !s.finished) track('stage_quit', { stageId: s.stageId, atPercent: s.progressPercent });
+    this.disposeSession();
+    this.plan = null;
+    this.audio.duckMusic(0);
+    this.view = 'menu';
+    this.menuCamInit = false;
+    if (this.stage) this.rc.setBiome(this.stage.params.def.biome, this.stage.params.night ?? 0);
+    this.music.play('menu');
+    (plan?.back ?? (() => this.showMain()))();
+    if (fromFinish) void this.midgame();
+  }
+
+  private onWreck(): boolean {
+    if (this.plan?.mode !== 'challenge' || this.reviveUsed) return false;
+    const s = this.session;
+    if (!s) return false;
+    this.loop.paused = true;
+    s.setPaused(true);
+    this.input.clear();
+    this.router.openModal(race.crashDialog(this));
+    return true;
+  }
+
+  /** Crash dialog: Revive (rewarded). Without a completed ad the normal penalty applies. */
+  async revive(): Promise<void> {
+    const ok = await this.rewarded('revive');
+    const s = this.session;
+    if (!s) return;
+    if (ok) {
+      this.reviveUsed = true;
+      s.revive();
+    } else s.applyPenalty();
+    this.resume();
+  }
+
+  private onRaceFinish(plan: DrivePlan, r: RaceResult): void {
+    const s = this.save.data;
+    const def: StageDef = plan.params.def;
+    let applied: AppliedResult | null = null;
+    if (!plan.testDrive) {
+      switch (plan.mode) {
+        case 'career':
+        case 'timeAttack':
+          applied = applyStageResult(s, def, r.timeMs, r.lapMs);
+          s.lastStage = def.id;
+          break;
+        case 'dailyRecord':
+          applied = applyDailyRecord(s, def, r.timeMs);
+          break;
+        case 'dailyRally':
+          applied = applyDailyRallyStage(s, def, r.timeMs, r.damage);
+          break;
+        case 'challenge':
+          if (plan.challenge) {
+            applied = applyChallenge(s, plan.challenge.tier, plan.challenge.race, r.won === true);
+            track('challenge_result', { tier: plan.challenge.tier, race: plan.challenge.race, won: r.won === true });
+          }
+          break;
+      }
+    }
+    this.save.saveNow(); // always save on stage finish
+    const medal = applied?.medal ?? medalFor(r.timeMs, def.medalTimesMs);
+    track('stage_finish', { stageId: def.id, timeMs: r.timeMs, medal, improved: applied?.improved ?? false, restartsBeforeFinish: r.restarts });
+    if (applied && (applied.tierCompleted !== null || (applied.medal === 'author' && applied.prevMedal !== 'author'))) this.platform.happytime();
+    this.music.play('finish');
+    this.audio.duckMusic(0);
+    this.router.openModal(race.finishScreen(this, plan, r, applied));
+    this.coinsChanged();
+  }
+
+  // ---------------------------------------------------------------- ads
+
+  /** Rewarded ad: true only if fully watched. Never while a stage is running. */
+  async rewarded(placement: string): Promise<boolean> {
+    if (this.adBusy) return false;
+    const s = this.session;
+    if (s && !s.finished && !this.loop.paused) {
+      if (this.isDev) throw new Error('ad requested while driving');
+      return false;
+    }
+    this.adBusy = true;
+    track('ad_offer', { type: 'rewarded', placement });
+    const wasPaused = this.loop.paused;
+    this.loop.paused = true;
+    this.audio.setMuted('ad', true);
+    this.platform.gameplayStop();
+    let ok = false;
+    try {
+      ok = await this.platform.rewardedAd();
+    } catch {
+      ok = false;
+    }
+    this.audio.setMuted('ad', false);
+    this.loop.paused = wasPaused;
+    this.loop.resetAccumulator();
+    this.adBusy = false;
+    track('ad_result', { type: 'rewarded', placement, result: ok ? 'watched' : 'skipped' });
+    return ok;
+  }
+
+  /** Midgame ad when leaving the finish screen to the menu (policy: 2 min in, 3 min apart). */
+  private async midgame(): Promise<void> {
+    const now = performance.now() / 1000;
+    if (this.adBusy || this.session || !canShowMidgame(this.adClock, now)) return;
+    this.adBusy = true;
+    noteMidgame(this.adClock, now);
+    track('ad_offer', { type: 'midgame', placement: 'finish_to_menu' });
+    this.audio.setMuted('ad', true);
+    try {
+      await this.platform.midgameAd();
+    } catch {
+      /* never rejects; guarded anyway */
+    }
+    this.audio.setMuted('ad', false);
+    this.adBusy = false;
+    track('ad_result', { type: 'midgame', placement: 'finish_to_menu', result: 'watched' });
+  }
+
+  // ---------------------------------------------------------------- loop hooks
+
+  fixedUpdate(step: number): void {
+    const s = this.session;
+    if (!s) return;
+    let inp = this.input.state;
+    const ad = this.autodrive;
+    if (ad) {
+      const v = s.vehicle;
+      const q = v.currQuat;
+      const k = this.kin;
+      k.x = v.currPos.x;
+      k.z = v.currPos.z;
+      const fx = 1 - 2 * (q.y * q.y + q.z * q.z);
+      const fz = 2 * (q.x * q.z - q.w * q.y);
+      const l = Math.hypot(fx, fz) || 1;
+      k.fx = fx / l;
+      k.fz = fz / l;
+      k.speed = v.speed;
+      k.slip = Math.max(v.wheelSlip[2] ?? 0, v.wheelSlip[3] ?? 0);
+      ad.update(k, step, this.autoInput);
+      this.autoInput.resetPressed = inp.resetPressed;
+      this.autoInput.cameraPressed = inp.cameraPressed;
+      inp = this.autoInput;
+    }
+    if (inp.resetPressed) {
+      // R / pad Y / retry: instant restart (closes the finish screen too). A finished Daily
+      // Rally stage is already counted, so it cannot be retried.
+      if (!(this.plan?.mode === 'dailyRally' && s.finished)) this.restart();
+      return;
+    }
+    s.fixedUpdate(inp, step);
+  }
+
+  postPhysics(): void {
+    const s = this.session;
+    if (!s) return;
+    s.postPhysics();
+    if (this.autodrive && s.race.events.respawned) this.autodrive.relocate(s.vehicle.currPos.x, s.vehicle.currPos.z);
+  }
+
+  render(dt: number, alpha: number): void {
+    this.router.pollGamepad(performance.now() / 1000);
+    this.music.sync();
+    const rc = this.rc;
+    if (this.view === 'garage' && this.preview) {
+      this.preview.update(dt, rc.camera.aspect);
+      this.preview.render(rc.renderer);
+      return;
+    }
+    const s = this.session;
+    if (s) {
+      this.loop.timeScale = s.render(dt, alpha);
+    } else {
+      this.menuCamera(dt);
+    }
+    rc.renderer.render(rc.scene, rc.camera);
+  }
+
+  /** Main-menu backdrop: a slow fly-by along the loaded stage. */
+  private menuCamera(dt: number): void {
+    const st = this.stage;
+    if (!st) return;
+    const d = st.physics.data;
+    const M = CONFIG.menuCam;
+    this.menuS += dt * M.speedMs;
+    if (this.menuS > d.lengthM - M.lookAheadM - 10 || !this.menuCamInit) {
+      this.menuS = M.startM;
+      this.menuCamInit = false; // snap back to the start
+    }
+    const i = sampleAtDist(d, this.menuS);
+    const j = sampleAtDist(d, this.menuS + M.lookAheadM);
+    const k = i * 3;
+    const px = (d.pos[k] ?? 0) - (d.right[k] ?? 0) * M.side + (d.up[k] ?? 0) * M.height;
+    const py = (d.pos[k + 1] ?? 0) - (d.right[k + 1] ?? 0) * M.side + (d.up[k + 1] ?? 1) * M.height;
+    const pz = (d.pos[k + 2] ?? 0) - (d.right[k + 2] ?? 1) * M.side + (d.up[k + 2] ?? 0) * M.height;
+    const kl = j * 3;
+    _look.set(d.pos[kl] ?? 0, (d.pos[kl + 1] ?? 0) + 1.5, d.pos[kl + 2] ?? 0);
+    const f = this.menuCamInit ? 1 - Math.exp(-M.smoothK * dt) : 1;
+    this.menuCamPos.x += (px - this.menuCamPos.x) * f;
+    this.menuCamPos.y += (py - this.menuCamPos.y) * f;
+    this.menuCamPos.z += (pz - this.menuCamPos.z) * f;
+    this.menuCamLook.lerp(_look, f);
+    this.menuCamInit = true;
+    const cam = this.rc.camera;
+    cam.position.copy(this.menuCamPos);
+    cam.lookAt(this.menuCamLook);
+    this.rc.followShadow(this.menuCamPos.x, this.menuCamPos.y, this.menuCamPos.z);
+  }
+
+  /** Debug autopilot (?autodrive): the AI driver drives the player car. */
+  private makeAutodrive(): AutoDriver | null {
+    const s = this.session;
+    if (!s) return null;
+    const plan = planDriver(s.stageData, s.vehicle.setup, { gripUse: CONFIG.ai.gripUse[4] ?? 0.985 });
+    const d = makeAutoDriver(plan, s.vehicle.setup);
+    d.relocate(s.vehicle.currPos.x, s.vehicle.currPos.z);
+    return d;
+  }
+
+  setAutodrive(on: boolean): void {
+    this.autodrive = on ? this.makeAutodrive() : null;
+  }
+
+  carName(id: CarId): string {
+    return getCarDef(id).name;
+  }
+}

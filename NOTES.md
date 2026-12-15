@@ -344,3 +344,138 @@ rays use membership CAR / filter WORLD.
   bigger far cells.
 - Playtest the tutorial wording and timings, the handling on the road edge (the 0.45 m shoulder
   drop), and the author times.
+
+## Phase 6 — content + progression
+
+### Structure
+- **Pure, tested modules** (no Three/DOM):
+  - `game/economy.ts`: coins, upgrade costs, rating/class;
+  - `game/shop.ts`: catalogue, daily featured, ad progress;
+  - `game/progression.ts`: unlocks, medal points, car golds;
+  - `game/daily.ts`: daily seeds, car of the day, streak, rally state, repairs;
+  - `game/challenge.ts`: 5 tiers × 4 races, rivals, results;
+  - `game/adPolicy.ts`: midgame spacing, first 2 minutes;
+  - `game/results.ts`: applies a race result per mode to SaveData.
+- **Save v2** (`core/save.ts`):
+  - adds selectedCar, lastStage, lapBestMs, dailyRally, hints and challenge.won;
+  - `migrate` keeps every v1 field and validates every v2 field;
+  - a newer `v` is still validated, never discarded.
+- **Stages** (`stage/stages.ts`):
+  - all 12 career stages plus 4 loops, from fixed seeds (section 21);
+  - daily stages come from `daily.ts`.
+- **AI** (`game/ai/*`):
+  - `opponent.ts`: full Rapier vehicle inside the 150 m bubble, kinematic along the racing line
+    outside it, switching without a pop (pose, speed and wheel spin matched);
+  - `aiSetup.ts`: builds a rival from its tier (grip use, personality, seeded mistakes,
+    biorhythm, hidden −2% when far ahead in tiers 1–2);
+  - ghost rivals (tiers 1–2) use `TranslucentCar` and have no colliders.
+- **UI** (section 19):
+  - `ui/router.ts`: one screen plus at most one modal, `back()` on Esc / B / Start, spatial
+    arrow and D-pad navigation, Enter / A, focus outline always visible;
+  - screens live in `ui/menus.ts`, `ui/garage.ts` and `ui/raceScreens.ts`;
+  - `game/app.ts` owns the flow: a `DrivePlan` per mode, then `session.ts` runs the race.
+- **Garage**: own preview scene (`ui/garagePreview.ts`) with drag orbit and turntable.
+- **Customization** (`car/carDecor.ts`):
+  - livery, decals and race number drawn into one 512² canvas atlas per car;
+  - mapped on quads over the sides, doors (parented to the door nodes, so they swing and
+    detach with them) and hood;
+  - cloned materials per car; cosmetics touch no physics value.
+- **Sound map, rest of section 22**:
+  - `fx/music.ts`: menu, drive and finish loops with a 1 s crossfade;
+  - `fx/voice.ts`: optional co-driver (`speechSynthesis`, off by default), ducking music −12 dB
+    while speaking (−6 dB while driving otherwise).
+- **Accessibility** (section 25):
+  - colour-blind palette (ahead blue, behind orange; `html.cb` for menus, `.hud.cb` for the
+    HUD) replaces green/red in the HUD split and finish tables;
+  - medal shapes (circle, hexagon, star, diamond) plus labels;
+  - text size 100/125% (`--ui-scale`, `--hud-scale`);
+  - reduce motion also disables slow-mo and hit-stop.
+
+### Deviations (and why)
+- **Car unlocks count gold medals across career and challenge.**
+  - Section 8 unlocks cars by golds (kaze at 30), but the career has only 12 stages.
+  - So "golds" = gold/author medals on any of the 16 stages (12 career + 4 loops) + challenge
+    race wins: max 16 + 20 = 36, which is ≥ 30.
+  - Stage unlocks ("8 medals") use medal points (bronze 1, silver 2, gold 3, author 4). The
+    biome screen explains this.
+- **Surfaces.**
+  - Section 21's "sand-gravel" maps to the gravel surface: there is no 4th surface type, and
+    `types.ts` fixes Surface to 3 values.
+  - "ice" (Frozen Lake) = snow surface with `gripMul` 0.85.
+- **Loop-stadium.** It is one loop, not "2 parallel loops".
+  - Duels start side by side on a 2-wide grid. With 3 cars, the front row moves forward by
+    `gridBackM`, because the spawn is only 6 m from the line.
+- **Medal bonus.** An improved medal pays the difference to the previous medal's bonus, so
+  bronze then gold pays exactly the gold bonus in total (no farming, no loss).
+- **Tyre choice** is in the pre-stage now (the spec lists tyres under Phase 8; section 19 wants
+  it on the pre-stage screen).
+  - Daily Record shows the day's fixed car and tyre, locked.
+  - Daily Rally locks the car after stage 1, because damage carries over.
+- **Music is procedural** (Web Audio synthwave in `fx/music.ts`), 0 bytes to download.
+  - The OpenGameArt tracks in section 12.1 can't be fetched from this environment: the host is
+    not allowed by the network policy.
+  - Swap in CC0 files later if wanted; record them in ASSET_LICENSES.md.
+  - The scheduler skips missed steps after a stall (background tab) instead of firing them all
+    at once.
+- **Revive.** Without a completed rewarded ad, the crash dialog's "Restart" is the same size;
+  Esc applies the normal +5 s auto-right penalty and resumes.
+- **Rewarded skip** (after 3 losses) counts as a win and pays the race's coins.
+- **Challenge** races do not change PBs, medals or ghosts: the rival grip changes are not a fair
+  time trial.
+- **Daily Rally** stages can't be retried once finished: the time is already counted. R does
+  nothing on that finish screen.
+- **Quality.** Changing antialias needs a reload (WebGL context attribute); tree density applies
+  on the next stage load. The settings screen says so.
+- **Music timer.** The music scheduler creates audio nodes on a 50 ms timer. That is outside
+  the render/physics hot path, so the no-allocation rule does not cover it.
+- **Escape vs. the router.**
+  - `InputManager.onPause` returns true when it opened the pause menu and marks the key event
+    handled.
+  - The router ignores a handled Esc. Without this, one press opened and closed the menu.
+
+### Author times (PROVISIONAL)
+- Taken from the autopilot (comet, top tier) with `tests/probe/author.probe.test.ts`, rounded up
+  to 0.5 s. All 16 values are in `AUTHOR_MS` in `stage/stages.ts`.
+- The developer must replace them after playtesting (section 21).
+
+### Acceptance
+- **`tests/progression.test.ts`** (economy unit tests and more):
+  - upgrade cost table, cap at level 5, coins never negative, rating monotonic;
+  - medal-bonus deltas, shop ad-tiers and featured rotation;
+  - unlock rules, daily seeds, streak freeze, rally repairs;
+  - challenge results and losses offer;
+  - **save v1 → v2 migration, garbage input, future version**.
+- **`tests/aiLadder.test.ts`**: every tier's rival (car, personality, grip use, seeded mistakes)
+  finishes all 12 career stages:
+  - 0 fall-throughs;
+  - at most 1 stuck-respawn per stage;
+  - time limit 3 × author time.
+- **`tests/opponent.test.ts`**:
+  - a ghost rival finishes on its own (kinematic only, deterministic);
+  - a rival leaves the bubble, then wakes into full physics without a pop, and finishes.
+- **Browser** (headless Chromium, SwiftShader, dev server), no console errors in any flow:
+  - first run → tutorial → finish → CONTINUE → stage grid with the hint arrow → biomes → main
+    menu;
+  - garage (cars, upgrades, customize: decals, number and livery visible on the car) and shop
+    (featured with try-on, catalogue);
+  - Challenge race vs a ghost rival: position/gap HUD, win recorded, coins;
+  - Daily Record pre-stage (locked car/tyre);
+  - full 3-stage **Daily Rally**: service park between stages, totals, today's best, coins;
+  - Time Attack loop: 3 laps, lap table, best-lap ghost (76 m ahead on lap 1);
+  - pause (Esc) → settings modal → Esc → Esc resumes; R on the finish screen restarts;
+  - **save survives reload** (an upgrade bought, coins and level read back after
+    `location.reload()`).
+- **Bugs found by these flows and fixed:**
+  - the Daily Rally loaded stage k+1 (stage 3 would not load at all);
+  - Esc opened and closed the pause menu in one press;
+  - selected colour swatches lost their colour;
+  - rival-gap label overlapped the pace-note card;
+  - lap "record" tag was shown on ties and in the timer font.
+- `tests/stage.test.ts`: the "more than 3 pace notes" check now applies to point stages. Mesa
+  Oval has 3 corners by design; loops need at least 2.
+
+### Open / for a human
+- Playtest economy pacing (coins per stage vs upgrade costs), the rival strength per tier and
+  the author times.
+- Real-GPU check of the garage preview and of the decor atlas quality at 512².
+- Banner slot (garage, upgrades, shop) is a placeholder `div` until the Phase 7 SDK work.

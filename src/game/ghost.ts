@@ -47,6 +47,14 @@ export class GhostRecorder {
     this.count = 0;
   }
 
+  /** Copy another recorder's samples (best-lap ghost); no allocation. */
+  copyFrom(o: GhostRecorder): void {
+    const n = Math.min(o.count, this.capacity);
+    this.data.set(o.data.subarray(0, n * STRIDE));
+    this.steer.set(o.steer.subarray(0, n));
+    this.count = n;
+  }
+
   /** Returns false when full (recording simply stops). */
   push(px: number, py: number, pz: number, qx: number, qy: number, qz: number, qw: number, steer: number): boolean {
     if (this.count >= this.capacity) return false;

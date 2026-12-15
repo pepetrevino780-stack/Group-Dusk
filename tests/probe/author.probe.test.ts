@@ -1,10 +1,18 @@
 import { it } from 'vitest';
 import { makeStageRig } from '../helpers/stageRig';
-it('author times (comet, top tier, centre line)', async () => {
-  for (const id of ['forest-01', 'forest-02']) {
-    const rig = await makeStageRig(id, { carId: 'comet', gripUse: 0.985, lineBias: 0 });
-    const ms = rig.run(150);
-    console.log(id, 'autopilot ms', ms, 'len', rig.stage.data.lengthM.toFixed(0), 'attempts', rig.stage.data.attempts, 'gates', rig.stage.data.gates.length);
+import { STAGES } from '../../src/stage/stages';
+import type { CarId } from '../../src/types';
+const only = process.env.STAGES?.split(',');
+const car = (process.env.CAR ?? 'comet') as CarId;
+const grip = Number(process.env.GRIP ?? 0.985);
+it('author times (autopilot, top tier)', async () => {
+  for (const p of STAGES) {
+    const id = p.def.id;
+    if (only && !only.includes(id)) continue;
+    const t0 = performance.now();
+    const rig = await makeStageRig(id, { carId: car, gripUse: grip, lineBias: 0 });
+    const ms = rig.run(300);
+    console.log(id.padEnd(13), car, 'ms', String(ms).padStart(7), 'respawns', rig.respawns, rig.respawnLog.join(' '), 'falls', rig.race.fallCount, 'len', rig.stage.data.lengthM.toFixed(0), 'laps', p.def.laps, 'wall', (performance.now() - t0).toFixed(0));
     rig.dispose();
   }
-}, 120000);
+}, 600000);

@@ -1,0 +1,466 @@
+// Menu screens (section 19): main menu, first run, career (biomes + medal grid), time attack
+// (+ ghost picker), daily (record + rally), challenge (ladder + race card), settings.
+// Garage and shop live in garage.ts (re-exported here).
+import './screens.css';
+import { CONFIG } from '../config';
+import type { Biome } from '../types';
+import type { App } from '../game/app';
+import type { Screen } from './router';
+import { button, h, medalIcon } from './dom';
+import { formatTime } from '../game/medals';
+import { BIOMES, CAREER_IDS, LOOP_IDS, careerStages, findStage, getStage } from '../stage/stages';
+import { medalPoints, stageUnlocked, unlockText } from '../game/progression';
+import { applyChallenge, progressView } from '../game/results';
+import { TIERS, challengeRace, offerHelp, raceId, raceUnlocked, ladderComplete } from '../game/challenge';
+import { dailyCar, dailyParamsFor, dailyRallyBestKey, dailyRecordId, dailyTyre, rallyFinished } from '../game/daily';
+import { lapGhostKey } from '../game/session';
+import { track } from '../game/analytics';
+import { garage, shop } from './garage';
+import { service } from './raceScreens';
+
+export { garage, shop };
+
+const BIOME_NAME: Record<Biome, string> = { forest: 'FOREST', desert: 'DESERT', snow: 'SNOW' };
+const FORMAT_TEXT = {
+  ghost: 'Time trial against a ghost rival (no contact)',
+  duel: 'Head-to-head duel',
+  heat: '3-car heat',
+} as const;
+
+/** Standard page: top bar (back, title, coins) + a scrolling content panel. */
+export function page(root: HTMLElement, app: App, title: string, onBack: () => void, wide = false): HTMLElement {
+  const bar = h('div', 'gd-topbar', '', root);
+  button(bar, '◀ BACK', onBack, { alt: true, cls: 'back' });
+  h('h1', '', title, bar);
+  const wallet = h('div', 'wallet', '', bar);
+  app.wallet(wallet);
+  return h('div', `gd-panel gd-page${wide ? ' wide' : ''}`, '', root);
+}
+
+// ---------------------------------------------------------------- main / first run
+
+export function firstRun(app: App, onDrive: () => void): Screen {
+  return {
+    id: 'firstrun',
+    enter(root) {
+      const card = h('div', 'gd-panel start-card', '', root);
+      h('h1', '', 'GROUP DUSK', card);
+      h('p', '', `Stage 1: ${getStage('forest-01').name}`, card);
+      const b = button(card, 'DRIVE', onDrive);
+      b.dataset['autofocus'] = '';
+      void app;
+    },
+    exit() {},
+    back() {},
+  };
+}
+
+export function mainMenu(app: App): Screen {
+  return {
+    id: 'main',
+    enter(root) {
+      const s = app.save.data;
+      const top = h('div', 'gd-topbar', '', root);
+      h('div', 'spacer', '', top);
+      const wallet = h('div', 'wallet', '', top);
+      app.wallet(wallet);
+      const col = h('div', 'main-menu', '', root);
+      const logo = h('div', 'logo', '', col);
+      h('div', 'sun', '', logo);
+      h('h1', '', 'GROUP DUSK', logo);
+      const cont = app.continuePlan();
+      if (cont) {
+        const b = button(col, `CONTINUE: ${cont.params.name.toUpperCase()}`, () => void app.drive(cont), { cls: 'big' });
+        b.dataset['autofocus'] = '';
+      }
+      button(col, 'CAREER', () => app.router.show(careerBiomes(app)), { alt: cont !== null });
+      button(col, 'DAILY', () => app.router.show(daily(app)), { alt: true });
+      button(col, 'CHALLENGE', () => app.router.show(challengeLadder(app)), { alt: true });
+      button(col, 'TIME ATTACK', () => app.router.show(timeAttack(app)), { alt: true });
+      button(col, 'GARAGE', () => app.router.show(garage(app, 'cars')), { alt: true });
+      button(col, 'SHOP', () => app.router.show(shop(app, 'featured')), { alt: true });
+      button(col, 'SETTINGS', () => app.router.show(settings(app, () => app.showMain(), false)), { alt: true });
+      h('div', 'muted small', `${medalPoints(s.medals)} medals · ${s.ownedCars.length}/6 cars`, col);
+    },
+    exit() {},
+    back() {},
+  };
+}
+
+// ---------------------------------------------------------------- career
+
+export function careerBiomes(app: App): Screen {
+  return {
+    id: 'career',
+    enter(root) {
+      const panel = page(root, app, 'CAREER', () => this.back());
+      const pv = progressView(app.save.data);
+      h('p', 'muted', `${medalPoints(pv.medals)} medals (bronze 1 · silver 2 · gold 3 · author 4)`, panel);
+      const row = h('div', 'cards', '', panel);
+      let first = true;
+      for (const b of BIOMES) {
+        const list = careerStages(b);
+        const head = list[0];
+        if (!head) continue;
+        const open = stageUnlocked(head, pv);
+        const card = button(row, '', () => open && app.router.show(stageGrid(app, b)), { alt: true, cls: `card biome biome-${b}`, disabled: !open });
+        h('b', '', BIOME_NAME[b], card);
+        const got = list.filter((p) => (pv.medals[p.def.id] ?? 'none') !== 'none').length;
+        h('span', '', open ? `${got}/${list.length} stages with a medal` : `${unlockText(head, pv)} ${head.name}`, card);
+        if (open && first) {
+          card.dataset['autofocus'] = '';
+          first = false;
+        }
+      }
+    },
+    exit() {},
+    back() {
+      app.showMain();
+    },
+  };
+}
+
+export function stageGrid(app: App, biome: Biome): Screen {
+  return {
+    id: 'stagegrid',
+    enter(root) {
+      const s = app.save.data;
+      const panel = page(root, app, `CAREER — ${BIOME_NAME[biome]}`, () => this.back());
+      const pv = progressView(s);
+      const grid = h('div', 'cards grid', '', panel);
+      const hint = s.tutorialDone && !s.hints.includes('medalGrid') && biome === 'forest';
+      let focusSet = false;
+      for (const p of careerStages(biome)) {
+        const open = stageUnlocked(p, pv);
+        const medal = s.medals[p.def.id] ?? 'none';
+        const card = button(grid, '', () => open && app.preStage(app.careerPlan(p.def.id)), { alt: true, cls: 'card stage', disabled: !open });
+        const top = h('div', 'row', '', card);
+        h('b', '', p.name.toUpperCase(), top);
+        medalIcon(top, medal);
+        h('span', 'stars', '★'.repeat(p.stars), card);
+        h('span', 'small', `${p.surfaceLabel} · ${p.character}`, card);
+        const best = s.bestMs[p.def.id];
+        h('span', 'small', open ? (best !== undefined ? `BEST ${formatTime(best)}` : `GOLD ${formatTime(p.def.medalTimesMs.gold)}`) : `${unlockText(p, pv)} ${p.name}`, card);
+        if (hint && p.def.id === 'forest-02') {
+          card.classList.add('hint');
+          h('span', 'arrow', '▶ NEXT', card);
+          card.dataset['autofocus'] = '';
+          focusSet = true;
+        } else if (open && !focusSet && medal === 'none') {
+          card.dataset['autofocus'] = '';
+          focusSet = true;
+        }
+      }
+      if (hint) {
+        s.hints.push('medalGrid');
+        app.save.save();
+      }
+    },
+    exit() {},
+    back() {
+      app.router.show(careerBiomes(app));
+    },
+  };
+}
+
+// ---------------------------------------------------------------- time attack
+
+export function timeAttack(app: App): Screen {
+  return {
+    id: 'timeattack',
+    enter(root) {
+      const s = app.save.data;
+      const panel = page(root, app, 'TIME ATTACK', () => this.back());
+      const pv = progressView(s);
+      h('h3', '', 'LOOP CIRCUITS', panel);
+      const loops = h('div', 'cards grid', '', panel);
+      for (const id of LOOP_IDS) {
+        const p = getStage(id);
+        const open = stageUnlocked(p, pv);
+        const card = button(loops, '', () => open && app.router.show(ghostPicker(app, id)), { alt: true, cls: 'card stage', disabled: !open });
+        h('b', '', p.name.toUpperCase(), card);
+        h('span', 'stars', '★'.repeat(p.stars), card);
+        h('span', 'small', `${p.def.laps} laps · ${p.surfaceLabel}`, card);
+        const lap = s.lapBestMs[id];
+        h('span', 'small', open ? (lap !== undefined ? `BEST LAP ${formatTime(lap)}` : 'NO LAP SET') : unlockText(p, pv), card);
+      }
+      h('h3', '', 'STAGES', panel);
+      const stages = h('div', 'cards grid', '', panel);
+      for (const id of CAREER_IDS) {
+        const p = getStage(id);
+        if (!stageUnlocked(p, pv)) continue;
+        const card = button(stages, '', () => app.router.show(ghostPicker(app, id)), { alt: true, cls: 'card stage' });
+        const top = h('div', 'row', '', card);
+        h('b', '', p.name.toUpperCase(), top);
+        medalIcon(top, s.medals[id] ?? 'none');
+        const best = s.bestMs[id];
+        h('span', 'small', best !== undefined ? `BEST ${formatTime(best)}` : 'NO TIME SET', card);
+      }
+    },
+    exit() {},
+    back() {
+      app.showMain();
+    },
+  };
+}
+
+export function ghostPicker(app: App, stageId: string): Screen {
+  return {
+    id: 'ghostpicker',
+    enter(root) {
+      const s = app.save.data;
+      const p = getStage(stageId);
+      const panel = page(root, app, `${p.name.toUpperCase()} — GHOST`, () => this.back());
+      const col = h('div', 'gd-col', '', panel);
+      const go = (g: 'pb' | 'lap' | 'none'): void => app.preStage(app.timeAttackPlan(stageId, g));
+      const hasPb = s.ghosts[stageId] !== undefined;
+      const hasLap = s.ghosts[lapGhostKey(stageId)] !== undefined;
+      let first: HTMLButtonElement | null = null;
+      if (p.def.kind === 'loop') first = button(col, hasLap ? `BEST LAP GHOST (${formatTime(s.lapBestMs[stageId] ?? 0)})` : 'BEST LAP GHOST (none yet)', () => go('lap'), { disabled: !hasLap });
+      const pb = button(col, hasPb ? `PERSONAL BEST GHOST (${formatTime(s.bestMs[stageId] ?? 0)})` : 'PERSONAL BEST GHOST (none yet)', () => go('pb'), { alt: true, disabled: !hasPb });
+      const none = button(col, 'NO GHOST', () => go('none'), { alt: true });
+      const f = (hasLap ? first : null) ?? (hasPb ? pb : none);
+      f.dataset['autofocus'] = '';
+    },
+    exit() {},
+    back() {
+      app.router.show(timeAttack(app));
+    },
+  };
+}
+
+// ---------------------------------------------------------------- daily
+
+export function daily(app: App): Screen {
+  return {
+    id: 'daily',
+    enter(root) {
+      const s = app.save.data;
+      const day = app.day;
+      const panel = page(root, app, `DAILY — ${day}`, () => this.back());
+      const cards = h('div', 'cards', '', panel);
+      // Daily Record
+      const rec = h('div', 'gd-panel sub', '', cards);
+      h('h3', '', 'DAILY RECORD', rec);
+      const recId = dailyRecordId(day);
+      const rp = dailyParamsFor(recId);
+      h('p', 'muted', `One stage, same car and tyres for everyone. Unlimited retries.`, rec);
+      h('div', '', `${rp?.name ?? ''} · ${app.carName(dailyCar(day))} · ${dailyTyre(day).toUpperCase()} TYRES`, rec);
+      const best = s.daily.bestMs[recId];
+      h('div', 'small', best !== undefined ? `TODAY'S BEST ${formatTime(best)}` : 'NO TIME TODAY', rec);
+      h('div', 'small', `STREAK ${s.daily.streak} DAY${s.daily.streak === 1 ? '' : 'S'}`, rec);
+      const play = button(rec, 'PLAY', () => {
+        const plan = app.dailyRecordPlan();
+        if (plan) app.preStage(plan);
+      });
+      play.dataset['autofocus'] = '';
+      // Daily Rally
+      const ral = h('div', 'gd-panel sub', '', cards);
+      h('h3', '', 'DAILY RALLY', ral);
+      h('p', 'muted', `${CONFIG.daily.rallyStages} stages, damage carries over. ${CONFIG.daily.freeRepairs} free repair, a 2nd with an ad.`, ral);
+      const r = s.dailyRally && s.dailyRally.day === day ? s.dailyRally : null;
+      const rbest = s.daily.bestMs[dailyRallyBestKey(day)];
+      if (r && rallyFinished(r)) {
+        h('div', '', `COMPLETE · ${formatTime(r.totalMs)}`, ral);
+        if (rbest !== undefined) h('div', 'small', `TODAY'S BEST ${formatTime(rbest)}`, ral);
+        h('div', 'small', 'Come back tomorrow for a new rally.', ral);
+      } else if (r && r.stage > 0) {
+        h('div', '', `STAGE ${r.stage + 1}/${CONFIG.daily.rallyStages} · ${app.carName(r.carId)} · ${formatTime(r.totalMs)}`, ral);
+        button(ral, 'SERVICE PARK', () => app.router.show(service(app)));
+      } else {
+        button(ral, 'START RALLY', () => {
+          const plan = app.dailyRallyPlan();
+          if (plan) app.preStage(plan);
+        }, { alt: true });
+      }
+    },
+    exit() {},
+    back() {
+      app.showMain();
+    },
+  };
+}
+
+// ---------------------------------------------------------------- challenge
+
+export function challengeLadder(app: App): Screen {
+  return {
+    id: 'challenge',
+    enter(root) {
+      const c = app.save.data.challenge;
+      const panel = page(root, app, 'CHALLENGE', () => this.back(), true);
+      if (ladderComplete(c)) h('p', 'fnew', 'LADDER COMPLETE — race any event again for fun.', panel);
+      let focus = false;
+      for (const t of TIERS) {
+        const row = h('div', 'tier', '', panel);
+        const head = h('div', 'tier-head', '', row);
+        h('b', '', `TIER ${t.tier} · ${t.name.toUpperCase()}`, head);
+        h('span', 'small', `${FORMAT_TEXT[t.format]} · Rival: ${t.rivals.map((r) => r.name).join(' & ')}`, head);
+        const races = h('div', 'gd-row', '', row);
+        t.stages.forEach((sid, k) => {
+          const race = k + 1;
+          const open = raceUnlocked(c, t.tier, race);
+          const won = c.won.includes(raceId(t.tier, race));
+          const name = findStage(sid)?.name ?? sid;
+          const b = button(races, `${won ? '✓' : open ? '▶' : '🔒'} ${race}. ${name}`, () => open && app.router.show(raceCard(app, t.tier, race)), { alt: !(!won && open), cls: 'card race', disabled: !open });
+          if (open && !won && !focus) {
+            b.dataset['autofocus'] = '';
+            focus = true;
+          }
+        });
+      }
+    },
+    exit() {},
+    back() {
+      app.showMain();
+    },
+  };
+}
+
+export function raceCard(app: App, tier: number, race: number): Screen {
+  return {
+    id: 'racecard',
+    enter(root) {
+      const cr = challengeRace(tier, race);
+      const t = TIERS[tier - 1];
+      const panel = page(root, app, `TIER ${tier} · RACE ${race}`, () => this.back());
+      if (!cr || !t) return;
+      const c = app.save.data.challenge;
+      const p = getStage(cr.stageId);
+      h('h2', '', p.name.toUpperCase(), panel);
+      h('p', 'muted', `${FORMAT_TEXT[cr.format]} · ${p.surfaceLabel} · ${p.def.laps > 1 ? `${p.def.laps} laps` : 'point to point'}`, panel);
+      for (const r of cr.rivals) {
+        const rv = h('div', 'vs', '', panel);
+        h('b', '', r.name.toUpperCase(), rv);
+        h('span', '', ` · ${app.carName(r.carId)}`, rv);
+      }
+      const losses = c.losses[raceId(tier, race)] ?? 0;
+      if (losses > 0) h('p', 'small', `Attempts lost: ${losses}`, panel);
+      if (c.won.includes(raceId(tier, race))) h('p', 'small', 'Already won (no coins for a rematch).', panel);
+      const btns = h('div', 'gd-row equal', '', panel);
+      const go = button(btns, 'RACE', () => {
+        const plan = app.challengePlan(tier, race, false);
+        if (plan) app.preStage(plan);
+      });
+      go.dataset['autofocus'] = '';
+      if (offerHelp(c, tier, race)) {
+        h('p', 'muted', 'Tough one? Try an easier attempt, or skip this race by watching an ad.', panel);
+        const help = h('div', 'gd-row equal', '', panel);
+        button(help, 'EASIER ATTEMPT', () => {
+          const plan = app.challengePlan(tier, race, true);
+          if (plan) app.preStage(plan);
+        }, { alt: true });
+        button(help, 'SKIP RACE (WATCH AD)', async () => {
+          if (await app.rewarded('skip_race')) {
+            applyChallenge(app.save.data, tier, race, true);
+            track('challenge_result', { tier, race, won: true });
+            app.save.saveNow();
+            app.coinsChanged();
+            app.router.show(challengeLadder(app));
+          }
+        }, { alt: true });
+      }
+    },
+    exit() {},
+    back() {
+      app.router.show(challengeLadder(app));
+    },
+  };
+}
+
+// ---------------------------------------------------------------- settings
+
+type Toggle = { label: string; get: () => boolean; set: (v: boolean) => void };
+
+export function settings(app: App, onBack: () => void, modal: boolean): Screen {
+  return {
+    id: 'settings',
+    enter(root) {
+      const st = app.settings;
+      const panel = modal ? h('div', 'gd-panel dialog wide', '', root) : page(root, app, 'SETTINGS', () => this.back());
+      if (modal) h('h2', '', 'SETTINGS', panel);
+      const apply = (): void => {
+        app.applySettings();
+        app.save.save();
+      };
+      const section = (title: string): HTMLElement => {
+        h('h3', '', title, panel);
+        return h('div', 'gd-row wrap', '', panel);
+      };
+      const toggle = (row: HTMLElement, t: Toggle): void => {
+        const b = button(row, '', () => {
+          t.set(!t.get());
+          apply();
+          draw();
+        }, { alt: true, cls: 'toggle' });
+        const draw = (): void => {
+          b.textContent = `${t.label}: ${t.get() ? 'ON' : 'OFF'}`;
+          b.classList.toggle('on', t.get());
+        };
+        draw();
+      };
+      const choice = <T extends string | number>(row: HTMLElement, label: string, opts: readonly T[], get: () => T, set: (v: T) => void, names?: Record<string, string>): void => {
+        h('span', 'lbl', label, row);
+        const btns: HTMLButtonElement[] = [];
+        const draw = (): void => btns.forEach((b, i) => b.classList.toggle('sel', opts[i] === get()));
+        for (const o of opts) {
+          btns.push(button(row, names?.[String(o)] ?? String(o).toUpperCase(), () => {
+            set(o);
+            apply();
+            draw();
+          }, { alt: true, cls: 'opt' }));
+        }
+        draw();
+      };
+      // Controls
+      const ctl = section('CONTROLS');
+      h('p', 'small keys', 'W/▲ gas · S/▼ brake/reverse · A D/◀ ▶ steer · SPACE handbrake · R restart · C camera · ESC pause. Gamepad: RT gas, LT brake, A handbrake, Y restart, X camera, START pause.', panel);
+      toggle(ctl, { label: 'AUTO-ACCELERATE', get: () => st.autoAccel, set: (v) => (st.autoAccel = v) });
+      choice(ctl, 'CAMERA', ['chase', 'incar', 'bumper'] as const, () => st.camera, (v) => (st.camera = v));
+      // Graphics
+      const gfx = section('GRAPHICS');
+      choice(gfx, 'QUALITY', ['low', 'high'] as const, () => st.quality, (v) => (st.quality = v));
+      h('span', 'small', 'Anti-aliasing and tree density change on the next stage load / reload.', gfx);
+      // Audio
+      const aud = section('AUDIO');
+      h('span', 'lbl', 'VOLUME', aud);
+      const vol = h('input', 'slider', '', aud);
+      vol.type = 'range';
+      vol.min = '0';
+      vol.max = '100';
+      vol.value = String(Math.round(st.volume * 100));
+      vol.setAttribute('aria-label', 'Volume');
+      vol.addEventListener('input', () => {
+        st.volume = Number(vol.value) / 100;
+        apply();
+      });
+      toggle(aud, { label: 'MUSIC', get: () => st.music, set: (v) => (st.music = v) });
+      toggle(aud, { label: 'MUSIC WHILE DRIVING', get: () => st.musicWhileDriving, set: (v) => (st.musicWhileDriving = v) });
+      toggle(aud, { label: 'CO-DRIVER VOICE', get: () => st.voice, set: (v) => (st.voice = v) });
+      // Accessibility
+      const acc = section('ACCESSIBILITY');
+      toggle(acc, { label: 'COLOUR-BLIND PALETTE', get: () => st.colorBlind, set: (v) => (st.colorBlind = v) });
+      choice(acc, 'TEXT SIZE', [100, 125] as const, () => st.textSize, (v) => (st.textSize = v), { '100': '100%', '125': '125%' });
+      toggle(acc, { label: 'REDUCE MOTION', get: () => st.reduceMotion, set: (v) => (st.reduceMotion = v) });
+      // Units
+      const un = section('UNITS');
+      choice(un, 'SPEED', ['kmh', 'mph'] as const, () => st.units, (v) => (st.units = v), { kmh: 'KM/H', mph: 'MPH' });
+      if (!modal) {
+        const tut = section('TUTORIAL');
+        button(tut, 'REPLAY TUTORIAL', () => {
+          const plan = app.careerPlan('forest-01');
+          plan.tutorial = true;
+          plan.back = () => app.showMain();
+          void app.drive(plan);
+        }, { alt: true });
+      }
+      const done = h('div', 'gd-row', '', panel);
+      const b = button(done, 'DONE', () => this.back());
+      b.dataset['autofocus'] = '';
+    },
+    exit() {},
+    back() {
+      onBack();
+    },
+  };
+}

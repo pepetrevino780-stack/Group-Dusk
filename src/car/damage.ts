@@ -4,6 +4,7 @@
 // Flow per tick: DamageSystem.drain() collects every contact-force event into the struck
 // car's hit buffer (no world mutation while Rapier iterates), then each CarDamage processes
 // its hits: part health, ok -> hanging (8 kg body on a revolute joint) -> detached (debris).
+import type { CarDamageSnapshot } from '../game/daily';
 import { Quaternion, Vector3 } from 'three';
 import { COLLISION, CONFIG } from '../config';
 import { RAPIER } from '../core/physics';
@@ -479,6 +480,32 @@ export class CarDamage {
     const p = this.parts[id];
     if (p.state !== 'ok') return;
     p.health = Math.max(D.hangingBelow, Math.min(FULL, health));
+    this.applyMods();
+  }
+
+  /** Daily Rally carry-over: current part states and engine health. */
+  snapshot(): CarDamageSnapshot {
+    const parts = {} as CarDamageSnapshot['parts'];
+    for (const p of this.list) parts[p.id] = { health: p.health, state: p.state };
+    return { parts, engine: this.engineHealth };
+  }
+
+  /** Start a stage with carried-over damage (call after the vehicle is at its spawn pose).
+   *  Hanging parts get their hinge back; detached parts stay off the car. */
+  restore(snap: CarDamageSnapshot): void {
+    this.reset();
+    for (const p of this.list) {
+      const sp = snap.parts[p.id];
+      p.health = Math.max(0, Math.min(FULL, sp.health));
+      if (sp.state === 'hanging') this.hang(p, 0);
+      else if (sp.state === 'detached') {
+        p.state = 'detached';
+        p.removed = true; // never spawned: nothing to draw, nothing in the debris pool
+      }
+    }
+    this.engineHealth = Math.max(0, Math.min(FULL, snap.engine));
+    this.pullSide = 1;
+    this.beginTick(); // restoring is not a new hit: no events
     this.applyMods();
   }
 

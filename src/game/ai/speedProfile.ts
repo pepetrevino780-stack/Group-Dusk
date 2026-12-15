@@ -9,15 +9,23 @@ export interface ProfileOptions {
   vmax: number;
   /** Braking deceleration = mu * g * brakeMul (default 1). */
   brakeMul?: number;
+  /** Per-sample grip multiplier on mu (surface / tyre / car), default 1 everywhere. */
+  muScale?: Float32Array;
+  /** Per-sample vertical curvature (1/m, - = crest): crests unload the tyres,
+   *  v^2 <= mu g / (k + mu |kv|) there. */
+  vcurv?: Float32Array;
 }
 
 export function speedProfile(curvature: Float32Array, s: Float32Array, n: number, closed: boolean, lengthM: number, o: ProfileOptions): Float32Array {
   const v = new Float32Array(n);
+  const mu = (i: number): number => o.mu * (o.muScale ? (o.muScale[i] ?? 1) : 1);
   for (let i = 0; i < n; i++) {
     const k = Math.abs(curvature[i] ?? 0);
-    v[i] = k > 1e-6 ? Math.min(o.vmax, Math.sqrt((o.mu * o.g) / k)) : o.vmax;
+    const crest = o.vcurv ? Math.max(0, -(o.vcurv[i] ?? 0)) : 0;
+    const den = k + mu(i) * crest;
+    v[i] = den > 1e-6 ? Math.min(o.vmax, Math.sqrt((mu(i) * o.g) / den)) : o.vmax;
   }
-  const dec = o.mu * o.g * (o.brakeMul ?? 1);
+  const dec = (i: number): number => mu(i) * o.g * (o.brakeMul ?? 1);
   const ds = (i: number, j: number): number => {
     const d = (s[j] ?? 0) - (s[i] ?? 0);
     return d > 0 ? d : d + lengthM; // wrap for loops
@@ -26,7 +34,7 @@ export function speedProfile(curvature: Float32Array, s: Float32Array, n: number
   for (let p = 0; p < passes; p++) {
     for (let i = n - 2 + (closed ? 1 : 0); i >= 0; i--) {
       const j = (i + 1) % n;
-      v[i] = Math.min(v[i] ?? 0, Math.sqrt((v[j] ?? 0) ** 2 + 2 * dec * ds(i, j)));
+      v[i] = Math.min(v[i] ?? 0, Math.sqrt((v[j] ?? 0) ** 2 + 2 * dec(i) * ds(i, j)));
     }
   }
   for (let p = 0; p < passes; p++) {

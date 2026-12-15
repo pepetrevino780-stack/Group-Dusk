@@ -1,0 +1,150 @@
+// What a finish does to the save, per mode (CLAUDE.md sections 13.4, 13.7). Pure: no Three/DOM.
+// The session reports times; these functions update medals, PBs, coins, unlocks and mode state.
+import { CONFIG } from '../config';
+import type { SaveData } from '../core/save';
+import type { CarId, Medal, StageDef } from '../types';
+import { addCoins, stageReward } from './economy';
+import { MEDAL_RANK, betterMedal, medalFor } from './medals';
+import { newlyUnlockedCars, type ProgressView } from './progression';
+import { completeRallyStage, dailyRallyBestKey, rallyFinished, type CarDamageSnapshot } from './daily';
+import { recordResult } from './challenge';
+import { grantEarned } from './shop';
+
+export type GameMode = 'career' | 'timeAttack' | 'dailyRecord' | 'dailyRally' | 'challenge';
+
+export interface AppliedResult {
+  medal: Medal;
+  prevMedal: Medal;
+  /** New personal best (time). */
+  improved: boolean;
+  prevBestMs: number | null;
+  /** Coins added by this finish (before any rewarded doubling). */
+  coins: number;
+  coinLines: Array<{ label: string; coins: number }>;
+  /** Loops: best lap of this run and whether it is a new lap record. */
+  bestLapMs: number | null;
+  lapImproved: boolean;
+  newCars: CarId[];
+  /** Challenge only. */
+  won: boolean | null;
+  rewardItem: string | null;
+  tierCompleted: number | null;
+  /** Daily Rally only: rally total after this stage, and whether the rally is complete. */
+  rallyTotalMs: number | null;
+  rallyDone: boolean;
+}
+
+export function progressView(s: SaveData): ProgressView {
+  return { medals: s.medals, tutorialDone: s.tutorialDone, challenge: { tier: s.challenge.tier, won: s.challenge.won } };
+}
+
+function base(): AppliedResult {
+  return {
+    medal: 'none',
+    prevMedal: 'none',
+    improved: false,
+    prevBestMs: null,
+    coins: 0,
+    coinLines: [],
+    bestLapMs: null,
+    lapImproved: false,
+    newCars: [],
+    won: null,
+    rewardItem: null,
+    tierCompleted: null,
+    rallyTotalMs: null,
+    rallyDone: false,
+  };
+}
+
+function pay(s: SaveData, r: AppliedResult, label: string, coins: number): void {
+  if (coins <= 0) return;
+  s.coins = addCoins(s.coins, coins);
+  r.coins += coins;
+  r.coinLines.push({ label, coins });
+}
+
+/** Cars unlocked by the new totals become owned at once. */
+function unlockCars(s: SaveData, r: AppliedResult): void {
+  r.newCars = newlyUnlockedCars(s.ownedCars, progressView(s));
+  for (const c of r.newCars) s.ownedCars.push(c);
+}
+
+/** Career and Time Attack: medal, PB, lap record, coins (finish + improved-medal bonus) x tier. */
+export function applyStageResult(s: SaveData, def: StageDef, timeMs: number, lapMs: readonly number[]): AppliedResult {
+  const r = base();
+  const id = def.id;
+  r.prevMedal = s.medals[id] ?? 'none';
+  r.medal = medalFor(timeMs, def.medalTimesMs);
+  const prev = s.bestMs[id];
+  r.prevBestMs = prev ?? null;
+  r.improved = prev === undefined || timeMs < prev;
+  if (r.improved) s.bestMs[id] = timeMs;
+  s.medals[id] = betterMedal(r.prevMedal, r.medal);
+  if (lapMs.length > 0) {
+    r.bestLapMs = Math.min(...lapMs);
+    const prevLap = s.lapBestMs[id];
+    r.lapImproved = prevLap === undefined || r.bestLapMs < prevLap;
+    if (r.lapImproved) s.lapBestMs[id] = r.bestLapMs;
+  }
+  const reward = stageReward(def.tier, r.prevMedal, r.medal);
+  pay(s, r, 'Finish', reward.finish);
+  pay(s, r, 'Medal bonus', reward.medalBonus);
+  unlockCars(s, r);
+  return r;
+}
+
+/** Daily Record: best time of the day, coins on the first finish of the day. */
+export function applyDailyRecord(s: SaveData, def: StageDef, timeMs: number): AppliedResult {
+  const r = base();
+  const prev = s.daily.bestMs[def.id];
+  r.prevBestMs = prev ?? null;
+  r.improved = prev === undefined || timeMs < prev;
+  r.medal = medalFor(timeMs, def.medalTimesMs);
+  if (r.improved) s.daily.bestMs[def.id] = timeMs;
+  if (prev === undefined) pay(s, r, 'Daily Record', CONFIG.economy.dailyRecordCoins * (CONFIG.economy.tierMul[def.tier - 1] ?? 1));
+  return r;
+}
+
+/** Daily Rally stage finished: carry damage, add the time; coins when the rally completes. */
+export function applyDailyRallyStage(s: SaveData, def: StageDef, timeMs: number, damage: CarDamageSnapshot): AppliedResult {
+  const r = base();
+  const rally = s.dailyRally;
+  r.medal = medalFor(timeMs, def.medalTimesMs);
+  if (!rally) return r;
+  completeRallyStage(rally, timeMs, damage);
+  r.rallyTotalMs = rally.totalMs;
+  if (rallyFinished(rally)) {
+    r.rallyDone = true;
+    const key = dailyRallyBestKey(rally.day);
+    const prev = s.daily.bestMs[key];
+    r.prevBestMs = prev ?? null;
+    r.improved = prev === undefined || rally.totalMs < prev;
+    if (r.improved) s.daily.bestMs[key] = rally.totalMs;
+    if (prev === undefined) pay(s, r, 'Daily Rally', CONFIG.economy.dailyRallyCoins);
+  }
+  return r;
+}
+
+/** Challenge race: win/loss, ladder progress, coins and tier rewards on first wins. */
+export function applyChallenge(s: SaveData, tier: number, race: number, won: boolean): AppliedResult {
+  const r = base();
+  r.won = won;
+  const out = recordResult(s.challenge, tier, race, won);
+  pay(s, r, `Tier ${tier} win`, out.coins);
+  r.tierCompleted = out.tierCompleted;
+  if (out.rewardItem && grantEarned(s.shop, out.rewardItem)) r.rewardItem = out.rewardItem;
+  unlockCars(s, r);
+  return r;
+}
+
+/** Rewarded "2x coins" on the finish screen: pays this finish's coins once more. */
+export function doubleCoins(s: SaveData, r: AppliedResult): number {
+  const extra = r.coins * (CONFIG.economy.rewardedCoinMul - 1);
+  s.coins = addCoins(s.coins, extra);
+  return extra;
+}
+
+export function medalImproved(r: AppliedResult): boolean {
+  return MEDAL_RANK[r.medal] > MEDAL_RANK[r.prevMedal];
+}

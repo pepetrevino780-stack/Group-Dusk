@@ -31,6 +31,8 @@ export interface LineOptions {
   smoothSamples: number;
   /** Extra constant offset (m, + = right): personality line noise, test variation. */
   bias?: number;
+  /** Extra per-sample offset (m, + = right): smooth line noise, "run wide" mistakes. */
+  extra?: Float32Array;
 }
 
 function smooth(a: Float32Array, n: number, r: number, closed: boolean): Float32Array {
@@ -65,7 +67,7 @@ export function buildRacingLine(d: LineInput, o: LineOptions): RacingLine {
   const z = new Float32Array(n);
   for (let i = 0; i < n; i++) {
     const half = (d.width[i] ?? 0) / 2 - 1;
-    const off = Math.max(-half, Math.min(half, (offset[i] ?? 0) + bias));
+    const off = Math.max(-half, Math.min(half, (offset[i] ?? 0) + bias + (o.extra ? (o.extra[i] ?? 0) : 0)));
     offset[i] = off;
     const rx = d.right[i * 3] ?? 0;
     const rz = d.right[i * 3 + 2] ?? 1;

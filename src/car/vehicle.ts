@@ -86,6 +86,8 @@ export interface VehicleOptions {
   spawn: Pose;
   /** AI cars use a different collision group so the player can bump them. */
   isAI?: boolean;
+  /** Whole-stage grip multiplier (ice), StageParams.gripMul. */
+  stageGripMul?: number;
 }
 
 export class Vehicle {
@@ -98,6 +100,8 @@ export class Vehicle {
   readonly vc: RAPIER.DynamicRayCastVehicleController;
   readonly massKg: number;
   readonly mods: VehicleMods = { topSpeedMul: 1, engineMul: 1, steerOffset: 0 };
+  /** Whole-stage grip multiplier (ice). */
+  readonly stageGripMul: number;
   readonly events: VehicleEvents = { landingImpact: 0, airTimeOnLand: 0, tookOff: false, autoRight: false, shifted: false };
 
   private readonly world: RAPIER.World;
@@ -146,6 +150,7 @@ export class Vehicle {
     this.world = opts.world;
     this.surfaces = opts.surfaces;
     this.setup = opts.setup;
+    this.stageGripMul = opts.stageGripMul ?? 1;
     this.def = getCarDef(opts.setup.carId);
     this.mul = upgradeMultipliers(opts.setup.upgrades, opts.setup.chassisChoice);
     const c = this.def.cfg;
@@ -224,6 +229,7 @@ export class Vehicle {
       CONFIG.surfaceGrip[surface] *
       carSurf *
       axle *
+      this.stageGripMul *
       mul
     );
   }
@@ -532,6 +538,23 @@ export class Vehicle {
     this.wheelSlip.fill(0);
     this.captureCurrent();
     this.savePrev();
+  }
+
+  /** Teleport already moving forward at `speed` m/s (AI leaving kinematic mode). */
+  place(pose: Pose, speed: number): void {
+    this.reset(pose);
+    const q = this.currQuat;
+    _fwd.set(1, 0, 0).applyQuaternion(q);
+    _rv.x = _fwd.x * speed;
+    _rv.y = _fwd.y * speed;
+    _rv.z = _fwd.z * speed;
+    this.chassis.setLinvel(_rv, true);
+    this.speed = speed;
+  }
+
+  /** Park / wake the body (AI simulation bubble). A disabled body takes no part in the world. */
+  setActive(on: boolean): void {
+    if (this.chassis.isEnabled() !== on) this.chassis.setEnabled(on);
   }
 
   /** Respawn at a stored checkpoint pose, lifted slightly to avoid ground penetration. */

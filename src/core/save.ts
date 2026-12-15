@@ -4,10 +4,11 @@
 import { CONFIG } from '../config';
 import { defaultLook, defaultSetup } from '../car/setup';
 import { defaultSettings, type Settings } from '../game/settings';
-import { CAMERA_MODES, CAR_IDS, MEDALS, SURFACES, type CarId, type CarLook, type CarSetup, type Medal, type UpgradeLevels } from '../types';
+import { newRally, type CarDamageSnapshot, type DailyRallyState, type PartSnapshot } from '../game/daily';
+import { CAMERA_MODES, CAR_IDS, DAMAGE_PARTS, MEDALS, SURFACES, type CarId, type CarLook, type CarSetup, type DamagePart, type Medal, type UpgradeLevels } from '../types';
 
 export interface SaveData {
-  v: 1;
+  v: 2;
   coins: number;
   ownedCars: CarId[];
   setups: Record<CarId, CarSetup>;
@@ -16,7 +17,7 @@ export interface SaveData {
   ghosts: Record<string, string>; // base64, budgeted
   shop: { owned: string[]; adProgress: Record<string, number>; lastFreeDay: string };
   daily: { lastDay: string; streak: number; bestMs: Record<string, number> };
-  challenge: { tier: number; race: number; losses: Record<string, number> };
+  challenge: { tier: number; race: number; losses: Record<string, number>; won: string[] };
   achievements: string[];
   settings: Settings;
   // --- additions ---
@@ -24,15 +25,24 @@ export interface SaveData {
   /** stageId -> play counter value when its ghost was last raced (LRU eviction). */
   ghostPlayed: Record<string, number>;
   playCounter: number;
+  // --- v2 (phase 6) ---
+  selectedCar: CarId;
+  /** Last stage driven (main menu "Continue"), '' = none. */
+  lastStage: string;
+  /** Best single lap per loop circuit (Time Attack). */
+  lapBestMs: Record<string, number>;
+  dailyRally: DailyRallyState | null;
+  /** One-time UI hints already shown ('medalGrid', ...). */
+  hints: string[];
 }
 
-export const SAVE_VERSION = 1;
+export const SAVE_VERSION = 2;
 
 export function defaultSave(isMobile = false): SaveData {
   const setups = {} as Record<CarId, CarSetup>;
   for (const id of CAR_IDS) setups[id] = defaultSetup(id);
   return {
-    v: 1,
+    v: 2,
     coins: 0,
     ownedCars: ['comet'],
     setups,
@@ -41,12 +51,17 @@ export function defaultSave(isMobile = false): SaveData {
     ghosts: {},
     shop: { owned: [], adProgress: {}, lastFreeDay: '' },
     daily: { lastDay: '', streak: 0, bestMs: {} },
-    challenge: { tier: 1, race: 1, losses: {} },
+    challenge: { tier: 1, race: 1, losses: {}, won: [] },
     achievements: [],
     settings: defaultSettings(isMobile),
     tutorialDone: false,
     ghostPlayed: {},
     playCounter: 0,
+    selectedCar: 'comet',
+    lastStage: '',
+    lapBestMs: {},
+    dailyRally: null,
+    hints: [],
   };
 }
 
@@ -143,13 +158,45 @@ function migrateSettings(x: unknown, isMobile: boolean): Settings {
   };
 }
 
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+function migrateDamage(x: unknown): CarDamageSnapshot {
+  const o = obj(x);
+  const partsIn = obj(o?.parts);
+  const parts = {} as Record<DamagePart, PartSnapshot>;
+  for (const p of DAMAGE_PARTS) {
+    const q = obj(partsIn?.[p]);
+    const state = oneOf(q?.state, ['ok', 'hanging', 'detached'] as const, 'ok');
+    parts[p] = { health: num(q?.health, 100, 0, 100), state };
+  }
+  return { parts, engine: num(o?.engine, 100, 0, 100) };
+}
+
+function migrateRally(x: unknown, owned: readonly CarId[]): DailyRallyState | null {
+  const o = obj(x);
+  if (!o || typeof o.day !== 'string' || !DAY.test(o.day)) return null;
+  const carId = oneOf(o.carId, CAR_IDS, 'comet');
+  const r = newRally(o.day, owned.includes(carId) ? carId : 'comet');
+  r.stage = int(o.stage, 0, 0, CONFIG.daily.rallyStages);
+  r.totalMs = int(o.totalMs, 0, 0, 1e9);
+  r.splitsMs = Array.isArray(o.splitsMs) ? o.splitsMs.filter((v): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0).slice(0, CONFIG.daily.rallyStages) : [];
+  r.damage = migrateDamage(o.damage);
+  r.freeRepairsUsed = int(o.freeRepairsUsed, 0, 0, CONFIG.daily.freeRepairs);
+  r.adRepairsUsed = int(o.adRepairsUsed, 0, 0, CONFIG.daily.adRepairs);
+  return r;
+}
+
 /** Validate anything (parsed JSON, garbage, older versions) into a current SaveData. */
 export function migrate(raw: unknown, isMobile = false): SaveData {
   const d = defaultSave(isMobile);
   const o = obj(raw);
   if (!o) return d;
-  // Future versions: transform older shapes here before validating (v is checked, not trusted).
+  // v1 -> v2: every v1 field keeps its meaning; v2 adds fields that default when missing
+  // (selectedCar, lastStage, lapBestMs, dailyRally, hints, challenge.won). v is checked, not
+  // trusted: a newer or unknown version is still validated field by field.
   const owned = strArray(o.ownedCars).filter((c): c is CarId => (CAR_IDS as readonly string[]).includes(c));
+  const ownedCars: CarId[] = owned.includes('comet') ? Array.from(new Set(owned)) : ['comet', ...new Set(owned)];
+  const selected = oneOf(o.selectedCar, CAR_IDS, 'comet');
   const setupsIn = obj(o.setups);
   const setups = {} as Record<CarId, CarSetup>;
   for (const id of CAR_IDS) setups[id] = migrateSetup(setupsIn?.[id], id);
@@ -158,9 +205,9 @@ export function migrate(raw: unknown, isMobile = false): SaveData {
   const ch = obj(o.challenge);
   const ghosts = record(o.ghosts, (v) => (typeof v === 'string' && v.length < CONFIG.ghost.storageBudgetBytes ? v : undefined));
   return {
-    v: 1,
+    v: 2,
     coins: int(o.coins, 0, 0, 1e9),
-    ownedCars: owned.includes('comet') ? Array.from(new Set(owned)) : ['comet', ...new Set(owned)],
+    ownedCars,
     setups,
     medals: record(o.medals, (v) => (MEDALS.includes(v as Medal) ? (v as Medal) : undefined)),
     bestMs: record(o.bestMs, posNum),
@@ -176,15 +223,21 @@ export function migrate(raw: unknown, isMobile = false): SaveData {
       bestMs: record(daily?.bestMs, posNum),
     },
     challenge: {
-      tier: int(ch?.tier, 1, 1, 5),
-      race: int(ch?.race, 1, 1, 4),
+      tier: int(ch?.tier, 1, 1, CONFIG.challenge.tiers + 1),
+      race: int(ch?.race, 1, 1, CONFIG.challenge.racesPerTier),
       losses: record(ch?.losses, nonNegInt),
+      won: strArray(ch?.won, 16).filter((id) => /^c\d-\d$/.test(id)),
     },
     achievements: strArray(o.achievements),
     settings: migrateSettings(o.settings, isMobile),
     tutorialDone: bool(o.tutorialDone, false),
     ghostPlayed: record(o.ghostPlayed, nonNegInt),
     playCounter: int(o.playCounter, 0, 0, Number.MAX_SAFE_INTEGER),
+    selectedCar: ownedCars.includes(selected) ? selected : 'comet',
+    lastStage: str(o.lastStage, ''),
+    lapBestMs: record(o.lapBestMs, posNum),
+    dailyRally: migrateRally(o.dailyRally, ownedCars),
+    hints: strArray(o.hints, 32).slice(0, 64),
   };
 }
 

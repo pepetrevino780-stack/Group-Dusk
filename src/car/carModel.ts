@@ -80,15 +80,27 @@ export function buildRim(rimId: string, mat: THREE.Material, radius: number, sca
   const g = new THREE.Group();
   g.name = 'rim';
   const r = radius * 0.62 * scale;
-  const spokes = rimId === 'rim-star' ? 5 : rimId === 'rim-mesh' ? 10 : rimId === 'rim-dish' ? 0 : 6;
+  const spokes = rimId === 'rim-star' ? 5 : rimId === 'rim-mesh' ? 10 : rimId === 'rim-dish' ? 0 : rimId === 'rim-twin' ? 8 : rimId === 'rim-fan' ? 12 : 6;
   const disc = new THREE.CylinderGeometry(r, r, 0.04, spokes >= 6 ? 12 : 10);
   disc.rotateX(Math.PI / 2);
   g.add(mesh(disc, mat));
-  for (let i = 0; i < spokes; i++) {
-    const s = new THREE.BoxGeometry(0.035, r * 1.9, 0.05);
-    s.rotateZ((i / spokes) * Math.PI);
-    s.translate(0, 0, 0.02);
-    g.add(mesh(s, mat));
+  if (rimId === 'rim-fan') {
+    // Turbofan: angled blades from the hub to the rim edge.
+    for (let i = 0; i < spokes; i++) {
+      const s = new THREE.BoxGeometry(0.07, r * 0.8, 0.012);
+      s.rotateY(0.6);
+      s.translate(0, r * 0.5, 0.03);
+      s.rotateZ((i / spokes) * Math.PI * 2);
+      g.add(mesh(s, mat));
+    }
+  } else {
+    const twin = rimId === 'rim-twin';
+    for (let i = 0; i < spokes; i++) {
+      const s = new THREE.BoxGeometry(twin ? 0.02 : 0.035, r * 1.9, 0.05);
+      s.rotateZ((i / spokes) * Math.PI + (twin && i % 2 === 1 ? -0.17 : 0));
+      s.translate(0, 0, 0.02);
+      g.add(mesh(s, mat));
+    }
   }
   const hub = new THREE.CylinderGeometry(r * 0.25, r * 0.25, 0.08, 8);
   hub.rotateX(Math.PI / 2);
