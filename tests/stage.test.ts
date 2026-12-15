@@ -29,7 +29,9 @@ describe('stage generation', () => {
       expect(d.gates.length).toBeGreaterThanOrEqual(3);
       expect(d.gates.length).toBeLessThanOrEqual(10);
       for (let k = 1; k < d.gates.length; k++) expect(d.gates[k]).toBeGreaterThan(d.gates[k - 1] ?? 0);
-      expect(d.notes.length).toBeGreaterThan(3);
+      // Point stages have many corners; an oval loop (Mesa Oval) legitimately has only a few.
+      if (p.def.kind === 'point') expect(d.notes.length).toBeGreaterThan(3);
+      else expect(d.notes.length).toBeGreaterThanOrEqual(2);
     }
   });
 

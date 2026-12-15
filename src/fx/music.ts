@@ -119,6 +119,13 @@ export class Music {
       }
       keep.push(v);
       const stepS = 60 / v.def.bpm / 4; // 16th notes
+      if (v.nextT < now) {
+        // Fell behind (throttled background tab, long main-thread task): skip the missed
+        // steps instead of firing them all at once, staying on the beat grid.
+        const missed = Math.ceil((now - v.nextT) / stepS);
+        v.step += missed;
+        v.nextT += missed * stepS;
+      }
       while (v.nextT < horizon && v.nextT < v.stopAt) {
         this.stepNotes(v, v.step, v.nextT, stepS);
         v.step++;

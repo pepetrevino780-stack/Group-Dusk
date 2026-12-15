@@ -106,7 +106,7 @@ export class Hud {
     const sctx = this.strip.getContext('2d');
     if (!sctx) throw new Error('2D canvas unavailable');
     this.sctx = sctx;
-    this.gap = el('div', 'panel gap', top);
+    this.gap = el('div', 'panel gap', board);
     this.gapText = new Text(this.gap);
     this.gap.style.display = 'none';
     this.split = el('div', 'panel split', top);

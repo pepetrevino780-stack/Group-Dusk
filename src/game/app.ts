@@ -274,7 +274,7 @@ export class App {
     const active = r && r.day === day ? r : null;
     const k = active ? active.stage : 0;
     if (k >= CONFIG.daily.rallyStages) return null;
-    const p = dailyParamsFor(dailyRallyId(day, k + 1));
+    const p = dailyParamsFor(dailyRallyId(day, k));
     if (!p) return null;
     const car = active ? active.carId : this.save.data.selectedCar;
     return { mode: 'dailyRally', params: p, setup: this.setupFor(car), ghost: 'none', tutorial: false, challenge: null, testDrive: false, carLocked: active !== null && k > 0, tyreLocked: false, back: () => this.router.show(menus.daily(this)) };
@@ -430,13 +430,15 @@ export class App {
   }
 
   /** Esc / pause button / tab hidden. */
-  pause(): void {
+  /** Opens the pause menu while driving. Returns false when there is nothing to pause. */
+  pause(): boolean {
     const s = this.session;
-    if (!s || this.router.modalScreen || this.router.top?.passive !== true) return;
+    if (!s || this.router.modalScreen || this.router.top?.passive !== true) return false;
     this.loop.paused = true;
     s.setPaused(true);
     this.input.clear();
     this.router.openModal(race.pauseMenu(this));
+    return true;
   }
 
   resume(): void {

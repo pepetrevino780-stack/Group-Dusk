@@ -19,7 +19,7 @@
 .hud .pos { padding: 6px 10px; border-right: 0; display: flex; align-items: baseline; gap: 2px; background: #2de2e6; color: #1a1030; }
 .hud .pos b { font-size: 1.9em; line-height: 1; }
 .hud .pos span { font-size: 0.9em; }
-.hud .gap { font-size: 0.85em; padding: 3px 10px; letter-spacing: 0.06em; }
+.hud .gap { font-size: 0.8em; padding: 4px 10px; letter-spacing: 0.06em; border-left: 0; display: flex; align-items: center; min-width: 7.5em; justify-content: center; }
 .hud .hud-pause { position: absolute; top: max(10px, env(safe-area-inset-top)); right: max(10px, env(safe-area-inset-right)); min-width: 56px; min-height: 56px; padding: 0; font-size: 20px; pointer-events: auto; }
 .hud .strip { display: block; width: 420px; height: 56px; max-width: 70vw; }
 .hud .split { font-family: 'DSEG7', monospace; font-weight: 700; font-size: 1.3em; padding: 4px 10px; opacity: 0; transition: opacity 0.2s; }

@@ -115,8 +115,9 @@ export class Router {
     const l = this.modal ?? this.current;
     if (!l) return;
     if (e.code === 'Escape') {
-      // Driving: InputManager.onPause handles Esc (works while paused too).
-      if (l.screen.passive) return;
+      // Driving: InputManager.onPause handles Esc and marks the event handled when it opened
+      // the pause menu, so the same press must not close that menu again here.
+      if (l.screen.passive || e.defaultPrevented) return;
       e.preventDefault();
       if (!e.repeat) this.back();
       return;

@@ -50,7 +50,8 @@ export function preStage(app: App, plan: DrivePlan): Screen {
     enter(root) {
       const p = plan.params;
       const s = app.save.data;
-      const panel = menus.page(root, app, `${MODE_LABEL[plan.mode]} — ${p.name.toUpperCase()}`, () => this.back());
+      const daily = plan.mode === 'dailyRally' || plan.mode === 'dailyRecord';
+      const panel = menus.page(root, app, daily ? p.name.toUpperCase() : `${MODE_LABEL[plan.mode]} — ${p.name.toUpperCase()}`, () => this.back());
       const info = h('div', 'gd-row info', '', panel);
       h('span', 'chip', `${p.def.biome.toUpperCase()}`, info);
       h('span', 'chip', p.surfaceLabel.toUpperCase(), info);
@@ -218,11 +219,12 @@ export function finishScreen(app: App, plan: DrivePlan, r: RaceResult, a: Applie
       if (r.lapMs.length > 0) {
         const t = h('table', '', '', p);
         const bestLap = Math.min(...r.lapMs);
+        const bestK = r.lapMs.indexOf(bestLap); // ties: only the first lap to set the time
         r.lapMs.forEach((ms, k) => {
-          const tr = h('tr', ms === bestLap ? 'best' : '', '', t);
+          const tr = h('tr', k === bestK ? 'best' : '', '', t);
           h('td', '', `LAP ${k + 1}`, tr);
           h('td', '', formatTime(ms), tr);
-          h('td', '', ms === bestLap ? (a?.lapImproved ? 'LAP RECORD' : 'BEST') : '', tr);
+          h('td', 'tag', k === bestK ? (a?.lapImproved ? 'LAP RECORD' : 'BEST') : '', tr);
         });
       } else if (r.splitsMs.length > 0 && plan.mode !== 'challenge') {
         const t = h('table', '', '', p);

@@ -89,7 +89,7 @@ function seededParams(id: string, seed: number, biome: Biome, lengthRange: reado
     stars: 3,
     unlock: { kind: 'start' },
     surfaceLabel: tarmacFrom === null ? surf : `${surf} → tarmac`,
-    character: 'Daily',
+    character: 'Seeded from today\'s date (UTC): every player drives the same stage.',
   };
 }
 
