@@ -37,7 +37,7 @@ import { GhostRecorder, decodeGhost, encodeGhost, type Ghost } from './ghost';
 import { GhostCar } from './ghostCar';
 import { MEDAL_RANK, medalFor, ticksToMs } from './medals';
 import { Tutorial, tutorialSteps } from './tutorial';
-import { Opponent } from './ai/opponent';
+import type { Opponent } from './ai/opponent';
 import type { Rival } from './challenge';
 import type { CarDamageSnapshot } from './daily';
 import type { GameMode } from './results';
@@ -90,6 +90,8 @@ export interface SessionOptions {
   damageStart: CarDamageSnapshot | null;
   /** Seconds added to the timer when the car is auto-righted (Challenge: 5). */
   autoRightPenaltyS: number;
+  /** AI car class from the lazily loaded AI chunk (needed only when there are opponents). */
+  opponentClass: typeof Opponent | null;
 }
 
 export interface RivalResult {
@@ -229,12 +231,16 @@ export class RaceSession {
     this.hud = new Hud(deps.uiRoot);
     this.hud.setStage(d);
     this.hud.onPause = () => this.hooks.onPause();
+    this.hud.setCompact(deps.platform.isMobile());
     this.coDriver = new CoDriver(deps.audio);
     // Rivals: real cars take grid slots 1.., ghost rivals start from the player's spawn.
     let slot = 1;
+    const OpponentClass = opts.opponentClass;
+    if (opts.opponents.length > 0 && !OpponentClass) throw new Error('opponents need the AI module');
     for (const o of opts.opponents) {
+      if (!OpponentClass) break;
       const pose = o.ghost ? st.spawn : (grid[slot++] ?? st.spawn);
-      this.opponents.push(new Opponent({ pw, stage: st, scene: rc.scene, rival: o.rival, setup: o.setup, gripUse: o.gripUse, tier: o.tier, seed: o.seed, ghost: o.ghost, grid: pose }));
+      this.opponents.push(new OpponentClass({ pw, stage: st, scene: rc.scene, rival: o.rival, setup: o.setup, gripUse: o.gripUse, tier: o.tier, seed: o.seed, ghost: o.ghost, grid: pose }));
       this.rivalMarks.push({ x: 0, z: 0 });
     }
     this.hud.setRivalMarks(this.rivalMarks);
@@ -685,12 +691,12 @@ export class RaceSession {
   }
 
   /** Pause / resume (pause menu, crash dialog, ads): silences the engine and the co-driver. */
-  setPaused(on: boolean): void {
+  setPaused(on: boolean, report = true): void {
     this.paused = on;
     if (on) {
       this.carSound?.silence();
       this.coDriver.reset(this.race.progress.s);
-      this.deps.platform.gameplayStop();
+      if (report) this.deps.platform.gameplayStop();
     } else if (!this.finished) {
       this.deps.platform.gameplayStart();
     }

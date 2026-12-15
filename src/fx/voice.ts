@@ -41,7 +41,7 @@ export class CoDriver {
 
   /** Called every render frame with the car's progress; speaks notes as they come into view. */
   update(notes: readonly PaceNote[], distM: number, speed: number): void {
-    if (!this.enabled) return;
+    if (!this.enabled || this.audio.silent) return; // ads, platform mute, hidden tab, volume 0
     const synth = this.synth;
     if (!synth) return;
     const P = CONFIG.pace;
@@ -54,7 +54,7 @@ export class CoDriver {
       if (!words) continue;
       const u = new SpeechSynthesisUtterance(words);
       u.rate = CONFIG.voice.rate;
-      u.volume = CONFIG.voice.volume;
+      u.volume = CONFIG.voice.volume * this.audio.level;
       u.onstart = () => {
         this.speaking++;
         this.audio.duckMusic(CONFIG.audio.duckVoiceDb);

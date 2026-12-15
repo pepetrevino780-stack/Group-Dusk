@@ -38,7 +38,7 @@ export interface SaveData {
 
 export const SAVE_VERSION = 2;
 
-export function defaultSave(isMobile = false): SaveData {
+export function defaultSave(isMobile = false, lowEnd = false): SaveData {
   const setups = {} as Record<CarId, CarSetup>;
   for (const id of CAR_IDS) setups[id] = defaultSetup(id);
   return {
@@ -53,7 +53,7 @@ export function defaultSave(isMobile = false): SaveData {
     daily: { lastDay: '', streak: 0, bestMs: {} },
     challenge: { tier: 1, race: 1, losses: {}, won: [] },
     achievements: [],
-    settings: defaultSettings(isMobile),
+    settings: defaultSettings(isMobile, lowEnd),
     tutorialDone: false,
     ghostPlayed: {},
     playCounter: 0,
@@ -136,8 +136,8 @@ function migrateSetup(x: unknown, carId: CarId): CarSetup {
   };
 }
 
-function migrateSettings(x: unknown, isMobile: boolean): Settings {
-  const d = defaultSettings(isMobile);
+function migrateSettings(x: unknown, isMobile: boolean, lowEnd: boolean): Settings {
+  const d = defaultSettings(isMobile, lowEnd);
   const o = obj(x);
   if (!o) return d;
   return {
@@ -187,8 +187,8 @@ function migrateRally(x: unknown, owned: readonly CarId[]): DailyRallyState | nu
 }
 
 /** Validate anything (parsed JSON, garbage, older versions) into a current SaveData. */
-export function migrate(raw: unknown, isMobile = false): SaveData {
-  const d = defaultSave(isMobile);
+export function migrate(raw: unknown, isMobile = false, lowEnd = false): SaveData {
+  const d = defaultSave(isMobile, lowEnd);
   const o = obj(raw);
   if (!o) return d;
   // v1 -> v2: every v1 field keeps its meaning; v2 adds fields that default when missing
@@ -229,7 +229,7 @@ export function migrate(raw: unknown, isMobile = false): SaveData {
       won: strArray(ch?.won, 16).filter((id) => /^c\d-\d$/.test(id)),
     },
     achievements: strArray(o.achievements),
-    settings: migrateSettings(o.settings, isMobile),
+    settings: migrateSettings(o.settings, isMobile, lowEnd),
     tutorialDone: bool(o.tutorialDone, false),
     ghostPlayed: record(o.ghostPlayed, nonNegInt),
     playCounter: int(o.playCounter, 0, 0, Number.MAX_SAFE_INTEGER),
@@ -242,12 +242,12 @@ export function migrate(raw: unknown, isMobile = false): SaveData {
 }
 
 /** Parse + migrate a stored string. Never throws. */
-export function parseSave(json: string | null, isMobile = false): SaveData {
-  if (json === null) return defaultSave(isMobile);
+export function parseSave(json: string | null, isMobile = false, lowEnd = false): SaveData {
+  if (json === null) return defaultSave(isMobile, lowEnd);
   try {
-    return migrate(JSON.parse(json) as unknown, isMobile);
+    return migrate(JSON.parse(json) as unknown, isMobile, lowEnd);
   } catch {
-    return defaultSave(isMobile);
+    return defaultSave(isMobile, lowEnd);
   }
 }
 

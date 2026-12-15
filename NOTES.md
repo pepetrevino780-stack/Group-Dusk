@@ -479,3 +479,198 @@ rays use membership CAR / filter WORLD.
   the author times.
 - Real-GPU check of the garage preview and of the decor atlas quality at 512².
 - Banner slot (garage, upgrades, shop) is a placeholder `div` until the Phase 7 SDK work.
+
+## Phase 7 — platform + performance
+
+### CrazyGames SDK v3 (checked 2026-12-15)
+- **Sources:**
+  - the docs pages sdk/intro, sdk/game, sdk/video-ads, sdk/banners, sdk/data, sdk/user,
+    requirements/technical and requirements/ads on docs.crazygames.com;
+  - the live `https://sdk.crazygames.com/crazygames-sdk-v3.js`.
+- There is no official npm package or `.d.ts`. `platform/crazy.ts` declares only the subset it
+  uses:
+  - `SDK.init()` and `SDK.environment` (`'local' | 'crazygames' | 'disabled'`);
+  - `game.loadingStart/Stop`, `gameplayStart/Stop`, `happytime`;
+  - `game.settings.muteAudio` and `addSettingsChangeListener`;
+  - `ad.requestAd(type, { adStarted, adFinished, adError })` and `ad.hasAdblock()`;
+  - `banner.requestBanner({ id, width, height })` and `clearBanner`;
+  - `data.getItem/setItem`;
+  - `user.systemInfo.device.type`.
+- **`createPlatform()` never throws.**
+  - The SDK is used only when its environment is `local` or `crazygames`.
+  - Script blocked, init failure, `disabled` or `?noSdk` all give the `LocalPlatform` fallback.
+  - The fallback has no ads in production, so no ad buttons are shown. In dev, rewarded ads
+    are granted for testing.
+  - Storage is localStorage in try/catch, plus a memory copy.
+
+### Differences from the spec (the platform docs are newer; they win where they disagree)
+- **Tab hidden:** the spec says call `gameplayStop()`. The SDK game docs say not to send it when
+  the player switches tab or focus, because the platform tracks focus itself. On hidden we
+  pause the loop, mute (reason `hidden`) and open the pause menu, without reporting
+  gameplayStop.
+- **Ads:**
+  - Mute and pause only on `adStarted`, not on request.
+  - The UI is blocked (`.gd-adwait` + `router.blocked`) from the request until finish or error.
+  - An ad that has not started after `CONFIG.ads.startTimeoutS` counts as failed.
+- **Rewarded:**
+  - Always passes `adError`; without it the SDK reports errors as `adFinished`.
+  - `adsDisabled` or `adblock` (and `hasAdblock()`) switch ad buttons off for the session, so
+    there are no dead buttons.
+  - `unfilled`, `adCooldown` and `other` show "No ad available right now. Please try again
+    later."
+  - Ad buttons carry a ▶ video icon.
+- **Crash dialog (Challenge):** REVIVE (rewarded) now sits next to an equal-size CONTINUE
+  (+5 s, the normal penalty) and RESTART. The ad requirements ask for an alternative of the
+  same size next to each rewarded offer.
+- **Midgame:** kept only on finish → Menu, as the spec says: a level end, never Retry or a
+  plain navigation button. The 2-minute and 3-minute rules are tracked locally (`adPolicy.ts`);
+  the SDK enforces its own cooldown.
+- **Data:**
+  - Saves go through `SDK.data`: synced for logged-in players, localStorage for guests.
+  - A save that only exists in old plain localStorage is copied in once.
+  - If the data module throws (`dataModuleDisabled`, `dataLimitExcedeed`), the game keeps
+    working on localStorage. The SDK debounces writes by 1 s; our 2 s debounce stays.
+- **Device:**
+  - From `user.systemInfo.device.type`; tablets count as mobile.
+  - Without the SDK: `navigator.userAgentData.mobile` or the UA string, never touch detection.
+  - `?device=mobile|tablet|desktop` forces it for testing.
+- **Platform mute:** `game.settings.muteAudio` mutes audio (reason `platform`), and the co-driver
+  voice stays silent.
+- **Pause key:** P is an extra pause key (toggle), because Esc also leaves fullscreen on
+  CrazyGames (technical requirements).
+- **No ads while driving:**
+  - `BasePlatform.assertNotDriving()` throws in dev if an ad is requested between
+    gameplayStart and gameplayStop. In production it refuses quietly.
+  - `App.rewarded()` also throws in dev while a stage is running.
+- **Banners:**
+  - Only on the garage (cars, upgrades, customize) and shop screens.
+  - One fixed container at the bottom right: the largest of 300×250, 320×100, 468×60 and
+    320×50 that fits beside the side panel, below the top bar, and is at most 36 % of the
+    viewport height. Small phones get none.
+  - Release is deferred one tick, so tab switches keep the banner (20 s SDK cooldown).
+  - `?banners` draws a dev placeholder.
+
+### Touch controls and mobile layout (section 23)
+- **`ui/touch.ts`:**
+  - Pointer Events with pointer capture, tracked by pointerId. Sliding a finger from ◀ to ▶
+    (or BRAKE to GAS) switches control; `pointercancel` / `lostpointercapture` release it.
+  - `touch-action: none` and no callout or selection.
+  - Shown only while driving: not paused, not finished, no modal.
+- **Sizes:**
+  - ◀ ▶ 88 px; GAS 104, BRAKE 88, HANDBRAKE 72; CAM next to the HUD's PAUSE.
+  - Deviation: PAUSE and CAM are drawn at 56 px (section 23) but their touch target is padded
+    to 64 px (section 13.2 requires ≥ 64).
+  - Button size S/M/L = ×0.9 / 1 / 1.15, so S keeps the handbrake at 65 px.
+- **Settings (mobile):**
+  - auto-accelerate (default ON on mobile);
+  - tilt steering, which asks iOS motion permission from the Settings tap and replaces the
+    ◀ ▶ buttons;
+  - button size;
+  - left-handed, which mirrors the two sides.
+- **Tilt:** in landscape the device's beta axis runs along the screen width. The sign flips
+  between the two landscape orientations (`screen.orientation.angle`, or `window.orientation`
+  on older iOS). Full lock at 28°, deadzone 2.5°.
+- **Portrait:** a full-screen "Rotate your device" overlay; a running stage pauses.
+- **Compact HUD (mobile):**
+  - smaller timer and CP;
+  - the split delta under the timer;
+  - the speed number top right next to CAM and PAUSE;
+  - the tacho is hidden and not drawn.
+- **Tutorial:** on mobile it always auto-accelerates (section 20).
+- **Short screens (≤ 520 px high, e.g. 800×450):**
+  - a two-column main menu;
+  - the DRIVE row stays on screen while the pre-stage page scrolls;
+  - locked-car rows wrap instead of overlapping.
+- Keyboard hints ([R]) are hidden on mobile.
+- Audio already unlocks and resumes on `touchend` (iOS).
+
+### Quality presets
+- **low:**
+  - pixel ratio 1, shadow map 512, no anti-aliasing;
+  - 50 % trees, and trees are left out of the shadow pass;
+  - view distance 700 m (fog ends at 620 m, so the cut is hidden);
+  - at most 2 full-physics AI.
+- **high:** pixel ratio ≤ 2, shadow map 1024, anti-aliasing, all trees cast shadows, 1400 m
+  view distance (fog ends at 900 m).
+- **First-run default:** low on phones and tablets, and on desktops reporting
+  `navigator.deviceMemory` ≤ 4 (a 4 GB Chromebook; Chromium only). High otherwise. A stored
+  choice always wins.
+- **Live changes:** pixel ratio, shadow map and view distance (`rc.setQuality`). Tree density
+  and tree shadows apply on the next stage load; anti-aliasing after a reload.
+- **Measured (forest-01 start, SwiftShader, including the shadow pass):**
+  - high: 202 draw calls, 279k triangles;
+  - low: 190 draw calls, 135k triangles.
+  - Trees are ~70 % of the scene's triangles.
+
+### Download size, lazy loading, time to gameplay
+- **`npm run size` (`scripts/size.mjs`):**
+  - follows `dist/index.html`, its scripts, modulepreloads and CSS, static imports, and font
+    URLs, and sums them;
+  - lists dynamic-import chunks separately;
+  - exits 1 at ≥ 20 MB.
+  - Now: **4.94 MB uncompressed, 1.80 MB gzip.** Rapier with its inlined wasm is 4.2 MB of
+    that.
+- **Lazy chunks (loaded on first use):**
+  - garage, shop and the turntable preview;
+  - the Challenge AI (`opponent`, `aiSetup`), also used by `?autodrive`.
+  - A failed chunk load shows a toast instead of breaking the menu.
+- **No asset files to compress yet.** Cars, trees, terrain, sky and music are procedural. The
+  `npm run assets` gltf-transform pipeline (meshopt + KTX2) is ready for the first `.glb` in
+  `assets-src/`.
+- **Measured in the browser (production build via `vite preview` on localhost, headless
+  Chromium):**
+  - boot → start screen: 1.0 s with the SDK (`local`), 1.5 s with the SDK blocked;
+  - DRIVE → gameplayStart: 0.3 s;
+  - 1.83 MB transferred before gameplayStart (7 requests + the SDK).
+
+### Verification
+- **`tests/platform.test.ts`** (17 tests, mock SDK in Node):
+  - gameplayStart/Stop never sent twice;
+  - dev throws on an ad while driving, production refuses;
+  - ad callbacks resolve once; mute hooks only after `adStarted`;
+  - `adsDisabled` / `adblock` / `hasAdblock` turn ads off;
+  - overlapping requests refused; start timeout;
+  - a throwing or rejecting `requestAd` is handled;
+  - data-module copy-in and fallback; SDK mute setting; device type;
+  - `createPlatform` fallbacks;
+  - first-run quality defaults by device.
+- **Browser (headless Chromium, the real SDK in its `local` environment):**
+  - **Ads:**
+    - garage banner (300×250 at 1280×720, 320×100 at tablet and phone sizes);
+    - rewarded TEST DRIVE: wait overlay, input blocked, banner cleared, test drive starts;
+    - finish → MENU midgame ad: overlay and blocking, then the menu unblocks.
+  - **SDK script blocked:** `fallback` platform, the game plays, the only error is the blocked
+    script.
+  - **Saves:** old localStorage save (8000 coins) carried into the data module.
+  - **Touch, at 800×450 and 1080×607 with `?device=mobile|tablet`:**
+    - GAS drives; ◀ → ▶ slide; sliding off releases;
+    - PAUSE hides the pad;
+    - first-run tutorial auto-accelerates with the setting off;
+    - portrait overlay pauses the stage;
+    - compact HUD, settings, pre-stage, garage, shop and finish screens all fit.
+  - **Lazy chunks:** a Challenge race in the production build (lazy AI) finishes with no
+    errors.
+- **Safari:** WebKit cannot run here.
+  - A source scan found none of: `.at()`, `structuredClone`, `Object.hasOwn`, `findLast`,
+    `requestIdleCallback`, `OffscreenCanvas`, `:has()`.
+  - AudioContext falls back to `webkitAudioContext`.
+  - `screen.orientation` falls back to `window.orientation`.
+  - `MediaQueryList.addEventListener` needs Safari 14+, and three r187 needs WebGL 2
+    (Safari 15+).
+
+### Cloud environment
+- A personal "Group-Dusk" cloud environment was created so this session could reach
+  docs.crazygames.com and sdk.crazygames.com.
+- Its setup script runs `npm ci` in the checkout. It has not been tested yet: it first runs
+  when a new session starts on that environment.
+
+### Open / for a human
+- **Real devices:**
+  - fps on a 4 GB Chromebook and a mid-range phone with the low preset;
+  - iOS Safari: audio unlock, the tilt permission prompt, notch safe areas;
+  - tilt sign and feel on Android and iOS.
+- **Self-hosting:** on a non-CrazyGames host the SDK takes a few seconds before reporting
+  `disabled`, which delays boot there. This does not happen on CrazyGames, or when the script
+  is blocked.
+- **Sandbox noise:** the SDK's local demo banner image comes from images.crazygames.com, which
+  this sandbox blocks (a console error during tests only).

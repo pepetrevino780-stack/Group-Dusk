@@ -12,6 +12,9 @@ export interface RenderContext {
   sun: THREE.DirectionalLight;
   hemi: THREE.HemisphereLight;
   quality: QualityPreset;
+  /** Live part of a quality preset: pixel ratio, shadow map size, view distance + fog. (Anti-
+   *  aliasing needs a new context: reload; tree density / shadows: next stage load.) */
+  setQuality(q: QualityPreset): void;
   /** Biome sky + lights; night 0..1 darkens toward the finale's night sky. */
   setBiome(b: Biome, night?: number): void;
   /** Keep the shadow frustum centred on a point (the car). */
@@ -40,7 +43,7 @@ export function createRenderContext(container: HTMLElement, quality: QualityPres
   container.appendChild(renderer.domElement);
 
   const scene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(CONFIG.camera.fovMin, window.innerWidth / window.innerHeight, CONFIG.render.near, CONFIG.render.far);
+  const camera = new THREE.PerspectiveCamera(CONFIG.camera.fovMin, window.innerWidth / window.innerHeight, CONFIG.render.near, q.farM);
   scene.add(camera);
 
   const sky = new Sky();
@@ -72,6 +75,22 @@ export function createRenderContext(container: HTMLElement, quality: QualityPres
     sun,
     hemi,
     quality,
+    setQuality(name) {
+      const qq = CONFIG.quality[name];
+      ctx.quality = name;
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, qq.pixelRatioCap));
+      const sm = sun.shadow;
+      if (sm.mapSize.x !== qq.shadowMap) {
+        sm.mapSize.set(qq.shadowMap, qq.shadowMap);
+        sm.map?.dispose();
+        sm.map = null;
+      }
+      if (camera.far !== qq.farM) {
+        camera.far = qq.farM;
+        camera.updateProjectionMatrix();
+      }
+      if (scene.fog instanceof THREE.Fog) scene.fog.far = qq.fogFarM;
+    },
     setBiome(b: Biome, night = 0) {
       const p = CONFIG.sky[b];
       const N = CONFIG.sky.night;
@@ -85,7 +104,7 @@ export function createRenderContext(container: HTMLElement, quality: QualityPres
       sun.intensity = p.sunIntensity * (1 - N.lightDark * k);
       renderer.toneMappingExposure = p.exposure * (1 - N.exposureDark * k);
       if (scene.fog) (scene.fog as THREE.Fog).color.setHex(dark(p.fog, N.horizonDark));
-      else scene.fog = new THREE.Fog(dark(p.fog, N.horizonDark), CONFIG.sky.fogNear, CONFIG.sky.fogFar);
+      else scene.fog = new THREE.Fog(dark(p.fog, N.horizonDark), CONFIG.sky.fogNear, CONFIG.quality[ctx.quality].fogFarM);
       renderer.setClearColor(dark(p.top, N.skyDark));
     },
     followShadow(x: number, y: number, z: number) {

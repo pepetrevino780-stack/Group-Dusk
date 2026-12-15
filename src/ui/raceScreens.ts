@@ -154,7 +154,7 @@ export function pauseMenu(app: App): Screen {
       const col = h('div', 'gd-col', '', p);
       const resume = button(col, 'RESUME', () => app.resume());
       resume.dataset['autofocus'] = '';
-      button(col, 'RESTART  [R]', () => app.restart(), { alt: true });
+      button(col, app.mobile ? 'RESTART' : 'RESTART  [R]', () => app.restart(), { alt: true });
       const cam = button(col, `CAMERA: ${app.rig.mode.toUpperCase()}`, () => {
         const m = app.rig.cycleMode();
         app.settings.camera = m;
@@ -179,8 +179,10 @@ export function crashDialog(app: App): Screen {
       h('h2', '', 'WRECKED!', p);
       h('p', '', `Revive: no time penalty and the car is repaired. Continuing without it costs +${CONFIG.challenge.autoRightPenaltyS} s.`, p);
       const row = h('div', 'gd-row equal', '', p);
-      const rv = button(row, 'REVIVE (WATCH AD)', () => void app.revive());
+      const rv = button(row, '▶ REVIVE (WATCH AD)', () => void app.revive());
       rv.dataset['autofocus'] = '';
+      // The no-ad choices are the same size (ad requirements): carry on with the penalty, or restart.
+      button(row, `CONTINUE (+${CONFIG.challenge.autoRightPenaltyS} S)`, () => this.back(), { alt: true });
       button(row, 'RESTART', () => app.restart(), { alt: true });
     },
     exit() {},
@@ -275,14 +277,14 @@ export function finishScreen(app: App, plan: DrivePlan, r: RaceResult, a: Applie
       const btns = h('div', 'fbtns', '', p);
       let primary: HTMLButtonElement | null = null;
       const canRetry = plan.mode !== 'dailyRally';
-      if (canRetry) primary = button(btns, 'RETRY  [R]', () => app.restart());
+      if (canRetry) primary = button(btns, app.mobile ? 'RETRY' : 'RETRY  [R]', () => app.restart());
       const next = nextAction(app, plan, r, a);
       if (next) {
         const b = button(btns, next.label, next.go, { alt: canRetry });
         if (!canRetry || next.primary) primary = b;
       }
-      if (a && a.coins > 0) {
-        const dbl = button(btns, `${CONFIG.economy.rewardedCoinMul}× COINS (WATCH AD)`, async () => {
+      if (a && a.coins > 0 && app.adsOn) {
+        const dbl = button(btns, `▶ ${CONFIG.economy.rewardedCoinMul}× COINS (WATCH AD)`, async () => {
           if (doubled) return;
           const ok = await app.rewarded('double_coins');
           if (ok && !doubled) {
@@ -402,7 +404,7 @@ export function service(app: App): Screen {
             draw();
           }
         }, { disabled: !dmg || !repairAvailable(r, 'free') });
-        button(btns, 'REPAIR (WATCH AD)', async () => {
+        if (app.adsOn) button(btns, '▶ REPAIR (WATCH AD)', async () => {
           if (!repairAvailable(r, 'ad')) return;
           if (await app.rewarded('repair')) {
             repair(r, 'ad');

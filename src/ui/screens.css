@@ -114,7 +114,9 @@ html.cb { --ui-ahead: #3d9bff; --ui-behind: #ff9a2e; }
 .tabs .tab { flex: 1; font-size: 0.85em; }
 .tab-body { display: flex; flex-direction: column; gap: 8px; }
 .car-info { display: flex; flex-direction: column; gap: 4px; padding: 8px 10px; border: 2px dashed #ffb04a88; }
-.car-row { flex-wrap: wrap; }
+.car-row { flex-wrap: wrap; align-items: center; }
+.car-row > .gd-btn.card.wide { flex: 1 1 210px; min-width: 210px; }
+.car-row > .lock { flex: 1 1 120px; }
 .lock { opacity: 0.85; }
 .gd-btn.small-btn { font-size: 0.8em; padding: 6px 12px; min-height: 44px; }
 .upg { display: grid; grid-template-columns: 1fr auto auto; gap: 10px; align-items: center; }
@@ -133,7 +135,6 @@ html.cb { --ui-ahead: #3d9bff; --ui-behind: #ff9a2e; }
 .item-preview .cat { font-size: 0.7em; opacity: 0.8; letter-spacing: 0.1em; }
 .owned { color: var(--ui-ahead); }
 .sale { color: var(--ui-accent); }
-.banner-slot { position: absolute; right: max(14px, env(safe-area-inset-right)); bottom: max(14px, env(safe-area-inset-bottom)); width: 300px; height: 0; pointer-events: none; }
 
 /* Service park */
 .damage-list { display: flex; flex-direction: column; gap: 6px; }
@@ -174,9 +175,29 @@ html.cb { --ui-ahead: #3d9bff; --ui-behind: #ff9a2e; }
 @media (max-height: 520px) {
   .gd-screens { font-size: calc(13px * var(--ui-scale)); }
   .gd-btn { padding: 8px 14px; min-height: 44px; }
+  .gd-btn.big { padding: 8px 26px; }
+  .main-menu { gap: 6px; }
+  .main-menu .logo { margin-bottom: 2px; }
   .main-menu .logo h1 { font-size: 1.6em; }
   .main-menu .sun { display: none; }
+  .gd-topbar { margin-bottom: 6px; }
+  .gd-page { padding: 10px 16px; gap: 7px; }
+  /* Keep the main action (DRIVE) on screen while the page scrolls. */
+  .gd-page > .gd-row.btns:last-child { position: sticky; bottom: -10px; margin: 0 -16px -10px; padding: 8px 16px 10px; background: #1a1030; z-index: 1; }
+}
+@media (max-height: 520px) and (min-width: 600px) {
+  .main-menu { width: min(520px, 70vw); display: grid; grid-template-columns: 1fr 1fr; align-content: start; }
+  .main-menu > .logo, .main-menu > .gd-btn.big, .main-menu > :not(.gd-btn) { grid-column: 1 / -1; }
 }
 @media (max-width: 760px) {
   .gd-page.side { width: 100%; }
 }
+
+/* Ads (phase 7): banner container, ad wait overlay, toast. */
+.gd-banner { position: fixed; right: max(14px, env(safe-area-inset-right)); bottom: max(14px, env(safe-area-inset-bottom)); z-index: 30; pointer-events: auto; }
+.gd-banner.preview { box-sizing: border-box; border: 2px dashed #fff4e080; display: flex; align-items: center; justify-content: center; font: 700 12px 'Russo One', sans-serif; color: #fff4e0a0; background: #1a103080; }
+.gd-adwait { position: fixed; inset: 0; z-index: 90; background: #0d0820d0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; color: #fff4e0; font: 700 14px 'Russo One', sans-serif; letter-spacing: 0.2em; pointer-events: auto; }
+.gd-adwait .spin { width: 36px; height: 36px; border: 4px solid #fff4e040; border-top-color: var(--ui-cyan, #2de2e6); border-radius: 50%; animation: gd-spin 0.9s linear infinite; }
+@keyframes gd-spin { to { transform: rotate(360deg); } }
+.gd-toast { position: fixed; left: 50%; bottom: max(24px, env(safe-area-inset-bottom)); transform: translate(-50%, 20px); z-index: 95; padding: 10px 18px; background: #1a1030; border: 3px solid var(--ui-ink, #fff4e0); color: #fff4e0; font: 700 14px 'Russo One', sans-serif; opacity: 0; transition: opacity 0.2s, transform 0.2s; pointer-events: none; max-width: 90vw; text-align: center; }
+.gd-toast.on { opacity: 1; transform: translate(-50%, 0); }
