@@ -38,6 +38,7 @@ import { GhostCar } from './ghostCar';
 import { MEDAL_RANK, medalFor, ticksToMs } from './medals';
 import { Tutorial, tutorialSteps } from './tutorial';
 import type { Opponent } from './ai/opponent';
+import { RunTracker, type RunStats, type RunTick } from './runStats';
 import type { Rival } from './challenge';
 import type { CarDamageSnapshot } from './daily';
 import type { GameMode } from './results';
@@ -114,6 +115,8 @@ export interface RaceResult {
   won: boolean | null;
   restarts: number;
   penaltyMs: number;
+  /** What happened during the run (contracts, achievements). */
+  run: RunStats;
 }
 
 export interface SessionHooks {
@@ -160,6 +163,9 @@ export class RaceSession {
   readonly hud: Hud;
   readonly opts: SessionOptions;
   readonly opponents: Opponent[] = [];
+  /** Run statistics for contracts and achievements (reset with the run). */
+  readonly runStats = new RunTracker();
+  private readonly runTick: RunTick = { running: false, speedMs: 0, airTimeOnLand: 0, hitN: 0, respawned: false, autoRight: false, handbrake: false };
   readonly timeFx = new TimeFx();
   private readonly deps: SessionDeps;
   private readonly hooks: SessionHooks;
@@ -181,6 +187,8 @@ export class RaceSession {
   private readonly rivalMarks: Array<{ x: number; z: number }> = [];
   private lastCrashTick = Number.NEGATIVE_INFINITY;
   private carSound: CarSound | null = null;
+  /** Photo mode (from pause): the translucent PB ghost would cover the car, so it hides. */
+  photoMode = false;
   private readonly camTarget: { object: THREE.Object3D; eye: THREE.Object3D; speed: number };
   private readonly grid: Pose;
   /** drainCollisionEvents callback (collect only; preallocated). */
@@ -253,6 +261,46 @@ export class RaceSession {
     this.loadGhost();
     this.resetRun();
     track('stage_start', { stageId: this.stageId, mode: opts.mode, carId: setup.carId, tyre: setup.tyre });
+  }
+
+  /** Replay (finish screen): this run's recording as a ghost (a copy, so Retry cannot
+   *  overwrite it). Samples run from GO to the finish line at CONFIG.ghost.sampleHz. */
+  replayGhost(): Ghost | null {
+    const rec = this.recorder;
+    if (rec.count < 2) return null;
+    const steer = new Float32Array(rec.count);
+    for (let i = 0; i < rec.count; i++) steer[i] = (rec.steer[i] ?? 0) / 127;
+    return {
+      header: {
+        v: 1,
+        physicsVersion: CONFIG.physics.version,
+        stageId: this.stageId,
+        totalMs: Math.round(((rec.count - 1) / CONFIG.ghost.sampleHz) * 1000),
+        splitsMs: [],
+        setup: this.vehicle.setup,
+        name: 'Replay',
+        sampleHz: CONFIG.ghost.sampleHz,
+      },
+      count: rec.count,
+      data: rec.data.slice(0, rec.count * 7),
+      steer,
+      legacy: false,
+    };
+  }
+
+  /** Replay view: hide the live car, its loose panels, rivals, the PB ghost and the HUD
+   *  (on), or show them again (off; the next render() restores poses). */
+  setReplayView(on: boolean): void {
+    this.visual.root.visible = !on;
+    if (on) this.damageVisual.hideLoose();
+    for (const o of this.opponents) o.setVisible(!on);
+    if (this.ghostCar) this.ghostCar.root.visible = !on;
+    this.hud.root.style.display = on ? 'none' : '';
+    if (on) {
+      this.dust.clear();
+      this.smoke.clear();
+      this.carSound?.silence();
+    }
   }
 
   get stageId(): string {
@@ -408,6 +456,15 @@ export class RaceSession {
     for (const o of this.opponents) o.postPhysics(this.sinceGo, going);
     this.trackPlayerU();
     const e = this.race.events;
+    const rt = this.runTick;
+    rt.running = this.race.running || e.finished;
+    rt.speedMs = v.speed;
+    rt.airTimeOnLand = v.events.airTimeOnLand;
+    rt.hitN = this.damage.events.maxForce;
+    rt.respawned = e.respawned;
+    rt.autoRight = e.respawned && this.race.lastRespawnReason === 'autoRight';
+    rt.handbrake = this.gated.handbrake && this.race.running;
+    if (!this.finished || e.finished) this.runStats.tick(rt);
     if (e.gate >= 0) this.onGate(e.gate);
     if (e.finished) this.onPlayerFinish();
     if (e.respawned) {
@@ -527,6 +584,7 @@ export class RaceSession {
       this.tutorialOverlay?.hide();
       this.tutorialOverlay?.setSkipVisible(false);
     }
+    this.runStats.setParts(this.damage.parts.hood.state, this.damage.list.map((p) => p.state));
     audio.finishStinger(MEDAL_RANK[medalFor(timeMs, def.medalTimesMs)]);
     platform.gameplayStop();
     this.coDriver.reset(Infinity);
@@ -543,6 +601,7 @@ export class RaceSession {
       won: null,
       restarts: this.restarts,
       penaltyMs: ticksToMs(this.race.penaltyTicks),
+      run: this.runStats.snapshot(),
     };
     this.finishShowIn = CONFIG.race.finishCoastS;
     this.resolveRivals();
@@ -662,6 +721,7 @@ export class RaceSession {
       const lap = this.opts.ghost === 'lap';
       const t = this.race.phase === 'countdown' ? 0 : lap ? (this.race.ticks - this.lapStartTicks + alpha) * STEP * 1000 : (this.sinceGo + alpha) * STEP * 1000;
       this.ghostCar.update(t);
+      if (this.photoMode) this.ghostCar.root.visible = false;
     }
     // HUD
     const q = v.currQuat;
@@ -713,6 +773,7 @@ export class RaceSession {
     this.smoke.clear();
     this.timeFx.reset();
     this.race.reset();
+    this.runStats.reset();
     this.recorder.reset();
     this.lapRecorder.reset();
     this.bestLapRecorder.reset();

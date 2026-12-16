@@ -75,6 +75,11 @@ export class DamageVisual {
     n.onCar = true;
   }
 
+  /** Replay view: hide panels that left the car (update() shows them again). */
+  hideLoose(): void {
+    for (const n of this.nodes) if (!n.onCar) n.node.visible = false;
+  }
+
   /** Restart: every panel back on the car. */
   reset(): void {
     for (const n of this.nodes) this.reattach(n);

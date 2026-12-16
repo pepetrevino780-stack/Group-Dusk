@@ -17,6 +17,7 @@ import { lapGhostKey } from '../game/session';
 import { track } from '../game/analytics';
 import { service } from './raceScreens';
 import { requestTiltPermission } from './touch';
+import { ACHIEVEMENTS, unlockedCount } from '../game/achievements';
 
 /** Garage and shop (with the turntable preview) live in their own chunk, loaded on first use. */
 export async function openGarage(app: App, tab: 'cars' | 'upgrades' | 'paint'): Promise<void> {
@@ -77,6 +78,7 @@ export function mainMenu(app: App): Screen {
     enter(root) {
       const s = app.save.data;
       const top = h('div', 'gd-topbar', '', root);
+      button(top, `★ ${unlockedCount(s)}/${ACHIEVEMENTS.length}`, () => app.router.show(achievements(app)), { alt: true, cls: 'back', title: 'Achievements' }).setAttribute('aria-label', 'Achievements');
       h('div', 'spacer', '', top);
       const wallet = h('div', 'wallet', '', top);
       app.wallet(wallet);
@@ -89,7 +91,8 @@ export function mainMenu(app: App): Screen {
         const b = button(col, `CONTINUE: ${cont.params.name.toUpperCase()}`, () => void app.drive(cont), { cls: 'big' });
         b.dataset['autofocus'] = '';
       }
-      button(col, 'CAREER', () => app.router.show(careerBiomes(app)), { alt: cont !== null });
+      const career = button(col, 'CAREER', () => app.router.show(careerBiomes(app)), { alt: cont !== null });
+      if (!cont) career.dataset['autofocus'] = '';
       button(col, 'DAILY', () => app.router.show(daily(app)), { alt: true });
       button(col, 'CHALLENGE', () => app.router.show(challengeLadder(app)), { alt: true });
       button(col, 'TIME ATTACK', () => app.router.show(timeAttack(app)), { alt: true });
@@ -100,6 +103,42 @@ export function mainMenu(app: App): Screen {
     },
     exit() {},
     back() {},
+  };
+}
+
+// ---------------------------------------------------------------- achievements
+
+export function achievements(app: App): Screen {
+  return {
+    id: 'achievements',
+    enter(root) {
+      const s = app.save.data;
+      const panel = page(root, app, 'ACHIEVEMENTS', () => this.back(), true);
+      const got = new Set(s.achievements);
+      const sum = h('div', 'ach-summary', '', panel);
+      h('b', '', `${unlockedCount(s)} / ${ACHIEVEMENTS.length} unlocked`, sum);
+      h('span', 'muted small', 'Hidden ones show as ??? until you find them.', sum);
+      const list = h('div', 'ach-list', '', panel);
+      // Unlocked first, then the rest in list order.
+      const order = [...ACHIEVEMENTS].sort((a, b) => Number(got.has(b.id)) - Number(got.has(a.id)));
+      for (const a of order) {
+        const on = got.has(a.id);
+        const secret = a.hidden && !on;
+        const row = h('div', `ach ${on ? 'got' : 'locked'}${a.rare ? ' rare' : ''}`, '', list);
+        row.tabIndex = 0;
+        row.dataset['nav'] = '';
+        h('span', '', on ? '★' : secret ? '?' : '☆', h('div', 'icon', '', row));
+        h('b', '', secret ? '???' : a.name, row);
+        h('span', 'rw', on ? 'DONE' : `◆ ${a.reward}`, row);
+        h('span', 'desc', secret ? 'Hidden achievement' : a.desc, row);
+        row.setAttribute('aria-label', `${secret ? 'Hidden achievement' : `${a.name}: ${a.desc}`}${on ? ', unlocked' : ''}`);
+      }
+      list.querySelector<HTMLElement>('.ach')?.setAttribute('data-autofocus', '');
+    },
+    exit() {},
+    back() {
+      app.showMain();
+    },
   };
 }
 

@@ -23,15 +23,23 @@ import { sampleAtDist } from '../stage/stageGen';
 import { Router } from '../ui/router';
 import { BannerManager } from '../ui/banner';
 import { TouchPad } from '../ui/touch';
+import { AchToasts } from '../ui/achToast';
+import type { Screen } from '../ui/router';
+import { OrbitCam } from '../camera/orbitCam';
+import { PhotoCapture, downloadBlob } from '../render/photo';
 import type { GaragePreview } from '../ui/garagePreview';
 import { RaceSession, type GhostChoice, type LoadedStage, type OpponentSpec, type RaceResult } from './session';
 import { track } from './analytics';
 import { canShowMidgame, newAdClock, noteMidgame, type AdClock } from './adPolicy';
-import { applyChallenge, applyDailyRallyStage, applyDailyRecord, applyStageResult, type AppliedResult, type GameMode } from './results';
+import { applyChallenge, applyContracts, applyDailyRallyStage, applyDailyRecord, applyStageResult, type AppliedResult, type GameMode } from './results';
+import { pickContracts, type Contract } from './contracts';
+import { hashCombine } from '../core/rng';
 import { challengeRace } from './challenge';
 import { dailyCar, dailyParamsFor, dailyRallyId, dailyRecordId, dailyTyre, newRally, touchStreak, utcDay } from './daily';
 import { medalFor } from './medals';
 import { sanitizeLook } from './shop';
+import { evaluateAchievements, type AchEvent, type FinishInfo } from './achievements';
+import { Replay, type ReplayCam } from './replay';
 import type { AutoDriver } from './ai/driver';
 import type { Opponent } from './ai/opponent';
 import * as menus from '../ui/menus';
@@ -73,6 +81,10 @@ export interface DrivePlan {
   tyreLocked: boolean;
   /** Where "Menu" / back goes. */
   back: () => void;
+  /** Sponsor contracts for this stage (rolled on the pre-stage screen; kept on Retry). */
+  contracts: Contract[];
+  /** The one rewarded re-roll was used. */
+  contractsRerolled: boolean;
 }
 
 type View = 'menu' | 'garage' | 'drive';
@@ -106,6 +118,7 @@ export class App {
   private view: View = 'menu';
   private readonly adClock: AdClock;
   private reviveUsed = false;
+  private contractRoll = 0;
   private adBusy = false;
   private adWasPaused = false;
   private adWaitEl: HTMLDivElement | null = null;
@@ -120,6 +133,17 @@ export class App {
   private readonly kin = { x: 0, z: 0, fx: 1, fz: 0, speed: 0, slip: 0 };
   private readonly walletEls = new Set<HTMLElement>();
   private loadingEl: HTMLDivElement | null = null;
+  private readonly achToasts: AchToasts;
+  /** Finish screen of the current run (re-opened after the replay; keeps its 2x state). */
+  private finishModal: Screen | null = null;
+  /** Replay of the finished run (finish screen [Watch replay]). */
+  replay: Replay | null = null;
+  /** Photo mode from the pause menu: orbit around the live car. */
+  private photoOrbit: OrbitCam | null = null;
+  private photoFrom: 'pause' | 'replay' | null = null;
+  private photoPrevCam: ReplayCam = 'chase';
+  private photoCap: PhotoCapture | null = null;
+  private readonly photoFocus = new THREE.Vector3();
 
   constructor(core: AppCore) {
     this.platform = core.platform;
@@ -144,6 +168,7 @@ export class App {
     this.router.onMove = () => this.audio.uiHover();
     this.router.onBackSound = () => this.audio.uiBack();
     this.music = new Music(this.audio);
+    this.achToasts = new AchToasts(document.body);
     this.banners = new BannerManager(this.platform, this.isDev && this.params.has('banners'));
     this.adClock = newAdClock(performance.now() / 1000);
     this.input.onPause = () => this.pause();
@@ -227,9 +252,33 @@ export class App {
   }
 
   coinsChanged(): void {
+    this.refreshWallets();
+    this.save.save();
+    this.checkAchievements('menu');
+  }
+
+  private refreshWallets(): void {
     for (const el of this.walletEls) if (!el.isConnected) this.walletEls.delete(el);
     for (const el of this.walletEls) el.textContent = `◆ ${this.save.data.coins.toLocaleString('en-US')}`;
+  }
+
+  /** True while a stage is running and not paused (no achievement toasts, no ads). */
+  get driving(): boolean {
+    const s = this.session;
+    return s !== null && !s.finished && !this.loop.paused;
+  }
+
+  /** Evaluate achievements on a game event (never while driving). Rewards are paid into the
+   *  save; a rare unlock calls happytime() (the only happytime in the game). */
+  checkAchievements(event: AchEvent, finish: FinishInfo | null = null): void {
+    if (this.driving) return;
+    const got = evaluateAchievements({ event, save: this.save.data, finish });
+    if (got.length === 0) return;
+    for (const a of got) track('achievement', { id: a.id });
+    this.refreshWallets();
     this.save.save();
+    this.achToasts.push(got);
+    if (got.some((a) => a.rare)) this.platform.happytime();
   }
 
   // ---------------------------------------------------------------- views
@@ -258,6 +307,7 @@ export class App {
   showMain(): void {
     this.leaveDriveView();
     this.music.play('menu');
+    this.checkAchievements('menu'); // before the menu is built (it shows the count)
     this.router.show(menus.mainMenu(this));
   }
 
@@ -294,12 +344,14 @@ export class App {
       carLocked: false,
       tyreLocked: false,
       back: () => (tutorial || !this.save.data.tutorialDone ? this.showMain() : this.router.show(menus.stageGrid(this, p.def.biome))),
+      contracts: [],
+      contractsRerolled: false,
     };
   }
 
   timeAttackPlan(stageId: string, ghost: GhostChoice): DrivePlan {
     const p = getStage(stageId);
-    return { mode: 'timeAttack', params: p, setup: this.setupFor(this.save.data.selectedCar), ghost, tutorial: false, challenge: null, testDrive: false, carLocked: false, tyreLocked: false, back: () => this.router.show(menus.timeAttack(this)) };
+    return { mode: 'timeAttack', params: p, setup: this.setupFor(this.save.data.selectedCar), ghost, tutorial: false, challenge: null, testDrive: false, carLocked: false, tyreLocked: false, back: () => this.router.show(menus.timeAttack(this)), contracts: [], contractsRerolled: false };
   }
 
   dailyRecordPlan(): DrivePlan | null {
@@ -309,7 +361,7 @@ export class App {
     const car = dailyCar(day);
     const mine = this.setupFor(car);
     const setup: CarSetup = { ...defaultSetup(car), look: mine.look, tyre: dailyTyre(day) };
-    return { mode: 'dailyRecord', params: p, setup, ghost: 'none', tutorial: false, challenge: null, testDrive: false, carLocked: true, tyreLocked: true, back: () => this.router.show(menus.daily(this)) };
+    return { mode: 'dailyRecord', params: p, setup, ghost: 'none', tutorial: false, challenge: null, testDrive: false, carLocked: true, tyreLocked: true, back: () => this.router.show(menus.daily(this)), contracts: [], contractsRerolled: false };
   }
 
   /** Next Daily Rally stage (a new rally starts with the car picked in pre-stage). */
@@ -322,7 +374,7 @@ export class App {
     const p = dailyParamsFor(dailyRallyId(day, k));
     if (!p) return null;
     const car = active ? active.carId : this.save.data.selectedCar;
-    return { mode: 'dailyRally', params: p, setup: this.setupFor(car), ghost: 'none', tutorial: false, challenge: null, testDrive: false, carLocked: active !== null && k > 0, tyreLocked: false, back: () => this.router.show(menus.daily(this)) };
+    return { mode: 'dailyRally', params: p, setup: this.setupFor(car), ghost: 'none', tutorial: false, challenge: null, testDrive: false, carLocked: active !== null && k > 0, tyreLocked: false, back: () => this.router.show(menus.daily(this)), contracts: [], contractsRerolled: false };
   }
 
   challengePlan(tier: number, raceNo: number, easier: boolean): DrivePlan | null {
@@ -339,13 +391,15 @@ export class App {
       carLocked: false,
       tyreLocked: false,
       back: () => this.router.show(menus.challengeLadder(this)),
+      contracts: [],
+      contractsRerolled: false,
     };
   }
 
   testDrivePlan(carId: CarId): DrivePlan {
     const id = this.save.data.lastStage && findStage(this.save.data.lastStage)?.def.kind === 'point' ? this.save.data.lastStage : 'forest-01';
     const p = getStage(id);
-    return { mode: 'career', params: p, setup: { ...defaultSetup(carId), look: defaultSetup(carId).look }, ghost: 'none', tutorial: false, challenge: null, testDrive: true, carLocked: true, tyreLocked: false, back: () => void menus.openGarage(this, 'cars') };
+    return { mode: 'career', params: p, setup: { ...defaultSetup(carId), look: defaultSetup(carId).look }, ghost: 'none', tutorial: false, challenge: null, testDrive: true, carLocked: true, tyreLocked: false, back: () => void menus.openGarage(this, 'cars'), contracts: [], contractsRerolled: false };
   }
 
   /** Main menu "Continue": the last stage, straight into the drive (one click). */
@@ -357,7 +411,25 @@ export class App {
   }
 
   preStage(plan: DrivePlan): void {
+    if (!plan.testDrive && !plan.tutorial) plan.contracts = this.rollContracts(plan);
     this.router.show(race.preStage(this, plan));
+  }
+
+  /** 1–2 sponsor contracts; a new roll per pre-stage visit and per re-roll. */
+  rollContracts(plan: DrivePlan): Contract[] {
+    const p = plan.params;
+    this.contractRoll++;
+    const roll = hashCombine(this.save.data.playCounter, this.contractRoll);
+    return pickContracts({ id: p.def.id, tier: p.def.tier, jumpSpots: p.jumps.length * p.def.laps }, roll);
+  }
+
+  /** Pre-stage "New contracts" (rewarded, once per stage). */
+  async rerollContracts(plan: DrivePlan): Promise<boolean> {
+    if (plan.contractsRerolled) return false;
+    if (!(await this.rewarded('contract_reroll'))) return false;
+    plan.contractsRerolled = true;
+    plan.contracts = this.rollContracts(plan);
+    return true;
   }
 
   // ---------------------------------------------------------------- stages
@@ -475,6 +547,8 @@ export class App {
   }
 
   private disposeSession(): void {
+    this.endCinematic();
+    this.finishModal = null;
     this.session?.dispose();
     this.session = null;
     this.autodrive = null;
@@ -508,6 +582,8 @@ export class App {
   restart(): void {
     const s = this.session;
     if (!s) return;
+    this.endCinematic();
+    this.finishModal = null;
     this.router.closeModal();
     this.input.clear();
     s.restart();
@@ -583,14 +659,144 @@ export class App {
           break;
       }
     }
-    this.save.saveNow(); // always save on stage finish
+    if (applied && plan.contracts.length > 0) applyContracts(s, applied, plan.contracts, r.run, def);
     const medal = applied?.medal ?? medalFor(r.timeMs, def.medalTimesMs);
     track('stage_finish', { stageId: def.id, timeMs: r.timeMs, medal, improved: applied?.improved ?? false, restartsBeforeFinish: r.restarts });
-    if (applied && (applied.tierCompleted !== null || (applied.medal === 'author' && applied.prevMedal !== 'author'))) this.platform.happytime();
     this.music.play('finish');
     this.audio.duckMusic(0);
-    this.router.openModal(race.finishScreen(this, plan, r, applied));
-    this.coinsChanged();
+    this.finishModal = race.finishScreen(this, plan, r, applied);
+    this.router.openModal(this.finishModal);
+    // The session is finished here, so toasts may show over the finish screen.
+    this.checkAchievements('finish', {
+      mode: plan.mode,
+      stageId: def.id,
+      biome: def.biome,
+      tier: def.tier,
+      tutorial: plan.tutorial,
+      testDrive: plan.testDrive,
+      carId: plan.setup.carId,
+      medal,
+      restarts: r.restarts,
+      run: r.run,
+      result: applied,
+    });
+    this.refreshWallets();
+    this.save.saveNow(); // always save on stage finish
+  }
+
+  // ---------------------------------------------------------------- replay / photo
+
+  /** Finish screen [Watch replay]: this run's ghost recording with chase / trackside / free
+   *  cameras. The physics loop is paused meanwhile; the stage is not reloaded. */
+  watchReplay(): void {
+    const s = this.session;
+    if (!s || !s.finished || this.replay) return;
+    const g = s.replayGhost();
+    if (!g) {
+      this.toast('No replay for this run.');
+      return;
+    }
+    this.loop.paused = true;
+    s.setPaused(true, false);
+    s.setReplayView(true);
+    this.replay = new Replay(g, this.rc.scene, this.rc.camera, s.stage.physics.data, this.pw.world);
+    track('replay_watch', { stageId: s.stageId });
+    this.router.openModal(race.replayControls(this));
+    this.checkAchievements('replay');
+  }
+
+  /** Back from the replay to the finish screen. */
+  exitReplay(): void {
+    if (!this.replay) return;
+    this.endCinematic();
+    if (this.finishModal) this.router.openModal(this.finishModal);
+    else this.router.closeModal();
+  }
+
+  /** Photo mode (section 13.8): free orbit camera, HUD hidden. From the pause menu it orbits
+   *  the live car; from the replay, the replay car at the paused moment. */
+  openPhoto(from: 'pause' | 'replay'): void {
+    const s = this.session;
+    if (!s) return;
+    if (from === 'replay') {
+      const r = this.replay;
+      if (!r) return;
+      r.playing = false;
+      this.photoPrevCam = r.cam;
+      r.setCam('free');
+    } else {
+      if (!this.loop.paused) return;
+      s.photoMode = true;
+      this.photoOrbit = new OrbitCam();
+      this.photoOrbit.fromCamera(this.rc.camera, this.liveFocus(s));
+    }
+    this.photoFrom = from;
+    document.body.classList.add('gd-photo');
+    this.router.openModal(race.photoMode(this));
+  }
+
+  /** The orbit camera photo mode drives (for the screen's pointer / key listeners). */
+  get photoOrbitCam(): OrbitCam | null {
+    return this.photoFrom === 'replay' ? (this.replay?.orbit ?? null) : this.photoOrbit;
+  }
+
+  /** Back from photo mode to where it was opened. */
+  closePhoto(): void {
+    const from = this.photoFrom;
+    this.endPhoto();
+    if (from === 'replay' && this.replay) {
+      this.replay.setCam(this.photoPrevCam);
+      this.router.openModal(race.replayControls(this));
+    } else if (from === 'pause' && this.session) {
+      this.rig.snap();
+      this.router.openModal(race.pauseMenu(this));
+    } else this.router.closeModal();
+  }
+
+  /** Render a frame with the watermark and download it as PNG. */
+  async savePhoto(): Promise<void> {
+    if (!this.photoFrom) return;
+    this.photoCap ??= new PhotoCapture();
+    const blob = await this.photoCap.capture(this.rc.renderer, this.rc.scene, this.rc.camera);
+    if (!blob) {
+      this.toast('Could not save the photo.');
+      return;
+    }
+    const stamp = new Date().toISOString().slice(0, 19).replace(/[-:]/g, '').replace('T', '-');
+    downloadBlob(blob, `group-dusk-${this.session?.stageId ?? 'photo'}-${stamp}.png`);
+    track('photo_save', { from: this.photoFrom });
+    this.toast('Photo download started.'); // the browser decides where (or whether) it is saved
+    this.checkAchievements('photo');
+  }
+
+  private liveFocus(s: RaceSession): THREE.Vector3 {
+    const p = s.visual.root.position;
+    return this.photoFocus.set(p.x, p.y + CONFIG.replay.lookHeightM, p.z);
+  }
+
+  private endPhoto(): void {
+    if (this.session) this.session.photoMode = false;
+    this.photoOrbit?.detach();
+    this.photoOrbit = null;
+    this.photoFrom = null;
+    document.body.classList.remove('gd-photo');
+  }
+
+  /** Leave replay and photo mode (exit, restart, quit). Restores the live view. */
+  private endCinematic(): void {
+    this.endPhoto();
+    const r = this.replay;
+    if (!r) return;
+    r.dispose();
+    this.replay = null;
+    const s = this.session;
+    if (s) {
+      s.setReplayView(false);
+      s.setPaused(false, false);
+      this.rig.snap();
+    }
+    this.loop.resetAccumulator();
+    this.loop.paused = false;
   }
 
   // ---------------------------------------------------------------- ads
@@ -731,8 +937,14 @@ export class App {
     }
     const s = this.session;
     this.touchPad?.setVisible(s !== null && !s.finished && !this.loop.paused && this.router.modalScreen === null);
-    if (s) {
+    if (s && this.replay) {
+      this.loop.timeScale = 1;
+      this.replay.update(dt);
+      const p = this.replay.car.root.position;
+      rc.followShadow(p.x, p.y, p.z);
+    } else if (s) {
       this.loop.timeScale = s.render(dt, alpha);
+      if (this.photoOrbit) this.photoOrbit.apply(rc.camera, this.liveFocus(s), dt, this.pw.world);
     } else {
       this.menuCamera(dt);
     }

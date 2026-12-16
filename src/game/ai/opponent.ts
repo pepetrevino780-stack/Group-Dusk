@@ -336,6 +336,12 @@ export class Opponent {
     }
   }
 
+  /** Replay view hides rivals (the replay shows only the player's run). */
+  setVisible(on: boolean): void {
+    if (this.visual) this.visual.root.visible = on;
+    if (this.ghostVisual) this.ghostVisual.root.visible = on;
+  }
+
   dispose(): void {
     this.visual?.dispose();
     this.ghostVisual?.dispose();

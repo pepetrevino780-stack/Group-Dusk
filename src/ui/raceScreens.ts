@@ -19,6 +19,8 @@ import { shopItem } from '../game/shop';
 import type { Screen } from './router';
 import { button, h, medalIcon } from './dom';
 import * as menus from './menus';
+import { contractText } from '../game/contracts';
+import type { ReplayCam } from '../game/replay';
 
 const MEDAL_LABEL: Record<string, string> = { none: 'NO MEDAL', bronze: 'BRONZE', silver: 'SILVER', gold: 'GOLD', author: 'AUTHOR' };
 const TYRE_LABEL: Record<TyreType, string> = { gravel: 'GRAVEL', tarmac: 'TARMAC', snow: 'SNOW' };
@@ -76,6 +78,28 @@ export function preStage(app: App, plan: DrivePlan): Screen {
         }
         const best = plan.mode === 'dailyRecord' ? s.daily.bestMs[p.def.id] : s.bestMs[p.def.id];
         if (best !== undefined) h('div', 'muted', `YOUR BEST ${formatTime(best)}`, panel);
+      }
+      // Sponsor contracts (section 13.8)
+      if (plan.contracts.length > 0) {
+        h('h3', '', 'SPONSOR CONTRACTS', panel);
+        const list = h('div', 'contracts', '', panel);
+        const row = h('div', 'gd-row', '', panel);
+        const drawContracts = (): void => {
+          list.replaceChildren();
+          for (const c of plan.contracts) {
+            const el = h('div', 'contract', '', list);
+            h('b', '', c.sponsor.toUpperCase(), el);
+            h('span', '', contractText(c), el);
+            h('span', 'pay', `+${Math.round(CONFIG.contracts.bonusFrac * 100)}% COINS`, el);
+          }
+          row.replaceChildren();
+          if (app.adsOn && !plan.contractsRerolled) {
+            button(row, '▶ NEW CONTRACTS (WATCH AD)', async () => {
+              if (await app.rerollContracts(plan)) drawContracts();
+            }, { alt: true });
+          }
+        };
+        drawContracts();
       }
       // Car
       h('h3', '', 'CAR', panel);
@@ -161,6 +185,7 @@ export function pauseMenu(app: App): Screen {
         app.save.save();
         cam.textContent = `CAMERA: ${m.toUpperCase()}`;
       }, { alt: true });
+      button(col, 'PHOTO MODE', () => app.openPhoto('pause'), { alt: true });
       button(col, 'SETTINGS', () => app.router.openModal(menus.settings(app, () => app.router.openModal(pauseMenu(app)), true)), { alt: true });
       button(col, 'QUIT TO MENU', () => app.leaveRace(false), { alt: true });
     },
@@ -261,6 +286,16 @@ export function finishScreen(app: App, plan: DrivePlan, r: RaceResult, a: Applie
           if (best !== undefined) h('div', 'fpb', `TODAY'S BEST ${formatTime(best)}`, p);
         } else if (a.rallyTotalMs !== null) h('div', 'fpb', `RALLY TOTAL ${formatTime(a.rallyTotalMs)}`, p);
       }
+      // Sponsor contracts: tick or cross plus text (never colour alone, section 25)
+      if (a && a.contracts.length > 0) {
+        const t = h('table', 'contracts', '', p);
+        for (const cr of a.contracts) {
+          const tr = h('tr', cr.met ? 'met' : 'miss', '', t);
+          h('td', 'mark', cr.met ? '✓' : '✗', tr);
+          h('td', '', `${cr.contract.sponsor.toUpperCase()} · ${contractText(cr.contract)}`, tr);
+          h('td', 'pay', cr.met ? `+${cr.coins}` : 'MISSED', tr);
+        }
+      }
       // Rewards
       if (a) {
         for (const c of a.newCars) h('div', 'fnew', `NEW CAR UNLOCKED: ${app.carName(c).toUpperCase()}`, p);
@@ -283,7 +318,8 @@ export function finishScreen(app: App, plan: DrivePlan, r: RaceResult, a: Applie
         const b = button(btns, next.label, next.go, { alt: canRetry });
         if (!canRetry || next.primary) primary = b;
       }
-      if (a && a.coins > 0 && app.adsOn) {
+      button(btns, 'WATCH REPLAY', () => app.watchReplay(), { alt: true });
+      if (a && a.coins > 0 && (app.adsOn || doubled)) {
         const dbl = button(btns, `▶ ${CONFIG.economy.rewardedCoinMul}× COINS (WATCH AD)`, async () => {
           if (doubled) return;
           const ok = await app.rewarded('double_coins');
@@ -297,6 +333,11 @@ export function finishScreen(app: App, plan: DrivePlan, r: RaceResult, a: Applie
             showCoins();
           }
         }, { alt: true });
+        if (doubled) {
+          // Re-opened after the replay: the reward was already taken.
+          dbl.disabled = true;
+          dbl.textContent = 'COINS DOUBLED';
+        }
       }
       button(btns, 'MENU', () => app.leaveRace(true), { alt: true });
       if (primary) primary.dataset['autofocus'] = '';
@@ -304,6 +345,107 @@ export function finishScreen(app: App, plan: DrivePlan, r: RaceResult, a: Applie
     exit() {},
     back() {
       app.leaveRace(true);
+    },
+  };
+}
+
+// ---------------------------------------------------------------- Replay / photo
+
+const CAM_LABEL: Record<ReplayCam, string> = { chase: 'CHASE', trackside: 'TRACKSIDE', free: 'FREE' };
+
+/** Replay controls (modal over the 3D view, no dimming). Esc / BACK returns to the finish. */
+export function replayControls(app: App): Screen {
+  let timer: ReturnType<typeof setInterval> | null = null;
+  return {
+    id: 'replay',
+    enter(root) {
+      const r = app.replay;
+      if (!r) return;
+      root.classList.add('clear');
+      r.orbit.attach(root);
+      h('div', 'replay-tag', '● REPLAY', root);
+      const bar = h('div', 'gd-panel replay-bar', '', root);
+      const line = h('div', 'replay-line', '', bar);
+      const time = h('span', 'replay-time', '', line);
+      const scrub = h('input', 'replay-scrub', '', line);
+      scrub.type = 'range';
+      scrub.min = '0';
+      scrub.max = String(Math.round(r.durationS * 10));
+      scrub.step = '1';
+      scrub.setAttribute('aria-label', 'Replay position');
+      scrub.addEventListener('input', () => r.seek(Number(scrub.value) / 10));
+      const total = formatTime(r.durationS * 1000);
+      const row = h('div', 'gd-row wrap replay-btns', '', bar);
+      const hint = h('div', 'muted small replay-hint', 'Drag or W A S D to orbit · wheel or Q / E to zoom', bar);
+      const play = button(row, '', () => {
+        r.playing = !r.playing;
+        sync();
+      });
+      button(row, '⟲ START', () => {
+        r.seek(0);
+        r.playing = true;
+        sync();
+      }, { alt: true });
+      const speed = button(row, '', () => {
+        r.cycleSpeed();
+        sync();
+      }, { alt: true });
+      const cam = button(row, '', () => {
+        r.cycleCam();
+        sync();
+      }, { alt: true });
+      button(row, 'PHOTO', () => app.openPhoto('replay'), { alt: true });
+      button(row, '◀ BACK', () => this.back(), { alt: true });
+      let lastT = -1;
+      const tick = (): void => {
+        const t = Math.min(r.t, r.durationS);
+        const d = Math.round(t * 10);
+        if (d === lastT) return;
+        lastT = d;
+        time.textContent = `${formatTime(t * 1000)} / ${total}`;
+        if (document.activeElement !== scrub) scrub.value = String(d);
+      };
+      const sync = (): void => {
+        play.textContent = r.playing ? '❚❚ PAUSE' : '▶ PLAY';
+        speed.textContent = `SPEED ${r.speed}×`;
+        cam.textContent = `CAMERA: ${CAM_LABEL[r.cam]}`;
+        hint.style.visibility = r.cam === 'free' ? 'visible' : 'hidden';
+        tick();
+      };
+      sync();
+      play.dataset['autofocus'] = '';
+      timer = setInterval(tick, 1000 / CONFIG.replay.uiHz);
+    },
+    exit() {
+      if (timer !== null) clearInterval(timer);
+      timer = null;
+      app.replay?.orbit.detach();
+    },
+    back() {
+      app.exitReplay();
+    },
+  };
+}
+
+/** Photo mode: HUD hidden (body.gd-photo), free orbit camera, one SAVE button. */
+export function photoMode(app: App): Screen {
+  return {
+    id: 'photo',
+    enter(root) {
+      root.classList.add('clear');
+      app.photoOrbitCam?.attach(root);
+      const bar = h('div', 'gd-panel photo-bar', '', root);
+      h('div', 'muted small', 'Drag or W A S D to orbit · wheel or Q / E to zoom', bar);
+      const row = h('div', 'gd-row', '', bar);
+      const save = button(row, 'SAVE PHOTO', () => void app.savePhoto());
+      save.dataset['autofocus'] = '';
+      button(row, '◀ BACK', () => this.back(), { alt: true });
+    },
+    exit() {
+      app.photoOrbitCam?.detach();
+    },
+    back() {
+      app.closePhoto();
     },
   };
 }

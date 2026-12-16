@@ -5,7 +5,7 @@ import { CONFIG } from '../config';
 export type AnalyticsEvent =
   | 'session_start' | 'tutorial_step' | 'tutorial_skip' | 'tutorial_done' | 'stage_start' | 'stage_finish'
   | 'stage_restart' | 'stage_quit' | 'crash' | 'ad_offer' | 'ad_result' | 'upgrade_buy' | 'shop_buy'
-  | 'daily_play' | 'challenge_result';
+  | 'daily_play' | 'challenge_result' | 'achievement' | 'replay_watch' | 'photo_save';
 
 export type AnalyticsProps = Record<string, string | number | boolean>;
 export type AnalyticsSink = (event: AnalyticsEvent, props: AnalyticsProps) => void;
