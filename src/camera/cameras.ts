@@ -160,21 +160,27 @@ export class CameraRig {
   private resolveCollision(carPos: THREE.Vector3): void {
     if (!this.world) return;
     _pivot.copy(carPos).addScaledVector(WORLD_UP, C.lookHeight);
-    _dir.subVectors(this.pos, _pivot);
-    const dist = _dir.length();
-    if (dist < 0.01) return;
-    _dir.multiplyScalar(1 / dist);
-    _ray.origin.x = _pivot.x;
-    _ray.origin.y = _pivot.y;
-    _ray.origin.z = _pivot.z;
-    _ray.dir.x = _dir.x;
-    _ray.dir.y = _dir.y;
-    _ray.dir.z = _dir.z;
-    // Only the world group: never the car, debris or ghosts.
-    const hit = this.world.castRay(_ray, dist, true, RAPIER.QueryFilterFlags.EXCLUDE_SENSORS, COLLISION.worldQuery);
-    if (hit) {
-      const d = Math.max(0.5, hit.timeOfImpact - C.collisionPad);
-      this.pos.copy(_pivot).addScaledVector(_dir, d);
-    }
+    pullCameraIn(this.world, _pivot, this.pos);
+  }
+
+}
+
+/** Keep a camera out of hills and walls: ray from the pivot (the car) to the camera; on a hit
+ *  move the camera in front of it. World group only: never the car, debris or ghosts. */
+export function pullCameraIn(world: RAPIER.World, pivot: THREE.Vector3, cam: THREE.Vector3): void {
+  _dir.subVectors(cam, pivot);
+  const dist = _dir.length();
+  if (dist < 0.01) return;
+  _dir.multiplyScalar(1 / dist);
+  _ray.origin.x = pivot.x;
+  _ray.origin.y = pivot.y;
+  _ray.origin.z = pivot.z;
+  _ray.dir.x = _dir.x;
+  _ray.dir.y = _dir.y;
+  _ray.dir.z = _dir.z;
+  const hit = world.castRay(_ray, dist, true, RAPIER.QueryFilterFlags.EXCLUDE_SENSORS, COLLISION.worldQuery);
+  if (hit) {
+    const d = Math.max(0.5, hit.timeOfImpact - C.collisionPad);
+    cam.copy(pivot).addScaledVector(_dir, d);
   }
 }

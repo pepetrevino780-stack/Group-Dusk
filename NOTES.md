@@ -29,8 +29,8 @@
 
 ## Open questions
 
-- GitHub repo creation is not possible from the build session (integration lacks repo-create
-  permission); the user must create the empty `group-dusk` repo, then it can be pushed.
+- Resolved: GitHub repo creation was not possible from the build session, so the user created
+  the repo; every phase is merged (`--no-ff`) into `main` there.
 
 ## Phase 2 — driving prototype
 
@@ -674,3 +674,146 @@ rays use membership CAR / filter WORLD.
   is blocked.
 - **Sandbox noise:** the SDK's local demo banner image comes from images.crazygames.com, which
   this sandbox blocks (a console error during tests only).
+
+## Phase 8 — launch prep
+
+### Structure
+- **Sponsor contracts** (section 13.8):
+  - `game/runStats.ts` (pure): RunTracker counts top speed, big jumps (air ≥ 0.6 s), damaging
+    hits, respawns, auto-rights and handbrake pulls while the race runs; parts at the finish.
+  - `game/contracts.ts` (pure): pool of 5 kinds (hood intact, no damaging hit, 3 big jumps,
+    top speed by tier, no respawn), 8 invented sponsors, 1 or 2 per stage, seeded roll.
+    Jumps are offered only on stages with at least 3 jump spots.
+  - Each met contract pays +50% of the stage's coins (`results.applyContracts`).
+  - Pre-stage lists them, with one rewarded re-roll per stage; Retry keeps them. The finish
+    table marks each ✓ or ✗ with text, never colour alone.
+- **Achievements** (`game/achievements.ts`, pure):
+  - 48 defined in data: id, name, description, hidden, rare, reward, `check(ctx)`.
+  - Events: `finish` (with run stats and the applied result), `menu` (main menu and every
+    coin change: garage, shop), `photo`, `replay`.
+  - Never evaluated while driving. Unlocks pay coins once and show a queued toast
+    (`ui/achToast.ts`, top centre, at most 3 then "+N more").
+  - ACHIEVEMENTS screen from the ★ n/48 button on the main menu; hidden ones show as ???.
+- **Replay** (`game/replay.ts`, `game/replayPlan.ts` pure):
+  - Plays this run's ghost recording (`RaceSession.replayGhost()`, a copy) on an opaque
+    CarVisual, from GO to the finish line.
+  - Cameras: chase (its own CameraRig), trackside (fixed spots every 140 m beside the road,
+    alternating sides, kept 20 m clear of gates, cut to the nearest with 6 m hysteresis, lens
+    narrows with distance) and free (orbit).
+  - Play/pause, START, speed 1× / 0.5× / 0.25×, a scrub bar, and a loop after a 1.5 s hold.
+  - The physics loop is paused meanwhile. The live car, loose panels, rivals, PB ghost and
+    HUD are hidden.
+  - BACK re-opens the same finish screen object, so a used 2× coins stays used.
+- **Photo mode** (`render/photo.ts`, `camera/orbitCam.ts`):
+  - Opened from the pause menu (orbit around the live car) or from the replay (paused frame).
+  - HUD, touch pad, toasts and tutorial prompts are hidden (`body.gd-photo`); the PB ghost
+    hides too.
+  - Orbit by drag, W A S D or one finger; zoom by wheel, Q / E or pinch. The same world ray
+    as the chase camera keeps it out of hills.
+  - SAVE PHOTO renders a frame, then a watermark pass (an orthographic quad, no clear,
+    tone mapping off), then calls `renderer.domElement.toBlob()` in the same task. No
+    `preserveDrawingBuffer` is needed. The PNG is saved through a download link.
+- **Tyres:** the pre-stage tyre choice and the grip table (100/85/80, 80/100/70, 85/75/100 %)
+  were already built in phase 6 (`CONFIG.tyreGrip`); unchanged.
+- **Store covers** (`scripts/cover.mjs`, output in `store/`, not shipped):
+  - CrazyGames needs 3 covers: 1920×1080, 800×1200 and 800×800 (docs
+    `requirements/game-covers`, checked 2026-12-16).
+  - Rules: title only, no borders, icons or store logos, nothing blurry.
+  - Rendered by the engine from our own stage (Sundown Plateau) and car (Hartwell Comet),
+    posed toward the sun with a warm fill light, plus the title in Russo One.
+
+### Deviations (and why)
+- **happytime():** now called only when a *rare* achievement unlocks (section 13.8). The
+  phase 6 calls on a new author medal and on a completed tier were removed; the rare
+  achievements "Dusk Master" (first author time) and "Ladder Legend" cover those moments.
+- **Pause menu:** gains PHOTO MODE (section 19 lists Resume, Restart, Camera, Settings and
+  Quit). Photo mode needs an entry point while driving, and the pause menu is the only place
+  that does not cost the run.
+- **Replay without rivals:** only the player's run was recorded. Rival paths are not
+  recorded, so they are hidden rather than shown frozen.
+- **Replay ends at the finish line:** the recorder stops when the race ends, so the PB ghost
+  keeps the same samples.
+- **Photo watermark:** drawn as a second GL pass, so the PNG still comes from
+  `renderer.domElement.toBlob()`, as the spec says, with no 2D-canvas copy.
+- **Basis/KTX2:** the spec's `public/basis/` transcoder is not shipped, because there are no
+  compressed textures (all art is procedural). The stale row in ASSET_LICENSES.md was removed.
+- **Finish screen on short screens** (≤ 520 px tall): compact type and a sticky button row,
+  because the contract rows and WATCH REPLAY pushed the buttons off 800×450.
+
+### Section 17 pitfalls (audited for this phase)
+| Pitfall | Where it is handled |
+|---|---|
+| RAPIER before init | `core/physics.ts` caches `RAPIER.init()`; `main.ts` awaits it before the world |
+| Physics in rAF with variable dt | `core/loop.ts` fixed step, accumulator, `maxFrameS` clamp; replay and photo cameras use render dt only |
+| Input read in render | `main.ts` polls input only in the fixed tick (edge latches) |
+| Wheel rays hit own collider / debris / ghosts | `vehicle.ts` `updateVehicle(..., filterGroups)`; collision groups (phase 2/4) |
+| Removing bodies while iterating events | `damage.ts` collects in the drain, acts after |
+| Teleport without wakeUp | `setTranslation(..., true)` in vehicle reset and debris |
+| getPoints | `stageGen.ts` uses `getSpacedPoints` |
+| Frenet flips | parallel-transport frames (`stageGen.ts`) |
+| Terrain mesh / collider mismatch | one height array for both (`terrain.ts`, test in phase 5) |
+| One huge InstancedMesh | per-chunk InstancedMesh + `computeBoundingSphere` (`stageVisual.ts`) |
+| Shared materials mutated | per-instance car materials (`carModel.ts`); the replay car is its own CarVisual |
+| No disposal | stage, session, replay car, photo overlay and orbit listeners all dispose. Measured `renderer.info.memory.geometries` 118 → 187 in replay → 118 after each of 3 replays |
+| AudioContext before gesture | `fx/audio.ts` creates it on the first gesture |
+| Absolute asset paths | `scripts/check.mjs` + Vite `base: './'` |
+| localStorage throwing | `platform.ts` LocalStore try/catch + memory fallback |
+| SDK missing | fallback platform (phase 7, tested with the script blocked) |
+| Ad callbacks twice / not paused | resolve-once guard, mute on `adStarted` (tests/platform.test.ts) |
+| gameplayStart twice / missing after ad | BasePlatform guard; replay and photo send no gameplay events (stage already finished or paused) |
+| Arrow keys / Space scroll; stuck keys | `preventDefault` + clear on blur (`input.ts`); the orbit camera also clears on blur |
+| DPR 3 | `pixelRatioCap` per preset (1 low / 2 high) |
+| WebGL context lost | `renderer.ts` listens for `webglcontextlost`, shows Reload |
+| Wall-clock race timer | race time counts ticks; replay time is visual only and never feeds results |
+
+### Section 18 final checklist (status at the end of phase 8)
+- [x] Physics identical at 30/60/144/165 Hz: `tests/loop.test.ts`, `tests/vehicle.test.ts`.
+- [ ] 30+ fps on a 4 GB Chromebook with the low preset: needs a real device. In SwiftShader
+      the low preset draws 190 calls / 135k triangles (phase 7).
+- [x] Keyboard, gamepad and touch work; nothing scrolls the page (phase 7 browser checks).
+      Gamepad has no orbit control in photo mode, but SAVE / BACK are reachable with the D-pad.
+- [x] Gameplay starts in one click; first-time player lands in the tutorial stage.
+- [x] Restart < 1 s; no ad on Retry, during driving, or in the first 2 minutes
+      (`adPolicy` tests; dev throws on an ad while driving).
+- [x] Rewarded ads optional, equal-size skip buttons, rewards only on completion. Contract
+      re-roll uses the same `rewarded()` path.
+- [x] Progress survives reload, guest play and corrupt saves (save tests, phase 6/7).
+- [x] Initial download 4.97 MB raw / 1.81 MB gzip (< 20 MB), all paths relative, works with
+      the SDK blocked.
+- [x] No real brands or model numbers: `npm run check` (brand list, 149 files). Sponsors and
+      achievement names are invented. "No copied UI" is a design review item: the HUD and
+      menus are our own stage-board style.
+- [x] `npm run typecheck`, `npm test`, `npm run build` pass with zero warnings.
+
+### Acceptance (this phase)
+- **Tests:** `tests/launch.test.ts`, 15 tests:
+  - run tracker;
+  - contract roll determinism, counts and eligibility;
+  - `contractMet` and payout;
+  - 30–50 achievements with unique ids, unlock-once-and-pay-once;
+  - test drives don't count as finishes; run-based, hidden and progress achievements;
+  - photo / replay events;
+  - trackside spots (sides, height, clear of gates), hysteresis, lens, loop.
+  - Full suite: 14 files, 128 tests.
+- **Browser (dev server and production preview):**
+  - Fern Crest autopilot run: two contracts met (+88 each).
+  - Unlocks on that finish: Off the Line, Dusk Master (rare, happytime), Sponsored and Double
+    Deal, with toasts over the finish screen.
+  - WATCH REPLAY: chase, trackside and free cameras, scrub, PHOTO → SAVE PHOTO downloads
+    `group-dusk-forest-03-<stamp>.png` with the watermark. BACK returns to the finish screen.
+  - Pause → PHOTO MODE: HUD hidden, W A S D orbit, Esc back to pause, RESUME restores the HUD.
+  - 800×450 phone: replay bar, photo bar and finish screen fit.
+  - Production preview: ACHIEVEMENTS lists 48; a replay plays and returns. No console errors.
+
+### Open / for a human
+- **Covers:** the engine-rendered covers in `store/` meet the format rules. A designer pass
+  (stronger car lighting, livery readability) would still help click-through, and
+  CrazyGames supports A/B testing covers after launch.
+- **Preview videos** (15–20 s, landscape and portrait 1080p, no sound) are not made yet. The
+  replay's trackside and free cameras are a good source: record at 60 fps on a real GPU.
+- **Photo download inside the CrazyGames iframe:** depends on the iframe allowing downloads.
+  The game can only start the download, so its toast says "Photo download started." Check
+  that a file arrives in the platform's preview tool before launch.
+- **Achievement balance:** the reward coins (50–1000) are first guesses; check them against
+  playtest economy data.
+

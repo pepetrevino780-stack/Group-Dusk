@@ -25,6 +25,7 @@ export class CarVisual {
   readonly built: BuiltCar;
   private readonly wheelNodes: THREE.Object3D[];
   private readonly wheelBaseY: number[];
+  private readonly wheelRadius: number[];
   private readonly extraGeometries: THREE.BufferGeometry[] = [];
   private readonly decor: CarDecor;
   private look: CarLook;
@@ -38,6 +39,7 @@ export class CarVisual {
     this.wheelNodes = [n.wheel_FL, n.wheel_FR, n.wheel_RL, n.wheel_RR];
     const def = getCarDef(carId);
     this.wheelBaseY = def.wheels.map((w) => w.pos.y);
+    this.wheelRadius = def.wheels.map((w) => w.radius);
     this.decor = new CarDecor(carId, n);
     this.applyLook(look);
   }
@@ -106,6 +108,15 @@ export class CarVisual {
   setPose(pos: THREE.Vector3, quat: THREE.Quaternion): void {
     this.root.position.copy(pos);
     this.root.quaternion.copy(quat);
+  }
+
+  /** Replay pose for the wheels: front steer angle (rad) and rolled distance (m). */
+  setWheelPose(steer: number, rolledM: number): void {
+    for (let i = 0; i < 4; i++) {
+      const node = this.wheelNodes[i];
+      if (!node) continue;
+      node.rotation.set(0, i < 2 ? steer : 0, -rolledM / (this.wheelRadius[i] ?? 0.36));
+    }
   }
 
   dispose(): void {

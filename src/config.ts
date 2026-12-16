@@ -629,6 +629,61 @@ export const CONFIG = {
     key: 'group-dusk-save',
     debounceS: 2,
   },
+  // Sponsor contracts (section 13.8).
+  contracts: {
+    jumpAirS: 0.6, // a "big jump" lands after at least this much air time
+    jumpsTarget: 3,
+    topSpeedKmh: [110, 125, 140] as readonly number[], // by stage tier
+    twoContractsChance: 0.5, // otherwise one contract
+    bonusFrac: 0.5, // +50% coins per fulfilled contract
+  },
+  achievements: {
+    medalsSome: 20,
+    medalsMany: 40,
+    restarts: 10, // "Never Give Up": restarts before the finish
+    shopItems: 10,
+    coinsHeld: 10_000,
+    bigAirS: 1.0,
+    flyerJumps: 5, // big jumps (contracts.jumpAirS) in one stage
+    tonKmh: 160,
+    vmaxKmh: 190,
+    handbrakeUses: 20,
+    scrapParts: 3,
+    toastS: 3.2, // each achievement toast
+    toastMax: 3, // more unlocks at once collapse into "+N more"
+    gapS: 0.3, // pause between queued toasts
+  },
+  /** Replay + photo mode (section 13.8). */
+  replay: {
+    speeds: [1, 0.5, 0.25] as readonly number[],
+    endHoldS: 1.5, // hold on the last frame, then loop from GO
+    tracksideSpacingM: 140, // fixed trackside cameras along the stage
+    tracksideSideM: 3, // beyond the road edge (trees are kept 4 m clear of it)
+    tracksideHeightM: 3.2,
+    tracksideGateClearM: 20, // no trackside camera this close to a checkpoint gate
+    tracksideSwitchM: 6, // a nearer camera must be this much closer to take over
+    tracksideFrameM: 5, // keep about this much of the scene in frame around the car
+    tracksideFov: [14, 55] as readonly number[], // min / max (deg)
+    lookHeightM: 0.6,
+    uiHz: 10, // timeline label refresh
+  },
+  orbit: {
+    distM: [3, 30] as readonly number[],
+    pitch: [-0.05, 1.35] as readonly number[], // rad
+    startDistM: 8,
+    maxStartFactor: 1.5, // entering free cam from further away starts at startDistM x this
+    dragRadPerPx: 0.006,
+    wheelZoom: 0.0015, // per wheel delta unit
+    keyRadPerS: 1.6,
+    keyZoomPerS: 1.2, // fraction of the distance per second
+    smoothK: 12,
+  },
+  photo: {
+    watermark: 'GROUP DUSK',
+    watermarkHeightFrac: 0.06, // of the image height
+    marginFrac: 0.025,
+    opacity: 0.85,
+  },
   ads: {
     firstAdAfterS: 120,
     midgameSpacingS: 180,

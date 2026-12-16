@@ -92,6 +92,17 @@ html.cb { --ui-ahead: #3d9bff; --ui-behind: #ff9a2e; }
 .start-card h1 { font-size: 30px; letter-spacing: 0.12em; }
 .start-card .gd-btn { font-size: 24px; padding: 14px 40px; }
 
+/* Sponsor contracts (pre-stage list, finish table) */
+.contracts { display: flex; flex-direction: column; gap: 6px; }
+.contract { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; padding: 8px 12px; border: 2px dashed var(--ui-edge); font-size: 0.9em; }
+.contract b { color: var(--ui-cyan); letter-spacing: 0.08em; }
+.contract .pay { margin-left: auto; color: var(--ui-edge); font-size: 0.85em; }
+table.contracts { font-size: 0.85em; border-collapse: collapse; }
+table.contracts td { padding: 2px 8px; font-family: 'Russo One', system-ui, sans-serif; }
+table.contracts .mark { font-size: 1.2em; }
+table.contracts tr.met .mark, table.contracts tr.met .pay { color: var(--ui-ahead); }
+table.contracts tr.miss { opacity: 0.7; }
+
 /* Dialogs (pause, crash, settings modal) */
 .dialog { padding: 22px 28px; display: flex; flex-direction: column; gap: 14px; min-width: min(380px, 90vw); max-width: 92vw; max-height: 90vh; overflow-y: auto; box-sizing: border-box; }
 .dialog.wide { width: min(760px, 94vw); }
@@ -201,3 +212,55 @@ html.cb { --ui-ahead: #3d9bff; --ui-behind: #ff9a2e; }
 @keyframes gd-spin { to { transform: rotate(360deg); } }
 .gd-toast { position: fixed; left: 50%; bottom: max(24px, env(safe-area-inset-bottom)); transform: translate(-50%, 20px); z-index: 95; padding: 10px 18px; background: #1a1030; border: 3px solid var(--ui-ink, #fff4e0); color: #fff4e0; font: 700 14px 'Russo One', sans-serif; opacity: 0; transition: opacity 0.2s, transform 0.2s; pointer-events: none; max-width: 90vw; text-align: center; }
 .gd-toast.on { opacity: 1; transform: translate(-50%, 0); }
+
+/* ---------- Achievement toast (top centre; never while driving) ---------- */
+.gd-ach { position: fixed; left: 50%; top: max(14px, env(safe-area-inset-top)); transform: translate(-50%, -16px); z-index: 96; display: flex; align-items: center; gap: 12px; padding: 8px 16px; background: #1a1030; border: 3px solid #ffd166; box-shadow: 0 4px 0 #0b0618; color: #fff4e0; font: 700 14px 'Russo One', sans-serif; opacity: 0; transition: opacity 0.2s, transform 0.2s; pointer-events: none; max-width: 92vw; white-space: nowrap; }
+.gd-ach.on { opacity: 1; transform: translate(-50%, 0); }
+.gd-ach .head { color: #ffd166; font-size: 11px; letter-spacing: 0.08em; }
+.gd-ach .name { font-size: 16px; overflow: hidden; text-overflow: ellipsis; }
+.gd-ach .coins { color: #ffd166; }
+
+/* ---------- Achievements screen ---------- */
+.ach-summary { display: flex; gap: 16px; align-items: baseline; flex-wrap: wrap; }
+.ach-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px; margin-top: 10px; }
+.ach { display: grid; grid-template-columns: 34px 1fr auto; gap: 2px 10px; align-items: center; padding: 8px 10px; background: rgba(255, 244, 224, 0.06); border: 2px solid rgba(255, 244, 224, 0.18); }
+.ach .icon { grid-row: span 2; width: 30px; height: 30px; display: grid; place-items: center; font-size: 18px; border: 2px solid currentColor; transform: rotate(45deg); }
+.ach .icon span { transform: rotate(-45deg); }
+.ach b { font-size: 14px; }
+.ach .desc { grid-column: 2; font-size: 12px; opacity: 0.8; }
+.ach .rw { grid-row: span 2; font-size: 12px; opacity: 0.85; }
+.ach.got { border-color: #ffd166; background: rgba(255, 209, 102, 0.1); }
+.ach.got .icon { color: #ffd166; }
+.ach.locked { opacity: 0.6; }
+.ach.locked .icon { color: rgba(255, 244, 224, 0.5); }
+.ach.rare.got { box-shadow: inset 0 0 0 1px #ff6fb5; }
+
+/* ---------- Replay + photo mode (modal over the 3D view, no dimming) ---------- */
+.gd-screen.modal.clear { background: none; justify-content: flex-end; }
+.replay-tag { position: absolute; left: max(16px, env(safe-area-inset-left)); top: max(14px, env(safe-area-inset-top)); font-size: 15px; letter-spacing: 0.2em; color: #ff5e9c; text-shadow: 2px 2px 0 #1a1030; pointer-events: none; }
+.replay-bar, .photo-bar { display: flex; flex-direction: column; gap: 8px; align-items: center; padding: 10px 14px; background: #1a1030d9; max-width: min(980px, 100%); box-sizing: border-box; }
+.replay-line { display: flex; align-items: center; gap: 12px; width: 100%; }
+.replay-time { font-family: 'DSEG7', monospace; font-size: 14px; white-space: nowrap; min-width: 17ch; }
+.replay-scrub { flex: 1; accent-color: #ffd166; min-height: 28px; }
+.replay-btns { justify-content: center; }
+.replay-btns .gd-btn, .photo-bar .gd-btn { min-height: 44px; padding: 6px 14px; font-size: 0.85em; }
+body.gd-photo .hud, body.gd-photo .hood-overlay, body.gd-photo .gd-ach, body.gd-photo .gd-touch, body.gd-photo .tut-prompt { display: none !important; }
+@media (max-height: 520px) {
+  .replay-bar, .photo-bar { padding: 6px 10px; gap: 4px; }
+  .replay-hint { display: none; }
+}
+
+/* Finish screen on short (landscape phone) screens: compact, buttons stay in view. */
+@media (max-height: 520px) {
+  .finish { padding: 10px 18px; gap: 5px; max-height: 96vh; }
+  .finish h2 { font-size: 14px; }
+  .finish .ftime { font-size: 30px; }
+  .finish .medal { font-size: 16px; }
+  .finish table { font-size: 12px; }
+  .finish td { padding: 0 8px; }
+  .finish .fbtns { position: sticky; bottom: -10px; margin: 0 -18px -10px; padding: 6px 18px 10px; width: calc(100% + 36px); box-sizing: border-box; gap: 6px; background: #1a1030; z-index: 1; }
+  .finish .fbtns .gd-btn { min-height: 40px; padding: 4px 10px; font-size: 0.8em; }
+  .finish table.contracts td { padding: 0 6px; }
+  .finish table.contracts .mark { font-size: 1em; }
+  .finish .fcoins { font-size: 12px; }
+}

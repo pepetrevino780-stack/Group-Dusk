@@ -9,6 +9,8 @@ import { newlyUnlockedCars, type ProgressView } from './progression';
 import { completeRallyStage, dailyRallyBestKey, rallyFinished, type CarDamageSnapshot } from './daily';
 import { recordResult } from './challenge';
 import { grantEarned } from './shop';
+import { contractBonus, contractMet, type Contract } from './contracts';
+import type { RunStats } from './runStats';
 
 export type GameMode = 'career' | 'timeAttack' | 'dailyRecord' | 'dailyRally' | 'challenge';
 
@@ -32,6 +34,14 @@ export interface AppliedResult {
   /** Daily Rally only: rally total after this stage, and whether the rally is complete. */
   rallyTotalMs: number | null;
   rallyDone: boolean;
+  /** Sponsor contracts of this run and what each paid. */
+  contracts: ContractResult[];
+}
+
+export interface ContractResult {
+  contract: Contract;
+  met: boolean;
+  coins: number;
 }
 
 export function progressView(s: SaveData): ProgressView {
@@ -54,6 +64,7 @@ function base(): AppliedResult {
     tierCompleted: null,
     rallyTotalMs: null,
     rallyDone: false,
+    contracts: [],
   };
 }
 
@@ -136,6 +147,22 @@ export function applyChallenge(s: SaveData, tier: number, race: number, won: boo
   if (out.rewardItem && grantEarned(s.shop, out.rewardItem)) r.rewardItem = out.rewardItem;
   unlockCars(s, r);
   return r;
+}
+
+/** Plain finish reward of a stage (finish coins x tier), the floor for contract bonuses. */
+export function stageFinishReward(def: StageDef): number {
+  return CONFIG.economy.finishCoins * (CONFIG.economy.tierMul[def.tier - 1] ?? 1);
+}
+
+/** Sponsor contracts (section 13.8): each fulfilled one pays +50% of this finish's coins. */
+export function applyContracts(s: SaveData, r: AppliedResult, contracts: readonly Contract[], run: RunStats, def: StageDef): void {
+  const base = r.coins;
+  for (const c of contracts) {
+    const met = contractMet(c, run);
+    const coins = met ? contractBonus(base, stageFinishReward(def)) : 0;
+    if (met) pay(s, r, `Contract: ${c.sponsor}`, coins);
+    r.contracts.push({ contract: c, met, coins });
+  }
 }
 
 /** Rewarded "2x coins" on the finish screen: pays this finish's coins once more. */

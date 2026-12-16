@@ -11,6 +11,8 @@ npm run typecheck  # tsc --noEmit
 npm test           # vitest
 npm run build      # production build into dist/ (relative paths)
 npm run lint       # typecheck + hard-rule checks (brands, paths, any, RNG)
+npm run size       # initial-download budget (< 20 MB)
+node scripts/cover.mjs   # store covers into store/ (needs the dev server on :5173)
 ```
 
 The full technical spec lives in [CLAUDE.md](CLAUDE.md); decisions and deviations in
