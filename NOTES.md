@@ -891,3 +891,8 @@ rays use membership CAR / filter WORLD.
   layer used to swallow the drag). Kit flares are clearly different from stock and push the drawn
   wheels out; parts identical to stock on a car are not offered (`sameAsStock`). Nitro has its own row
   in UPGRADES.
+- **Race map** (`ui/minimap.ts`) replaces the road-ahead strip: heading-up road, colour = corner
+  tightness, checkpoint bars, rivals in their paint with their place, distance to the next checkpoint
+  and a start-to-finish bar.
+- **Racing bonuses** (`applyRunBonuses`): 2 coins per second in 1st (max 60) and 40 for no crash / no
+  respawn, x tier, in any race with real rivals. Shown live under the timer.

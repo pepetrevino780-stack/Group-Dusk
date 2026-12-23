@@ -642,10 +642,8 @@ export const CONFIG = {
     aiStuckS: 2.5, // AI only: respawn after this long nearly stopped (section 13.6)
     aiStuckSpeed: 1.0,
   },
+  minimap: { w: 190, h: 176, barH: 22, hz: 24, metresPerPx: 0.5, speedMetresPerPx: 0.32, aheadM: 330, tightCurv: 0.022, easyCurv: 0.009 },
   hud: {
-    stripHz: 10,
-    stripAheadM: 300,
-    stripLateralM: 60, // half-height of the strip in metres of lateral offset
     tachoSteps: 64, // tacho arc redraws only when the step changes
   },
   ai: {
@@ -680,6 +678,10 @@ export const CONFIG = {
     finishCoins: 50,
     firstFinishCoins: 160, // once per stage (x tierMul): the first new car comes after 2-4 races
     medalBonus: { none: 0, bronze: 25, silver: 50, gold: 100, author: 150 },
+    leadCoinsPerS: 2, // per second in 1st place (x tierMul) ...
+    leadCoinsMax: 60, // ... up to this
+    cleanCoins: 40, // no crash and no respawn (x tierMul)
+    cleanMaxHitN: 450_000, // rubbing and small taps (< ~28 km/h into a wall) are not a crash
     placeCoins: [80, 50, 30], // Career, racing the pack: 1st, 2nd, 3rd (x tierMul)
     tierMul: [1, 2, 3],
     upgradeBase: 250,

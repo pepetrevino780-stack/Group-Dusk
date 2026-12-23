@@ -42,7 +42,8 @@ import { GhostCar } from './ghostCar';
 import { MEDAL_RANK, medalFor, ticksToMs } from './medals';
 import { Tutorial, tutorialSteps } from './tutorial';
 import type { Opponent } from './ai/opponent';
-import { RunTracker, type RunStats, type RunTick } from './runStats';
+import { RunTracker, cleanRun, leadCoins, type RunStats, type RunTick } from './runStats';
+import type { MapCar, MapView } from '../ui/minimap';
 import type { Rival } from './challenge';
 import type { CarDamageSnapshot } from './daily';
 import type { GameMode } from './results';
@@ -215,7 +216,8 @@ export class RaceSession {
   private tutorialOverlay: TutorialOverlay | null = null;
   private readonly gated: InputState = emptyInput();
   private readonly hudCar: HudCar = { x: 0, z: 0, fx: 1, fz: 0, speed: 0, gear: 1, rpmNorm: 0 };
-  private readonly rivalMarks: Array<{ x: number; z: number }> = [];
+  private readonly mapCars: MapCar[] = [];
+  private readonly mapView: MapView = { x: 0, z: 0, fx: 1, fz: 0, speed: 0, s: 0, u: 0, place: 1, nextGate: 0 };
   private lastCrashTick = Number.NEGATIVE_INFINITY;
   private carSound: CarSound | null = null;
   /** Photo mode (from pause): the translucent PB ghost would cover the car, so it hides. */
@@ -290,9 +292,9 @@ export class RaceSession {
       const pose = o.ghost ? st.spawn : (grid[slot++] ?? st.spawn);
       this.opponents.push(new OpponentClass({ pw, stage: st, scene: rc.scene, rival: o.rival, setup: o.setup, gripUse: o.gripUse, tier: o.tier, seed: o.seed, ghost: o.ghost, grid: pose, rubber: o.rubber ?? false, nitro: opts.nitro, dust: density * 0.3 }));
       this.passSide.push(0);
-      this.rivalMarks.push({ x: 0, z: 0 });
+      this.mapCars.push({ x: 0, z: 0, u: 0, place: 0, color: o.setup.look.primary });
     }
-    this.hud.setRivalMarks(this.rivalMarks);
+    this.hud.map.setCars(this.mapCars);
     if (opts.tutorial) this.startTutorial();
     this.camTarget = { object: this.visual.root, eye: this.visual.node('seat_eye'), speed: 0, vel: this.vehicle.vel, accel: 0, yawRate: 0, rough: 0, boost: 0 };
     this.pack.push({ u: 0, lat: 0, speed: 0 });
@@ -574,6 +576,7 @@ export class RaceSession {
     rt.hitN = this.damage.events.maxForce;
     rt.respawned = e.respawned;
     rt.autoRight = e.respawned && this.race.lastRespawnReason === 'autoRight';
+    rt.leading = this.hasRealRivals && this.leaderU <= this.playerU && !this.opponents.some((o) => !o.ghost && o.finished);
     rt.handbrake = this.gated.handbrake && this.race.running;
     if (!this.finished || e.finished) this.runStats.tick(rt);
     if (e.gate >= 0) this.onGate(e.gate);
@@ -811,6 +814,23 @@ export class RaceSession {
     }
   }
 
+  private get hasRealRivals(): boolean {
+    return this.opponents.some((o) => !o.ghost);
+  }
+
+  /** Place number of every rival for the map (finished cars keep their order). */
+  private rankMap(): void {
+    for (let i = 0; i < this.mapCars.length; i++) {
+      const o = this.opponents[i];
+      const m = this.mapCars[i];
+      if (!o || !m) continue;
+      let place = 1;
+      for (const q of this.opponents) if (q !== o && (o.finished ? q.finished && q.finishTick < o.finishTick : q.finished || q.u > o.u)) place++;
+      if (this.finished ? !o.finished || this.playerFinishTick < o.finishTick : !o.finished && this.playerU >= o.u) place++;
+      m.place = place;
+    }
+  }
+
   /** Damage view: part colours and what the damage costs right now. */
   private showDamage(): void {
     const d = this.damage;
@@ -878,13 +898,15 @@ export class RaceSession {
     this.damageVisual.update(alpha);
     for (let i = 0; i < this.opponents.length; i++) {
       const o = this.opponents[i];
-      const m = this.rivalMarks[i];
+      const m = this.mapCars[i];
       if (!o || !m) continue;
       o.render(alpha, dt * scale);
       this.passBy(i, o);
       m.x = o.position.x;
       m.z = o.position.z;
+      m.u = o.u;
     }
+    this.rankMap();
     this.dust.update(dt * scale, v);
     this.carFx.update(dt * scale, v, this.visual.built.sprung, this.visual.built.exhaust);
     this.stage.visual.roadside.update(dt * scale, v.currPos);
@@ -927,6 +949,19 @@ export class RaceSession {
     hc.rpmNorm = v.rpmNorm;
     this.hud.setTime(this.race.timeMs);
     this.hud.update(dt, hc, this.race.progress.s);
+    const mv = this.mapView;
+    mv.x = hc.x;
+    mv.z = hc.z;
+    mv.fx = hc.fx;
+    mv.fz = hc.fz;
+    mv.speed = hc.speed;
+    mv.s = this.race.progress.s;
+    mv.u = this.playerU;
+    mv.nextGate = this.finished ? this.stage.physics.data.gates.length - 1 : this.race.tracker.next;
+    this.hud.map.update(dt, mv);
+    const st = this.runStats.stats;
+    const mul = CONFIG.economy.tierMul[this.stage.params.def.tier - 1] ?? 1;
+    this.hud.setBonus(this.hasRealRivals ? leadCoins(st.leadS) * mul : null, CONFIG.economy.cleanCoins * mul, cleanRun(st));
     this.updatePosition(dt);
     if (!this.finished && this.race.running) this.coDriver.update(this.stage.physics.data.notes, this.race.progress.s, v.speed);
     if (this.finishShowIn >= 0) this.finishShowIn -= dt;

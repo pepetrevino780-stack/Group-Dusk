@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { CONFIG } from '../src/config';
 import { RunTracker, newRunStats, type RunStats, type RunTick } from '../src/game/runStats';
 import { SPONSORS, contractBonus, contractMet, contractText, pickContracts, type Contract } from '../src/game/contracts';
-import { applyContracts, applyStageResult, stageFinishReward } from '../src/game/results';
+import { applyContracts, applyRunBonuses, applyStageResult, stageFinishReward } from '../src/game/results';
 import { defaultSave } from '../src/core/save';
 import { CAREER_IDS, getStage } from '../src/stage/stages';
 import { ACHIEVEMENTS, evaluateAchievements, unlockedCount, type FinishInfo } from '../src/game/achievements';
@@ -234,5 +234,25 @@ describe('replay planning', () => {
     expect(advanceReplay(10, 0.5, 0.5, 60)).toBeCloseTo(10.25);
     expect(advanceReplay(60, 0.1, 1, 60)).toBeCloseTo(60.1);
     expect(advanceReplay(60 + CONFIG.replay.endHoldS, 0.1, 1, 60)).toBe(0);
+  });
+});
+
+describe('racing bonuses', () => {
+  it('pays for time in 1st (capped) and for a run without a crash', () => {
+    const E = CONFIG.economy;
+    const def = getStage('forest-02').def;
+    const mul = E.tierMul[def.tier - 1] ?? 1;
+    const go = (over: Partial<RunStats>): number => {
+      const s = defaultSave();
+      const r = applyStageResult(s, def, def.medalTimesMs.gold, [], 4);
+      const before = s.coins;
+      applyRunBonuses(s, r, { ...newRunStats(), ...over }, def);
+      return s.coins - before;
+    };
+    expect(go({ leadS: 10 })).toBe((10 * E.leadCoinsPerS + E.cleanCoins) * mul);
+    expect(go({ leadS: 500 })).toBe((E.leadCoinsMax + E.cleanCoins) * mul);
+    expect(go({ leadS: 0, respawns: 1 })).toBe(0);
+    expect(go({ leadS: 5, maxHitN: E.cleanMaxHitN + 1 })).toBe(5 * E.leadCoinsPerS * mul);
+    expect(go({ maxHitN: E.cleanMaxHitN - 1 })).toBe(E.cleanCoins * mul); // rubbing is fine
   });
 });

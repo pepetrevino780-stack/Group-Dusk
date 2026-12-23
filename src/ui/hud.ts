@@ -1,7 +1,8 @@
-// Driving HUD (section 13.3): timer + CP counter top centre, road-ahead strip with pace-note icons
-// (10 Hz canvas), pace-note cards, split delta (sign + arrow + colour, section 25), tacho arc with
+// Driving HUD (section 13.3): timer + CP counter top centre, race map (minimap.ts), pace-note
+// cards, split delta (sign + arrow + colour, section 25), tacho arc with
 // gear and speed bottom right, countdown. DOM text is only written when the value changes.
 import './hud.css';
+import { Minimap } from './minimap';
 import { CONFIG } from '../config';
 import type { PaceNote } from '../types';
 import { formatDelta, formatTime } from '../game/medals';
@@ -9,10 +10,6 @@ import type { StageData } from '../stage/stageGen';
 
 const HUD = CONFIG.hud;
 const GLYPH: Record<PaceNote['dir'], string> = { L: '↰', R: '↱', S: '↑' };
-const STRIP_STROKES = [
-  [9, '#2b1055'],
-  [5, '#fff4e0'],
-] as const;
 const EXTRA: Record<PaceNote['extras'][number], string> = { crest: 'CREST', jump: 'JUMP', narrows: 'NARROWS', dontCut: "DON'T CUT", long: 'LONG' };
 
 export interface HudCar {
@@ -57,7 +54,6 @@ export class Hud {
   private readonly gap: HTMLDivElement;
   private readonly gapText: Text;
   private posShown = false;
-  private rivalMarks: ReadonlyArray<{ x: number; z: number }> = [];
   /** Pause button (top right). */
   onPause: (() => void) | null = null;
   private readonly cpLabel: Text;
@@ -69,9 +65,11 @@ export class Hud {
   private readonly splitArrow: Text;
   private readonly splitValue: Text;
   private splitUntil = 0;
-  private readonly strip: HTMLCanvasElement;
-  private readonly sctx: CanvasRenderingContext2D;
-  private stripAcc = 1;
+  readonly map: Minimap;
+  private readonly bonus: HTMLDivElement;
+  private readonly bonusLead: Text;
+  private readonly bonusCleanEl: HTMLSpanElement;
+  private readonly bonusClean: Text;
   private readonly noteEls: Array<{ box: HTMLDivElement; glyph: Text; sev: Text; extra: Text; note: PaceNote | null }> = [];
   private readonly tachoCanvas: HTMLCanvasElement;
   private readonly tctx: CanvasRenderingContext2D;
@@ -97,7 +95,6 @@ export class Hud {
   private readonly hintEl: HTMLDivElement;
   private hintUntil = 0;
   private respawnUntil = 0;
-  private stage: StageData | null = null;
   private notes: readonly PaceNote[] = [];
   units: 'kmh' | 'mph' = 'kmh';
   private clock = 0;
@@ -119,12 +116,11 @@ export class Hud {
     const cp = el('div', 'panel cp', board);
     this.cpLabel = new Text(el('span', '', cp, 'CP'));
     this.cpValue = new Text(el('b', '', cp, '0/0'));
-    this.strip = el('canvas', 'panel strip', top);
-    this.strip.width = 420;
-    this.strip.height = 56;
-    const sctx = this.strip.getContext('2d');
-    if (!sctx) throw new Error('2D canvas unavailable');
-    this.sctx = sctx;
+    this.map = new Minimap(this.root);
+    this.bonus = el('div', 'panel bonus', top);
+    this.bonusLead = new Text(el('span', 'lead', this.bonus));
+    this.bonusCleanEl = el('span', 'clean', this.bonus);
+    this.bonusClean = new Text(this.bonusCleanEl);
     this.gap = el('div', 'panel gap', board);
     this.gapText = new Text(this.gap);
     this.gap.style.display = 'none';
@@ -259,15 +255,18 @@ export class Hud {
     this.draftMsg.classList.toggle('on', on);
   }
 
-  /** Rival positions drawn on the road-ahead strip (array is read at 10 Hz, not copied). */
-  setRivalMarks(pts: ReadonlyArray<{ x: number; z: number }>): void {
-    this.rivalMarks = pts;
+  /** Coins being earned right now: seconds in front and the clean run. null hides the panel. */
+  setBonus(lead: number | null, clean: number, stillClean: boolean): void {
+    this.bonus.style.display = lead === null ? 'none' : '';
+    if (lead === null) return;
+    this.bonusLead.set(`LEADING +◆${lead}`);
+    this.bonusClean.set(stillClean ? `NO CRASH +◆${clean}` : 'NO CRASH: LOST');
+    this.bonusCleanEl.classList.toggle('lost', !stillClean);
   }
 
   setStage(d: StageData): void {
-    this.stage = d;
     this.notes = d.notes;
-    this.stripAcc = 1;
+    this.map.setStage(d);
   }
 
   setColorBlind(on: boolean): void {
@@ -368,11 +367,6 @@ export class Hud {
     }
     if (!this.compact) this.drawTacho(car.rpmNorm);
     this.updateNotes(distM, car.speed);
-    this.stripAcc += dt;
-    if (this.stripAcc >= 1 / HUD.stripHz) {
-      this.stripAcc = 0;
-      this.drawStrip(car, distM);
-    }
   }
 
   private updateNotes(distM: number, speed: number): void {
@@ -441,113 +435,6 @@ export class Hud {
     g.beginPath();
     g.arc(cx, cy, r + 10, a0, a1);
     g.stroke();
-  }
-
-  private drawStrip(car: HudCar, distM: number): void {
-    const g = this.sctx;
-    const W = this.strip.width;
-    const H = this.strip.height;
-    g.clearRect(0, 0, W, H);
-    g.fillStyle = '#1a1030d9';
-    g.fillRect(0, 0, W, H);
-    const d = this.stage;
-    if (!d) return;
-    const pad = 14;
-    const ahead = HUD.stripAheadM;
-    const sx = (W - pad * 2) / ahead;
-    const sy = (H / 2 - 6) / CONFIG.hud.stripLateralM;
-    this.sCar = car;
-    this.sx = sx;
-    this.sy = sy;
-    this.sPad = pad;
-    this.sH = H;
-    // Find the first sample at distM (samples are ~1.5 m apart).
-    let i0 = Math.max(0, Math.min(d.count - 1, Math.round(distM / CONFIG.stage.sampleM)));
-    while (i0 > 0 && (d.dist[i0] ?? 0) > distM) i0--;
-    g.lineJoin = 'round';
-    g.lineCap = 'round';
-    for (const [w, c] of STRIP_STROKES) {
-      g.lineWidth = w;
-      g.strokeStyle = c;
-      g.beginPath();
-      let first = true;
-      for (let i = i0; i < d.count; i += 2) {
-        if ((d.dist[i] ?? 0) > distM + ahead) break;
-        const x = this.px(d, i);
-        const y = Math.max(4, Math.min(H - 4, this.py(d, i)));
-        if (first) g.moveTo(x, y);
-        else g.lineTo(x, y);
-        first = false;
-      }
-      g.stroke();
-    }
-    // Gates (ticks) and pace-note icons on the strip.
-    g.font = "12px 'Russo One', sans-serif";
-    g.textAlign = 'center';
-    g.textBaseline = 'middle';
-    for (const gi of d.gates) {
-      const s = d.dist[gi] ?? 0;
-      if (s < distM || s > distM + ahead) continue;
-      g.fillStyle = '#ffb04a';
-      g.fillRect(this.px(d, gi) - 2, 4, 4, H - 8);
-    }
-    for (const n of this.notes) {
-      if (n.distanceM < distM) continue;
-      if (n.distanceM > distM + ahead) break;
-      let i = Math.round(n.distanceM / CONFIG.stage.sampleM);
-      i = Math.max(0, Math.min(d.count - 1, i));
-      const x = this.px(d, i);
-      const y = Math.max(12, Math.min(H - 12, this.py(d, i)));
-      g.fillStyle = n.severity <= 2 ? '#ff5a8a' : n.severity <= 4 ? '#ffb04a' : '#fff4e0';
-      g.fillRect(x - 13, y - 9, 26, 18);
-      g.fillStyle = '#1a1030';
-      g.fillText(`${GLYPH[n.dir]}${n.severity}`, x, y + 1);
-    }
-    // Rivals.
-    for (const r of this.rivalMarks) {
-      const c = this.sCar;
-      const fwd = (r.x - c.x) * c.fx + (r.z - c.z) * c.fz;
-      if (fwd < -4 || fwd > ahead) continue;
-      const x = pad + fwd * sx;
-      const y = Math.max(8, Math.min(H - 8, H / 2 + ((r.x - c.x) * -c.fz + (r.z - c.z) * c.fx) * sy));
-      g.fillStyle = '#2de2e6';
-      g.strokeStyle = '#1a1030';
-      g.lineWidth = 2;
-      g.beginPath();
-      g.moveTo(x, y - 7);
-      g.lineTo(x + 7, y);
-      g.lineTo(x, y + 7);
-      g.lineTo(x - 7, y);
-      g.closePath();
-      g.fill();
-      g.stroke();
-    }
-    // Car marker.
-    g.fillStyle = '#ff5a8a';
-    g.beginPath();
-    g.moveTo(pad + 7, H / 2);
-    g.lineTo(pad - 5, H / 2 - 6);
-    g.lineTo(pad - 5, H / 2 + 6);
-    g.closePath();
-    g.fill();
-  }
-
-  private sCar: HudCar = { x: 0, z: 0, fx: 1, fz: 0, speed: 0, gear: 1, rpmNorm: 0 };
-  private sx = 1;
-  private sy = 1;
-  private sPad = 0;
-  private sH = 0;
-
-  /** Strip x of sample i: forward distance from the car. */
-  private px(d: StageData, i: number): number {
-    const c = this.sCar;
-    return this.sPad + (((d.pos[i * 3] ?? 0) - c.x) * c.fx + ((d.pos[i * 3 + 2] ?? 0) - c.z) * c.fz) * this.sx;
-  }
-
-  /** Strip y of sample i: lateral offset (car's horizontal right = down). */
-  private py(d: StageData, i: number): number {
-    const c = this.sCar;
-    return this.sH / 2 + (((d.pos[i * 3] ?? 0) - c.x) * -c.fz + ((d.pos[i * 3 + 2] ?? 0) - c.z) * c.fx) * this.sy;
   }
 
   dispose(): void {

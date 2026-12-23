@@ -21,7 +21,11 @@
 .hud .pos span { font-size: 0.9em; }
 .hud .gap { font-size: 0.8em; padding: 4px 10px; letter-spacing: 0.06em; border-left: 0; display: flex; align-items: center; min-width: 7.5em; justify-content: center; }
 .hud .hud-pause { position: absolute; top: max(10px, env(safe-area-inset-top)); right: max(10px, env(safe-area-inset-right)); min-width: 56px; min-height: 56px; padding: 0; font-size: 20px; pointer-events: auto; }
-.hud .strip { display: block; width: 420px; height: 56px; max-width: 70vw; }
+.hud .map { position: absolute; left: max(14px, env(safe-area-inset-left)); top: max(10px, env(safe-area-inset-top)); width: 190px; box-sizing: content-box; }
+.hud .map canvas { display: block; width: 100%; }
+.hud .map .next { font-size: 0.78em; letter-spacing: 0.05em; text-align: center; padding: 3px 4px; background: #2de2e6; color: #1a1030; white-space: nowrap; }
+.hud .bonus { display: flex; gap: 14px; padding: 4px 12px; font-size: 0.78em; letter-spacing: 0.05em; white-space: nowrap; color: #ffd166; }
+.hud .bonus .clean { color: var(--ahead); } .hud .bonus .clean.lost { color: #b9aed0; text-decoration: line-through; }
 .hud .split { font-family: 'DSEG7', monospace; font-weight: 700; font-size: 1.3em; padding: 4px 10px; opacity: 0; transition: opacity 0.2s; }
 .hud .split.on { opacity: 1; }
 .hud .split.ahead { color: var(--ahead); border-color: var(--ahead); }
@@ -86,7 +90,9 @@
 .hud.compact { font-size: calc(12px * var(--hud-scale)); }
 .hud.compact .head { position: relative; display: flex; justify-content: center; }
 .hud.compact .timer { font-size: 1.7em; min-width: 7.2em; padding: 4px 8px 3px; }
-.hud.compact .strip { width: 300px; height: 44px; }
+.hud.compact .map { width: 116px; top: calc(max(10px, env(safe-area-inset-top)) + 88px); border-width: 2px; }
+.hud.compact .map .next { font-size: 0.72em; }
+.hud.compact .bonus { padding: 2px 8px; }
 .hud.compact .split { position: absolute; top: calc(100% + 4px); left: 50%; transform: translateX(-50%); z-index: 1; white-space: nowrap; }
 .hud.compact .notes { top: calc(max(10px, env(safe-area-inset-top)) + 106px * var(--hud-scale)); }
 .hud.compact .tacho { top: max(10px, env(safe-area-inset-top)); bottom: auto; right: calc(max(10px, env(safe-area-inset-right)) + 132px); width: auto; height: 56px; transform: none; background: var(--hud-panel); border: 3px solid var(--hud-edge); box-shadow: 4px 4px 0 #00000066; padding: 0 10px; box-sizing: border-box; }
@@ -98,7 +104,7 @@
 .hud.compact .legacy { top: calc(max(10px, env(safe-area-inset-top)) + 64px); right: max(10px, env(safe-area-inset-right)); }
 @media (max-width: 760px), (max-height: 480px) {
   .hud { font-size: calc(12px * var(--hud-scale)); }
-  .hud .strip { width: 300px; height: 44px; }
+  .hud:not(.compact) .map { width: 140px; }
   .hud:not(.compact) .tacho { transform: scale(0.75); transform-origin: 100% 100%; }
   .hud:not(.compact) .nitro { width: 142px; bottom: calc(max(14px, env(safe-area-inset-bottom)) + 130px); }
 }

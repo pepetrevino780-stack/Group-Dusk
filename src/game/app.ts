@@ -33,7 +33,7 @@ import type { GaragePreview } from '../ui/garagePreview';
 import { RaceSession, type GhostChoice, type LoadedStage, type OpponentSpec, type RaceResult } from './session';
 import { track } from './analytics';
 import { canShowMidgame, newAdClock, noteMidgame, type AdClock } from './adPolicy';
-import { applyChallenge, applyContracts, applyDailyRallyStage, applyDailyRecord, applyStageResult, type AppliedResult, type GameMode } from './results';
+import { applyChallenge, applyContracts, applyDailyRallyStage, applyDailyRecord, applyRunBonuses, applyStageResult, type AppliedResult, type GameMode } from './results';
 import { pickContracts, type Contract } from './contracts';
 import { hashCombine } from '../core/rng';
 import { challengeRace } from './challenge';
@@ -713,6 +713,7 @@ export class App {
           break;
       }
     }
+    if (applied && r.rivals.length > 0) applyRunBonuses(s, applied, r.run, def);
     if (applied && plan.contracts.length > 0) applyContracts(s, applied, plan.contracts, r.run, def);
     const medal = applied?.medal ?? medalFor(r.timeMs, def.medalTimesMs);
     track('stage_finish', { stageId: def.id, timeMs: r.timeMs, medal, improved: applied?.improved ?? false, restartsBeforeFinish: r.restarts });
