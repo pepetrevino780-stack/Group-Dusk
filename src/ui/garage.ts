@@ -7,7 +7,7 @@ import { CAR_IDS, PART_IDS, type CarId, type KitSlot, type CarLook, type CarSetu
 import type { App } from '../game/app';
 import type { Screen } from './router';
 import { button, h } from './dom';
-import { KIT_SLOTS, kitOption } from '../car/kit';
+import { KIT_SLOTS, kitOption, sameAsStock } from '../car/kit';
 import { carPrice } from '../game/progression';
 import { nextUpgradeCost, performanceClass, performanceRating, trySpend, nitroPrice } from '../game/economy';
 import { upgradeMultipliers, clampLevel } from '../car/upgrades';
@@ -78,6 +78,7 @@ export function garage(app: App, tab: GarageTab): Screen {
       else if (tab === 'upgrades') upgradesTab(app, body);
       else if (tab === 'body') bodyTab(app, body);
       else paintTab(app, body);
+      h('div', 'spin-hint', app.mobile ? 'DRAG TO TURN · PINCH TO ZOOM' : 'DRAG TO TURN · SCROLL TO ZOOM', root);
       app.showGarageView(s.selectedCar, app.setupFor(s.selectedCar), newPreview);
       // Focus the first control of the tab body rather than the tabs.
       (body.querySelector<HTMLElement>('button.current') ?? body.querySelector<HTMLElement>('button:not([disabled])'))?.setAttribute('data-autofocus', '');
@@ -177,6 +178,16 @@ function upgradesTab(app: App, body: HTMLElement): void {
   if (!st) return;
   h('div', 'car-info', `${getCarDef(id).name.toUpperCase()} · ${rating(st)}`, body);
   const list = h('div', 'gd-col', '', body);
+  // Nitro: one bottle for every car
+  const nr = h('div', `upg nitro-row${s.nitro ? ' got' : ''}`, '', list);
+  h('span', 'lbl', 'NITRO', nr);
+  const need = CONFIG.nitro.unlockRaces;
+  const open = s.races >= need;
+  h('span', 'small', s.nitro ? 'ON ALL YOUR CARS · HOLD E / SHIFT' : open ? 'A HARD KICK OF SPEED' : `FINISH ${need} RACES TO UNLOCK (${s.races}/${need})`, nr);
+  const np = open ? nitroPrice(s.coins) : CONFIG.nitro.price;
+  button(nr, s.nitro ? '✓ FITTED' : open ? `BUY ◆ ${np}` : `🔒 ◆ ${np}`, () => {
+    if (buyNitro(app)) refresh(app, garage(app, 'upgrades'));
+  }, { alt: s.nitro || !open, disabled: s.nitro || !open, cls: 'small-btn' });
   for (const part of PART_IDS) {
     const lvl = clampLevel(st.upgrades[part]);
     const row = h('div', 'upg', '', list);
@@ -197,7 +208,6 @@ function upgradesTab(app: App, body: HTMLElement): void {
       refresh(app, garage(app, 'upgrades'));
     }, { alt: true, disabled: cost === null || s.coins < cost, cls: 'small-btn' });
   }
-  h('div', 'muted small', s.nitro ? 'NITRO: FITTED TO ALL YOUR CARS' : `NITRO: UNLOCKS AFTER ${CONFIG.nitro.unlockRaces} RACES`, body);
   h('h3', '', 'CHASSIS UPGRADE GOES TO', body);
   const ch = h('div', 'gd-row', '', body);
   for (const c of ['armour', 'light'] as const) {
@@ -208,6 +218,19 @@ function upgradesTab(app: App, body: HTMLElement): void {
     }, { alt: st.chassisChoice !== c });
     if (st.chassisChoice === c) b.classList.add('sel');
   }
+}
+
+function buyNitro(app: App): boolean {
+  const s = app.save.data;
+  const left = trySpend(s.coins, nitroPrice(s.coins));
+  if (s.nitro || left === null) return false;
+  s.coins = left;
+  s.nitro = true;
+  track('upgrade_buy', { carId: s.selectedCar, part: 'nitro', level: 1 });
+  app.audio.uiPurchase();
+  app.coinsChanged();
+  app.save.saveNow();
+  return true;
 }
 
 /** Forced stop after the first races: buy the nitro bottle, then back to racing. */
@@ -228,17 +251,10 @@ export function nitroShop(app: App): Screen {
       const b = s.nitro
         ? button(panel, "LET'S RACE", () => this.back(), { cls: 'big' })
         : button(panel, `FIT NITRO  ◆ ${price}`, () => {
-            const left = trySpend(s.coins, price);
-            if (left === null) return;
-            s.coins = left;
-            s.nitro = true;
-            track('upgrade_buy', { carId: id, part: 'nitro', level: 1 });
-            app.audio.uiPurchase();
-            app.coinsChanged();
-            app.save.saveNow();
-            app.router.show(nitroShop(app));
+            if (buyNitro(app)) app.router.show(nitroShop(app));
           }, { cls: 'big' });
       b.dataset['autofocus'] = '';
+      h('div', 'spin-hint', app.mobile ? 'DRAG TO TURN · PINCH TO ZOOM' : 'DRAG TO TURN · SCROLL TO ZOOM', root);
       app.showGarageView(id, app.setupFor(id), newPreview);
     },
     exit() {},
@@ -320,6 +336,7 @@ function bodyTab(app: App, body: HTMLElement): void {
     for (const it of CATALOGUE) {
       if (it.category !== 'body' || !it.value.startsWith(`${slot}:`)) continue;
       const opt = it.value.slice(slot.length + 1);
+      if (sameAsStock(id, slot, opt) && now !== opt) continue; // it would change nothing on this car
       itemButton(app, row, it, now === opt, () => fit(slot, opt));
     }
   }
@@ -537,6 +554,7 @@ export function shop(app: App, tab: ShopTab): Screen {
         h('p', 'muted small', 'Won in the Challenge ladder.', body);
         for (const it of CATALOGUE) if (it.earnedBy) itemTile(app, body, it, redraw, false);
       }
+      h('div', 'spin-hint', app.mobile ? 'DRAG TO TURN · PINCH TO ZOOM' : 'DRAG TO TURN · SCROLL TO ZOOM', root);
       app.showGarageView(s.selectedCar, app.setupFor(s.selectedCar), newPreview);
       body.querySelector<HTMLElement>('button:not([disabled])')?.setAttribute('data-autofocus', '');
     },

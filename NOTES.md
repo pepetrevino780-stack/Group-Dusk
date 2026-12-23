@@ -887,3 +887,7 @@ rays use membership CAR / filter WORLD.
   lead to `nitroShop` (garage chunk); it cannot be skipped and never costs more than the player has.
   Before that the player has no nitro and rivals do not use it either. Engine boost cut 1.75 -> 1.6.
 - First finish of a stage now pays 160 x tier, so the first new car still comes after 2-4 races.
+- Garage preview: drag to turn, wheel / pinch to zoom, spins by itself again after a pause (the menu
+  layer used to swallow the drag). Kit flares are clearly different from stock and push the drawn
+  wheels out; parts identical to stock on a car are not offered (`sameAsStock`). Nitro has its own row
+  in UPGRADES.

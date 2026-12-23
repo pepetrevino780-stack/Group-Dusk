@@ -18,7 +18,7 @@ export interface Silhouette {
   noseDrop: number; // how much the nose slopes down
   tailUp: number;
   wing: 0 | 1 | 2 | 3; // none / lip / big wing / two decks
-  flares: 'round' | 'box' | 'wide'; // rolled arches or bolted-on box arches
+  flares: 'round' | 'box' | 'rolled' | 'blister' | 'wide'; // stock round / stock box, then the three kits
   lamps: LampStyle;
   lightPod: 0 | 2 | 4; // extra round lamps on the nose
   scoop: boolean;

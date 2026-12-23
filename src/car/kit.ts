@@ -16,8 +16,8 @@ export const KIT_SLOTS: ReadonlyArray<{ id: KitSlot; label: string }> = [
 
 /** Every part: slot, option, name, price (0 = free). "stock" is always there. */
 export const KIT_PARTS: ReadonlyArray<{ slot: KitSlot; opt: string; name: string; price: number }> = [
-  { slot: 'flares', opt: 'round', name: 'Rolled arches', price: 150 },
-  { slot: 'flares', opt: 'box', name: 'Box flares', price: 250 },
+  { slot: 'flares', opt: 'round', name: 'Fat rolled arches', price: 150 },
+  { slot: 'flares', opt: 'box', name: 'Box blisters', price: 250 },
   { slot: 'flares', opt: 'wide', name: 'Bolt-on wide', price: 450 },
   { slot: 'front', opt: 'none', name: 'Clean', price: 0 },
   { slot: 'front', opt: 'splitter', name: 'Splitter', price: 200 },
@@ -59,6 +59,12 @@ export function cleanKit(x: unknown): CarKit {
   return out;
 }
 
+/** Would this part look the same as what the car came with? (Not offered then.) */
+export function sameAsStock(carId: CarId, slot: KitSlot, opt: string): boolean {
+  const norm = (s: Silhouette): string => JSON.stringify({ ...s, traits: [...s.traits].sort() });
+  return norm(kitSilhouette(carId, { [slot]: opt })) === norm(SIL[carId]);
+}
+
 export const kitKey = (kit: CarKit | undefined): string => KIT_SLOTS.map((s) => kitOption(kit, s.id)).join(',');
 
 /** The car's silhouette wearing the kit. */
@@ -72,7 +78,7 @@ export function kitSilhouette(carId: CarId, kit: CarKit | undefined): Silhouette
   };
   const s: Silhouette = { ...base };
   const o = (slot: KitSlot): string => kitOption(kit, slot);
-  if (o('flares') !== 'stock') s.flares = o('flares') as Silhouette['flares'];
+  if (o('flares') !== 'stock') s.flares = ({ round: 'rolled', box: 'blister', wide: 'wide' } as const)[o('flares') as 'wide'];
   if (o('front') !== 'stock') swap(['splitter', 'bullbar', 'aero'], o('front') === 'none' ? [] : [o('front') as Trait]);
   if (o('skirts') !== 'stock') traits.add(o('skirts') === 'blade' ? 'skirtBlade' : 'skirtColour');
   if (o('rear') !== 'stock') traits.add(o('rear') === 'diffuser' ? 'diffuser' : 'flaps');

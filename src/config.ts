@@ -437,6 +437,7 @@ export const CONFIG = {
     duckVoiceDb: -12,
   },
   garage: {
+    zoom: [0.6, 1.25], // wheel / pinch, times the distance
     // Turntable preview (ui/garagePreview.ts)
     fov: 35,
     distance: 7.5,

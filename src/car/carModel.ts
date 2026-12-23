@@ -188,7 +188,10 @@ export function buildCarModel(carId: CarId, rimId: string, rimScale: number, kit
   const c = def.cfg;
   const m = CONFIG.carModel;
   const sil = kitSilhouette(carId, kit);
-  const boxy = sil.flares !== 'round';
+  const boxy = sil.flares === 'box' || sil.flares === 'blister' || sil.flares === 'wide';
+  // Kit flares stick out further; the wheels move out with them (looks only).
+  const flareOut = { round: 0, box: 0.02, rolled: 0.085, blister: 0.1, wide: 0.115 }[sil.flares];
+  const wheelOut = flareOut > 0.05 ? flareOut * 0.6 : 0;
   const wide = sil.flares === 'wide';
   const has = (t: Trait): boolean => sil.traits.includes(t);
   const mats = createCarMaterials();
@@ -258,7 +261,7 @@ export function buildCarModel(carId: CarId, rimId: string, rimScale: number, kit
   P.in('trim').box(xf - xr - 0.2, 0.03, hw * 2 - 0.1, 0, yb + 0.05, 0);
 
   // ---- Wheel arches: dark tunnel + body-colour flare ----
-  const zOut = c.track + m.wheelWidth / 2 + (wide ? 0.075 : boxy ? 0.02 : 0);
+  const zOut = c.track + m.wheelWidth / 2 + flareOut;
   const a0 = Math.asin((yb + 0.02 - m.archY) / m.archR);
   for (const w of def.wheels) {
     const s = Math.sign(w.pos.z) || 1;
@@ -270,7 +273,9 @@ export function buildCarModel(carId: CarId, rimId: string, rimScale: number, kit
       return [Math.max(xr, Math.min(xf, x)), Math.min(y, deck(x) + (boxy ? 0.02 : 0)), s * z];
     };
     // Flare profile, from the opening out and back down to the body: (radius, share of the bulge).
-    const prof: Array<readonly [number, number]> = wide ? [[0, 0.95], [0.02, 1], [0.12, 0.97], [0.15, 0.62], [0.17, 0]] : boxy ? [[0, 0.94], [0.018, 1], [0.07, 1], [0.095, 0.8], [0.115, 0]] : [[0, 0.9], [0.015, 0.99], [0.04, 1], [0.075, 0.84], [0.115, 0.5], [0.16, 0.14], [0.19, 0]];
+    const prof: Array<readonly [number, number]> = wide ? [[0, 0.95], [0.02, 1], [0.13, 0.96], [0.16, 0.7], [0.175, -0.04]]
+      : sil.flares === 'rolled' ? [[0, 0.9], [0.014, 1.04], [0.045, 1.08], [0.066, 0.98], [0.1, 0.9], [0.14, 0.66], [0.18, 0.34], [0.215, 0.08], [0.235, -0.03]]
+      : sil.flares === 'blister' ? [[0, 1], [0.035, 1.04], [0.04, 1], [0.15, 1], [0.165, 0.94], [0.19, -0.04]] : boxy ? [[0, 0.94], [0.018, 1], [0.07, 1], [0.095, 0.8], [0.115, 0]] : [[0, 0.9], [0.015, 0.99], [0.04, 1], [0.075, 0.84], [0.115, 0.5], [0.16, 0.14], [0.19, 0]];
     const zIn = hw - 0.012;
     for (let k = 0; k < n; k++) {
       const p = pt(1, k + 0.5, 0);
@@ -281,7 +286,7 @@ export function buildCarModel(carId: CarId, rimId: string, rimScale: number, kit
         const [r1, f1] = prof[j + 1] ?? [0, 0];
         const z0 = zIn + (zOut - zIn) * f0;
         const z1 = zIn + (zOut - zIn) * f1;
-        (wide ? P.in('secondary') : shell).quad(pt(m.archR + r0, k, z0), pt(m.archR + r0, k + 1, z0), pt(m.archR + r1, k + 1, z1), pt(m.archR + r1, k, z1), [up[0] * 0.5, up[1] * 0.5, s]);
+        (wide ? P.in('secondary') : sil.flares === 'blister' && j < 2 ? P.in('trim') : sil.flares === 'rolled' && j < 3 ? P.in('secondary') : shell).quad(pt(m.archR + r0, k, z0), pt(m.archR + r0, k + 1, z0), pt(m.archR + r1, k + 1, z1), pt(m.archR + r1, k, z1), [up[0] * 0.5, up[1] * 0.5, s]);
       }
     }
     if (wide) {
@@ -294,7 +299,7 @@ export function buildCarModel(carId: CarId, rimId: string, rimScale: number, kit
     // Mud flap behind each wheel
     const front = w.pos.x > 0;
     const big = has('flaps');
-    P.in(front && !big ? 'trim' : 'secondary').box(0.02, big ? 0.34 : 0.24, m.wheelWidth + (big ? 0.08 : 0), w.pos.x - m.archR - 0.03, yb - (big ? 0.06 : 0.02), s * (c.track - 0.01), 0.12);
+    P.in(front && !big ? 'trim' : 'secondary').box(0.02, big ? 0.34 : 0.24, m.wheelWidth + (big ? 0.08 : 0), w.pos.x - m.archR - 0.03, yb - (big ? 0.06 : 0.02), s * (c.track - 0.01 + wheelOut), 0.12);
   }
   for (const s of [-1, 1]) P.in('trim').box((c.wheelX - m.archR) * 2 - 0.02, 0.07, 0.07, 0, yb + 0.03, s * (hw - 0.01)); // side skirts
   const skirtL = (c.wheelX - m.archR) * 2 - 0.06;
@@ -657,7 +662,7 @@ export function buildCarModel(carId: CarId, rimId: string, rimScale: number, kit
     const node = new THREE.Group();
     node.name = wheelNames[i] ?? 'wheel';
     node.rotation.order = 'YXZ'; // spin about the axle first, then steer about Y
-    node.position.set(w.pos.x, m.archY, w.pos.z);
+    node.position.set(w.pos.x, m.archY, w.pos.z + side * wheelOut);
     node.add(mesh(buildTyre(w.radius, m.wheelWidth), mats.tyre));
     node.add(placeRim(buildRim(rimId, mats.rim, w.radius, rimScale), side));
     root.add(node);

@@ -42,6 +42,9 @@ export class GaragePreview {
   private lastX = 0;
   private lastY = 0;
   private idle = 0;
+  private zoom = 1;
+  private pinch = 0;
+  private readonly fingers = new Map<number, [number, number]>();
   private target: HTMLElement | null = null;
 
   constructor() {
@@ -91,7 +94,9 @@ export class GaragePreview {
   attach(el: HTMLElement): void {
     this.detach();
     this.target = el;
-    el.addEventListener('pointerdown', this.onDown);
+    // On the window: the menu layer lies over the canvas and would swallow the press.
+    window.addEventListener('pointerdown', this.onDown);
+    window.addEventListener('wheel', this.onWheel, { passive: true });
     window.addEventListener('pointermove', this.onMove);
     window.addEventListener('pointerup', this.onUp);
     window.addEventListener('pointercancel', this.onUp);
@@ -99,7 +104,11 @@ export class GaragePreview {
 
   detach(): void {
     if (!this.target) return;
-    this.target.removeEventListener('pointerdown', this.onDown);
+    window.removeEventListener('pointerdown', this.onDown);
+    window.removeEventListener('wheel', this.onWheel);
+    this.fingers.clear();
+    this.dragging = false;
+    document.body.classList.remove('grabbing');
     window.removeEventListener('pointermove', this.onMove);
     window.removeEventListener('pointerup', this.onUp);
     window.removeEventListener('pointercancel', this.onUp);
@@ -107,27 +116,66 @@ export class GaragePreview {
   }
 
   private readonly onDown = (e: PointerEvent): void => {
-    if (e.target !== this.target) return; // only on the empty canvas area, not on UI
+    if (!this.onStage(e.target)) return;
+    this.fingers.set(e.pointerId, [e.clientX, e.clientY]);
+    this.pinch = this.spread();
     this.dragging = true;
+    document.body.classList.add('grabbing');
     this.lastX = e.clientX;
     this.lastY = e.clientY;
   };
   private readonly onMove = (e: PointerEvent): void => {
-    if (!this.dragging) return;
+    if (!this.dragging || !this.fingers.has(e.pointerId)) return;
+    this.fingers.set(e.pointerId, [e.clientX, e.clientY]);
+    this.idle = 0;
+    if (this.fingers.size > 1) {
+      // Two fingers: zoom
+      const d = this.spread();
+      if (this.pinch > 0 && d > 0) this.setZoom(this.zoom * (this.pinch / d));
+      this.pinch = d;
+      this.lastX = e.clientX;
+      this.lastY = e.clientY;
+      return;
+    }
     this.yaw -= (e.clientX - this.lastX) * G.dragK;
     this.pitch = Math.max(G.pitchMin, Math.min(G.pitchMax, this.pitch + (e.clientY - this.lastY) * G.dragK * 0.5));
     this.lastX = e.clientX;
     this.lastY = e.clientY;
     this.idle = 0;
   };
-  private readonly onUp = (): void => {
-    this.dragging = false;
+  private readonly onUp = (e: PointerEvent): void => {
+    if (!this.fingers.delete(e.pointerId)) return;
+    const left = this.fingers.values().next().value;
+    if (left) [this.lastX, this.lastY] = left;
+    else {
+      this.dragging = false;
+      document.body.classList.remove('grabbing');
+    }
   };
+  private readonly onWheel = (e: WheelEvent): void => {
+    if (!this.onStage(e.target)) return;
+    this.setZoom(this.zoom * Math.exp(Math.max(-60, Math.min(60, e.deltaY)) * 0.002));
+    this.idle = 0;
+  };
+
+  /** Empty space around the car: the canvas or the bare menu layer, not a panel or button. */
+  private onStage(t: EventTarget | null): boolean {
+    return t === this.target || (t instanceof Element && t.closest('.gd-screen') !== null && !t.closest('.gd-screen.modal, .gd-panel, button, input, .wallet'));
+  }
+
+  private setZoom(z: number): void {
+    this.zoom = Math.max(G.zoom[0], Math.min(G.zoom[1], z));
+  }
+
+  private spread(): number {
+    const [a, b] = [...this.fingers.values()];
+    return a && b ? Math.hypot(a[0] - b[0], a[1] - b[1]) : 0;
+  }
 
   update(dt: number, aspect: number): void {
     this.idle += dt;
     if (!this.dragging && this.idle > G.resumeSpinS) this.yaw += dt * G.spinRadS;
-    const r = G.distance;
+    const r = G.distance * this.zoom;
     // Car sits right of centre so the menu panel on the left does not cover it.
     this.camera.position.set(Math.cos(this.yaw) * Math.cos(this.pitch) * r, G.lookY + Math.sin(this.pitch) * r, Math.sin(this.yaw) * Math.cos(this.pitch) * r);
     this.camera.lookAt(0, G.lookY, 0);
