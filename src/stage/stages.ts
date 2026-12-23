@@ -3,6 +3,7 @@
 import { hashString, hashCombine } from '../core/rng';
 import { medalTimesFromAuthor } from '../game/medals';
 import type { Biome, StageDef, Surface } from '../types';
+import { IGLOO, SAWMILL, SCORPION, corkscrew, switchbacks, type PlanPoint } from './layouts';
 
 /** A piece of a hand-made layout: an arc when turnDeg is set (+ = left), else a straight. */
 export interface Piece {
@@ -44,6 +45,8 @@ export interface StageParams {
   jumps: number[];
   /** Hand-made layout (tutorial, hairpin ladder). Without it: seeded random walk / loop. */
   script?: Piece[];
+  /** Hand-drawn control points (layouts.ts), open or closed. */
+  plan?: readonly PlanPoint[];
   walk?: WalkParams;
   loop?: LoopShape;
   /** Soft barrier rows (hay bales) or rock walls along one side, in metres. */
@@ -75,14 +78,20 @@ export const AUTHOR_MS: Record<string, number> = {
   'forest-02': 50_500,
   'forest-03': 62_000,
   'forest-04': 57_000,
+  'forest-05': 71_000,
+  'forest-06': 59_500,
   'desert-01': 40_000,
   'desert-02': 58_000,
   'desert-03': 54_500,
   'desert-04': 67_000,
+  'desert-05': 64_500,
+  'desert-06': 63_500,
   'snow-01': 42_500,
   'snow-02': 75_000,
   'snow-03': 54_000,
   'snow-04': 60_000,
+  'snow-05': 92_500,
+  'snow-06': 53_500,
   'loop-quarry': 94_500,
   'loop-mesa': 91_000,
   'loop-lake': 105_000,
@@ -162,6 +171,23 @@ export const STAGES: readonly StageParams[] = [
     character: 'Wide, gentle, tutorial',
   },
   {
+    def: def('forest-05', 'forest', 700, { kind: 'loop', laps: 2 }),
+    name: 'Sawmill Circuit',
+    widthM: 8.5,
+    narrow: [],
+    surfaces: gravel,
+    jumps: [],
+    plan: SAWMILL,
+    barriers: [],
+    treeDensity: 0.9,
+    tutorial: false,
+    targetS: 60,
+    stars: 2,
+    unlock: { kind: 'stage', id: 'forest-01' },
+    surfaceLabel: 'gravel',
+    character: 'Short circuit, 2 laps',
+  },
+  {
     def: def('forest-02', 'forest', 1500),
     name: 'Lumber Line',
     widthM: 7,
@@ -196,6 +222,23 @@ export const STAGES: readonly StageParams[] = [
     unlock: { kind: 'stage', id: 'forest-02' },
     surfaceLabel: 'gravel',
     character: 'Crests and 3 jumps',
+  },
+  {
+    def: def('forest-06', 'forest', 1300),
+    name: 'Eagle Switchbacks',
+    widthM: 7.5,
+    narrow: [],
+    surfaces: gravel,
+    jumps: [],
+    plan: switchbacks([120, 150, 110, 160, 120, 150], 11, 44),
+    barriers: [],
+    treeDensity: 0.9,
+    tutorial: false,
+    targetS: 60,
+    stars: 3,
+    unlock: { kind: 'stage', id: 'forest-03' },
+    surfaceLabel: 'gravel',
+    character: 'Mountain climb, 5 hairpins',
   },
   {
     def: def('forest-04', 'forest', 1850),
@@ -236,6 +279,23 @@ export const STAGES: readonly StageParams[] = [
     unlock: { kind: 'medals', n: 8 },
     surfaceLabel: 'sand-gravel',
     character: 'Wide and fast',
+  },
+  {
+    def: def('desert-05', 'desert', 860, { kind: 'loop', laps: 2 }),
+    name: 'Scorpion Bowl',
+    widthM: 9.5,
+    narrow: [],
+    surfaces: gravel,
+    jumps: [470],
+    plan: SCORPION,
+    barriers: [],
+    treeDensity: 0.9,
+    tutorial: false,
+    targetS: 60,
+    stars: 3,
+    unlock: { kind: 'stage', id: 'desert-01' },
+    surfaceLabel: 'sand-gravel',
+    character: 'Fast circuit with a jump, 2 laps',
   },
   {
     def: def('desert-02', 'desert', 1550),
@@ -279,6 +339,23 @@ export const STAGES: readonly StageParams[] = [
     character: 'Narrow rock walls',
   },
   {
+    def: def('desert-06', 'desert', 1650),
+    name: 'Corkscrew Butte',
+    widthM: 8,
+    narrow: [],
+    surfaces: gravel,
+    jumps: [],
+    plan: corkscrew(),
+    barriers: [],
+    treeDensity: 0.9,
+    tutorial: false,
+    targetS: 60,
+    stars: 4,
+    unlock: { kind: 'stage', id: 'desert-03' },
+    surfaceLabel: 'sand-gravel',
+    character: 'Round and round to the summit',
+  },
+  {
     def: def('desert-04', 'desert', 2200),
     name: 'Sundown Plateau',
     widthM: 8,
@@ -317,6 +394,23 @@ export const STAGES: readonly StageParams[] = [
     character: 'Gentle, low grip',
   },
   {
+    def: def('snow-05', 'snow', 760, { kind: 'loop', laps: 2 }),
+    name: 'Igloo Ring',
+    widthM: 8.5,
+    narrow: [],
+    surfaces: snow,
+    jumps: [],
+    plan: IGLOO,
+    barriers: [],
+    treeDensity: 0.9,
+    tutorial: false,
+    targetS: 60,
+    stars: 4,
+    unlock: { kind: 'stage', id: 'snow-01' },
+    surfaceLabel: 'snow',
+    character: 'Twisty ice circuit, 2 laps',
+  },
+  {
     def: def('snow-02', 'snow', 1450),
     name: 'Ice Ladder',
     widthM: 7,
@@ -352,6 +446,23 @@ export const STAGES: readonly StageParams[] = [
     unlock: { kind: 'stage', id: 'snow-02' },
     surfaceLabel: 'snow',
     character: 'Narrow, banked',
+  },
+  {
+    def: def('snow-06', 'snow', 1300),
+    name: 'Glacier Drop',
+    widthM: 7.5,
+    narrow: [],
+    surfaces: snow,
+    jumps: [],
+    plan: switchbacks([150, 120, 170, 120, 150], -11, 46),
+    barriers: [],
+    treeDensity: 0.9,
+    tutorial: false,
+    targetS: 60,
+    stars: 5,
+    unlock: { kind: 'stage', id: 'snow-03' },
+    surfaceLabel: 'snow',
+    character: 'Downhill hairpins on ice',
   },
   {
     def: def('snow-04', 'snow', 1800),
@@ -448,12 +559,15 @@ export const STAGES: readonly StageParams[] = [
   },
 ];
 
-export const CAREER_IDS: readonly string[] = STAGES.filter((s) => s.def.kind === 'point').map((s) => s.def.id);
-export const LOOP_IDS: readonly string[] = STAGES.filter((s) => s.def.kind === 'loop').map((s) => s.def.id);
+/** Career stages run in the three regions, point to point or laps; 'loop-' circuits are Time Attack / Challenge. */
+export const isCareer = (s: StageParams): boolean => !s.def.id.startsWith('loop-');
+
+export const CAREER_IDS: readonly string[] = STAGES.filter(isCareer).map((s) => s.def.id);
+export const LOOP_IDS: readonly string[] = STAGES.filter((s) => !isCareer(s)).map((s) => s.def.id);
 export const BIOMES: readonly Biome[] = ['forest', 'desert', 'snow'];
 
 export function careerStages(biome: Biome): StageParams[] {
-  return STAGES.filter((s) => s.def.kind === 'point' && s.def.biome === biome);
+  return STAGES.filter((s) => isCareer(s) && s.def.biome === biome);
 }
 
 export function findStage(id: string): StageParams | undefined {
@@ -469,7 +583,7 @@ export function getStage(id: string): StageParams {
 /** Next career stage in the same biome (finish screen "Next"), or null. */
 export function nextStageId(id: string): string | null {
   const s = findStage(id);
-  if (!s || s.def.kind !== 'point') return null;
+  if (!s || !isCareer(s)) return null;
   const list = careerStages(s.def.biome);
   const i = list.findIndex((p) => p.def.id === id);
   return list[i + 1]?.def.id ?? null;

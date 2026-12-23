@@ -404,33 +404,27 @@ export const CONFIG = {
   },
   audio: {
     defaultVolume: 0.8,
-    rampS: 0.04, // setTargetAtTime time constant for continuous params
+    limiter: { thresholdDb: -9, ratio: 5 },
+    echo: { gain: 0.16, seconds: 0.75 },
     engine: {
-      baseHz: { comet: 46, vagn: 42, lucciola: 58, mule: 34, ferro: 40, blitz: 44, zero: 52, kaze: 48 },
-      rateMin: 0.6, // playbackRate = rateMin + rateRange * rpmNorm (section 22)
-      rateRange: 1.4,
-      gainIdle: 0.16,
-      gainThrottle: 0.3,
-      lpOff: 650, // low-pass when off throttle
-      lpOn: 3600,
-      subMix: 0.45,
-      shiftDipS: 0.08,
-      shiftDipGain: 0.25,
+      gain: 0.62,
+      onLow: 0.5, // pulling at idle speed, share of the level at the red line
+      offLow: 0.36, // lifted: idle .. red line
+      offHigh: 0.58,
+      revLagS: 0.03,
+      loadLagS: 0.025,
+      shiftCutS: 0.09,
+      shiftGain: 0.4,
     },
-    turbo: { whistleHz: 2200, whistleRange: 1600, gain: 0.035, blowOffGain: 0.12 },
-    supercharger: { harmonic: 6, gain: 0.03 },
-    backfire: { rpmMin: 0.7, chance: 0.35, chancePerEngineLevel: 0.1, gain: 0.45 },
-    surface: {
-      gravel: { type: 'bandpass', freq: 950, q: 0.7, gain: 0.32 },
-      tarmac: { type: 'lowpass', freq: 260, q: 0.7, gain: 0.22 },
-      snow: { type: 'highpass', freq: 1700, q: 0.5, gain: 0.16 },
-      speedForFull: 30,
-    },
-    wind: { freq: 380, freqPerMs: 26, q: 0.6, gain: 0.34, fromMs: 12, fullMs: 48 },
-    rival: { gain: 0.16, hearM: 45 },
-    nitro: { freq: 1500, q: 0.8, gain: 0.3 },
-    crowd: { freq: 1100, q: 1.2, gain: 0.16 },
-    skid: { freqBase: 420, freqPerMs: 22, q: 3, gain: 0.3, slipForFull: 8, minSlip: 2 },
+    gears: { gain: 0.07 },
+    turbo: { gain: 0.12, dumpGain: 0.36 },
+    backfire: { rpmMin: 0.55, chance: 0.4, chancePerEngineLevel: 0.1, gain: 0.7 },
+    surface: { gravel: 0.42, tarmac: 0.26, snow: 0.36, speedForFull: 30 },
+    wind: { gain: 0.34, fromMs: 14, fullMs: 50 },
+    rival: { gain: 0.34, hearM: 45 },
+    nitro: { gain: 0.42, startGain: 0.7 },
+    crowd: { gain: 0.3 },
+    skid: { loose: 0.55, squeal: 0.4, slipForFull: 8, minSlip: 2 },
     landing: { impactForFull: 14000, gain: 0.9 },
     crash: { minIntervalS: 0.1, minN: 120_000, mediumN: 500_000, heavyN: 1_200_000 }, // contact force (see damage.k)
     duckDrivingDb: -6,
@@ -699,6 +693,22 @@ export const CONFIG = {
     dailyRecordCoins: 60,
     dailyRallyCoins: 150,
     maxCoins: 1_000_000_000,
+  },
+  /** Daily goals and mystery box (game/rewards.ts). Weights add up to 100: shown to the player. */
+  rewards: {
+    goalCoins: [60, 90, 140], // easy, medium, hard
+    smallCoins: [80, 200],
+    bigCoins: 350,
+    jackpotCoins: 1500,
+    maxFreeLevel: 4, // free upgrades stop here; the top level is always bought
+    shakeS: 0.95,
+    odds: [
+      { prize: 'small', weight: 42, label: '80-200 coins' },
+      { prize: 'big', weight: 18, label: '350 coins' },
+      { prize: 'item', weight: 25, label: 'Paint, rims, decal or body part' },
+      { prize: 'upgrade', weight: 12, label: 'Free car upgrade' },
+      { prize: 'jackpot', weight: 3, label: 'Jackpot: 1,500 coins' },
+    ],
   },
   /** Progression gates (section 21). See NOTES "Progression" for how medals/golds count. */
   unlocks: {

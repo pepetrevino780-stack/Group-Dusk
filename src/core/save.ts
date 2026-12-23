@@ -1,6 +1,7 @@
 // Versioned SaveData (CLAUDE.md section 16). Pure: no Three.js / DOM imports.
 // migrate() validates every field: bad or missing values fall back to defaults; corrupt JSON
 // never crashes the game.
+import type { BoxState, GoalState } from '../game/rewards';
 import { cleanKit } from '../car/kit';
 import { CONFIG } from '../config';
 import { defaultLook, defaultSetup } from '../car/setup';
@@ -39,6 +40,8 @@ export interface SaveData {
   nitro: boolean;
   /** Races finished, any mode but test drives. */
   races: number;
+  goals: GoalState;
+  box: BoxState;
 }
 
 export const SAVE_VERSION = 2;
@@ -69,6 +72,8 @@ export function defaultSave(isMobile = false, lowEnd = false): SaveData {
     hints: [],
     nitro: false,
     races: 0,
+    goals: { day: '', progress: [0, 0, 0], boxTaken: false },
+    box: { freeDay: '', adDay: '', opened: 0 },
   };
 }
 
@@ -184,6 +189,12 @@ function migrateDamage(x: unknown): CarDamageSnapshot {
   return { parts, engine: num(o?.engine, 100, 0, 100) };
 }
 
+function migrateGoals(x: unknown): GoalState {
+  const o = obj(x);
+  const p = Array.isArray(o?.progress) ? o.progress : [];
+  return { day: str(o?.day, ''), progress: [0, 1, 2].map((i) => num(p[i], 0, 0, 1000)), boxTaken: bool(o?.boxTaken, false) };
+}
+
 function migrateRally(x: unknown, owned: readonly CarId[]): DailyRallyState | null {
   const o = obj(x);
   if (!o || typeof o.day !== 'string' || !DAY.test(o.day)) return null;
@@ -251,6 +262,8 @@ export function migrate(raw: unknown, isMobile = false, lowEnd = false): SaveDat
     dailyRally: migrateRally(o.dailyRally, ownedCars),
     hints: strArray(o.hints, 32).slice(0, 64),
     nitro: bool(o.nitro, false),
+    goals: migrateGoals(o.goals),
+    box: { freeDay: str(obj(o.box)?.freeDay, ''), adDay: str(obj(o.box)?.adDay, ''), opened: int(obj(o.box)?.opened, 0, 0, 1e6) },
     // Older saves have no counter: every stage with a time is one race.
     races: int(o.races, Object.keys(record(o.bestMs, posNum)).length, 0, Number.MAX_SAFE_INTEGER),
   };

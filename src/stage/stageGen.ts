@@ -256,14 +256,16 @@ export function generateStage(params: StageParams): StageData {
   let attempts = 0;
   for (;;) {
     attempts++;
-    const pts = params.script
+    const pts = params.plan
+      ? params.plan.map(([e, no, h]) => new Vector3(e, h, -no))
+      : params.script
       ? scriptPoints(params.script)
       : closed
         ? loopPoints(rng, params.def.lengthM, params.loop ?? DEFAULT_LOOP)
         : walkPoints(rng, params.def.lengthM, params.walk);
     const data = sample(params, pts, closed, attempts);
     if (!selfIntersects(data.pos, data.dist, data.count, maxW, closed, data.lengthM)) return data;
-    if (params.script) throw new Error(`Stage ${params.def.id}: hand-made layout comes too close to itself`);
+    if (params.script || params.plan) throw new Error(`Stage ${params.def.id}: hand-made layout comes too close to itself`);
     if (attempts >= G.maxAttempts) throw new Error(`Stage ${params.def.id}: no valid layout after ${attempts} attempts`);
   }
 }

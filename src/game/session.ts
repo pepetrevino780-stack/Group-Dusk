@@ -23,7 +23,7 @@ import { WindStreaks } from '../fx/windStreaks';
 import { catchUp, packMove, type PackCar, type PackMove } from './ai/pack';
 import { TimeFx } from '../fx/timeFx';
 import { SmokeFx } from '../fx/smoke';
-import { CarSound, type AudioEngine } from '../fx/audio';
+import { CarSound, type AudioEngine, type NearRival } from '../fx/audio';
 import { CoDriver } from '../fx/voice';
 import type { RenderContext } from '../render/renderer';
 import { HoodOverlay } from '../ui/hoodOverlay';
@@ -220,6 +220,7 @@ export class RaceSession {
   private readonly mapView: MapView = { x: 0, z: 0, fx: 1, fz: 0, speed: 0, s: 0, u: 0, place: 1, nextGate: 0 };
   private lastCrashTick = Number.NEGATIVE_INFINITY;
   private carSound: CarSound | null = null;
+  private readonly nearRival: NearRival = { carId: 'comet', distance: 99, rev: 0.4, throttle: 1, pan: 0 };
   /** Photo mode (from pause): the translucent PB ghost would cover the car, so it hides. */
   photoMode = false;
   private readonly camTarget: CameraTarget & { accel: number; yawRate: number; rough: number; boost: number };
@@ -989,23 +990,33 @@ export class RaceSession {
     if (was === 0 || side === was || this.finished) return;
     if (o.position.distanceTo(this.vehicle.currPos) > F.passM) return;
     const rel = Math.abs(o.speed - this.vehicle.speed);
-    if (rel > F.passMinRel) this.deps.audio.whoosh(Math.min(1, 0.4 + rel / 15));
+    if (rel > F.passMinRel) this.deps.audio.whoosh(Math.min(1, 0.4 + rel / 15), Math.max(-0.8, Math.min(0.8, (o.lateral - this.race.progress.hit.lateral) / 3)));
   }
 
   private ambience(): void {
     if (!this.carSound) return;
     const p = this.vehicle.currPos;
     const crowd = Math.max(0, 1 - this.stage.visual.roadside.crowdDistance(p.x, p.z) / CONFIG.roadside.people.cheerM);
-    let near = Infinity;
-    let sp = 0;
+    let near: Opponent | null = null;
+    let best = Infinity;
     for (const o of this.opponents) {
       const d = o.position.distanceTo(p);
-      if (d < near) {
-        near = d;
-        sp = o.speed;
-      }
+      if (o.ghost || d >= best) continue;
+      best = d;
+      near = o;
     }
-    this.carSound.ambience(crowd, near, sp, !this.paused);
+    if (near) {
+      const cam = this.deps.rc.camera;
+      const m = this.nearRival;
+      m.carId = near.setup.carId;
+      m.distance = best;
+      m.rev = near.rev;
+      m.throttle = near.throttle;
+      // Right of the camera = the first column of its matrix
+      const e = cam.matrixWorld.elements;
+      m.pan = ((near.position.x - cam.position.x) * (e[0] ?? 1) + (near.position.z - cam.position.z) * (e[2] ?? 0)) / 9;
+    }
+    this.carSound.ambience(crowd, near ? this.nearRival : null, !this.paused);
   }
 
   /** Pause / resume (pause menu, crash dialog, ads): silences the engine and the co-driver. */

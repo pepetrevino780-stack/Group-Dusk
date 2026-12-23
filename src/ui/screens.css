@@ -74,6 +74,37 @@ html.cb { --ui-ahead: #3d9bff; --ui-behind: #ff9a2e; }
 .medal-times { display: flex; gap: 18px; flex-wrap: wrap; font-family: 'DSEG7', monospace; }
 .medal-times > span { display: flex; align-items: center; gap: 6px; }
 
+/* Today: goals and mystery box */
+.today { position: absolute; right: max(18px, env(safe-area-inset-right)); top: 96px; width: min(300px, 38vw); padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; box-sizing: border-box; }
+.today h3 { margin: 0; }
+.goal { display: grid; grid-template-columns: 1fr auto; gap: 3px 8px; font-size: 13px; align-items: center; }
+.goal .rw { color: #ffd166; white-space: nowrap; }
+.goal .bar { height: 7px; background: #0a0618; border: 1px solid #ffb04a66; }
+.goal .bar i { display: block; height: 100%; background: linear-gradient(90deg, #8a4aff, #2de2e6); }
+.goal small { font-size: 11px; opacity: 0.8; text-align: right; }
+.goal.done { color: #39ff9a; } .goal.done .rw { color: #39ff9a; } .goal.done .bar i { background: #39ff9a; }
+.today .box-btn { font-size: 14px; padding: 10px; }
+.today .box-btn.ready { animation: boxPulse 1.4s ease-in-out infinite; }
+@keyframes boxPulse { 50% { box-shadow: 0 0 22px #ffd166; transform: scale(1.03); } }
+.mystery { display: grid !important; grid-template-columns: minmax(240px, 1fr) minmax(220px, 300px); align-content: start; gap: 12px 24px; }
+.box-stage { position: relative; min-height: 230px; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+.mystery .btns { grid-column: 1; justify-content: center; } .mystery .box-info { grid-column: 2; grid-row: 1 / span 2; display: flex; flex-direction: column; gap: 6px; }
+.mystery .odd { font-size: 13px; opacity: 0.9; }
+.box-art { width: 210px; } .box-art svg { width: 100%; overflow: visible; } .box-art .q { font-family: 'Russo One', sans-serif; }
+.box-art .glow { fill: #ffd166; opacity: 0; transform-origin: 100px 95px; transition: opacity 0.3s; }
+.box-art .lid { transform-origin: 170px 80px; transition: transform 0.35s cubic-bezier(0.2, 1.6, 0.4, 1); }
+.box-art.shake { animation: boxShake 0.16s linear 6; }
+@keyframes boxShake { 0%, 100% { transform: rotate(0); } 25% { transform: rotate(-5deg) translateY(-4px); } 75% { transform: rotate(5deg) translateY(-2px); } }
+.box-art.open .lid { transform: rotate(38deg) translate(26px, -34px); } .box-art.open .glow { opacity: 0.55; animation: spinGlow 14s linear infinite; }
+@keyframes spinGlow { to { transform: rotate(360deg); } }
+.prize { position: absolute; top: 6px; left: 0; right: 0; text-align: center; display: none; flex-direction: column; gap: 4px; }
+.prize.on { display: flex; animation: prizeUp 0.5s cubic-bezier(0.2, 1.4, 0.4, 1); }
+.prize b { font-size: 30px; color: #ffd166; text-shadow: 4px 4px 0 #1a1030; } .prize span { font-size: 13px; letter-spacing: 0.08em; text-shadow: 2px 2px 0 #1a1030; }
+@keyframes prizeUp { from { transform: translateY(90px) scale(0.4); opacity: 0; } }
+.finish .goal-done { color: #39ff9a; }
+@media (max-height: 480px) { .main-menu { width: min(470px, 56vw) !important; } .today { width: min(270px, 34vw); top: 78px; gap: 5px; padding: 8px 10px; } .today .box-btn { padding: 7px; min-height: 40px; } }
+@media (max-width: 700px) { .today { position: static; width: auto; } .mystery { display: flex !important; } }
+
 /* Medals: shape + label, never colour alone (section 25). */
 .medal { display: inline-flex; align-items: center; gap: 12px; letter-spacing: 0.1em; }
 .medal i { width: 42px; height: 42px; display: inline-block; flex: none; }

@@ -141,6 +141,16 @@ export class Opponent {
   }
 
   /** Offset from the centre line (m, + = right). */
+  /** Engine for the sound: 0 idle .. 1 red line. Kinematic cars fake it from their speed. */
+  get rev(): number {
+    if (this.mode === 'full' && this.vehicle) return this.vehicle.rpmNorm;
+    return 0.35 + ((Math.abs(this.speed) / 11) % 1) * 0.55;
+  }
+
+  get throttle(): number {
+    return this.mode === 'full' ? this.input.throttle : 0.8;
+  }
+
   get lateral(): number {
     if (this.mode === 'full') return this.progress.hit.lateral;
     return this.lineOffset + this.shift;

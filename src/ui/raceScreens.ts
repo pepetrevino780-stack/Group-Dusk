@@ -19,6 +19,7 @@ import { shopItem } from '../game/shop';
 import type { Screen } from './router';
 import { button, h, medalIcon } from './dom';
 import * as menus from './menus';
+import { boxReady, type Goal } from '../game/rewards';
 import { contractText } from '../game/contracts';
 import type { ReplayCam } from '../game/replay';
 
@@ -222,7 +223,7 @@ export function crashDialog(app: App): Screen {
 
 // ---------------------------------------------------------------- Finish
 
-export function finishScreen(app: App, plan: DrivePlan, r: RaceResult, a: AppliedResult | null): Screen {
+export function finishScreen(app: App, plan: DrivePlan, r: RaceResult, a: AppliedResult | null, goals: readonly Goal[] = []): Screen {
   let doubled = false;
   return {
     id: 'finish',
@@ -306,6 +307,8 @@ export function finishScreen(app: App, plan: DrivePlan, r: RaceResult, a: Applie
       }
       // Rewards
       if (a) {
+        for (const g of goals) h('div', 'fnew goal-done', `✓ GOAL: ${g.text.toUpperCase()}  +◆ ${g.coins}`, p);
+        if (goals.length > 0 && boxReady(s, app.day) === 'goals') h('div', 'fnew goal-done', 'ALL 3 GOALS DONE: A MYSTERY BOX IS WAITING IN THE MENU', p);
         for (const c of a.newCars) h('div', 'fnew', `YOU CAN NOW BUY: ${app.carName(c).toUpperCase()}`, p);
         if (a.rewardItem) h('div', 'fnew', `REWARD: ${(shopItem(a.rewardItem)?.name ?? a.rewardItem).toUpperCase()}`, p);
         if (a.tierCompleted !== null) h('div', 'fnew', `TIER ${a.tierCompleted} COMPLETE: ${TIERS[a.tierCompleted - 1]?.name.toUpperCase() ?? ''}`, p);

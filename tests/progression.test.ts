@@ -9,7 +9,7 @@ import { completeRallyStage, dailyCar, dailyParamsFor, dailyRallyId, dailyRecord
 import { hashString } from '../src/core/rng';
 import { TIERS, behindAssist, biorhythm, challengeRace, ladderComplete, offerHelp, raceUnlocked, recordResult, type ChallengeProgress } from '../src/game/challenge';
 import { carPrice, goldCount, newlyAffordable, medalPoints, stageUnlockedById, unlockText, type ProgressView } from '../src/game/progression';
-import { STAGES, getStage, nextStageId } from '../src/stage/stages';
+import { CAREER_IDS, LOOP_IDS, STAGES, getStage, nextStageId } from '../src/stage/stages';
 import { canShowMidgame, newAdClock, noteMidgame } from '../src/game/adPolicy';
 import { SAVE_VERSION, defaultSave, migrate, parseSave, serializeSave } from '../src/core/save';
 import { defaultLook } from '../src/car/setup';
@@ -295,7 +295,7 @@ describe('unlocks', () => {
     for (const s of STAGES) allGold[s.def.id] = 'gold';
     const won = Array.from({ length: 20 }, (_v, i) => `c${Math.floor(i / 4) + 1}-${(i % 4) + 1}`);
     const p = view(allGold, { challenge: { tier: 6, won } });
-    expect(goldCount(p)).toBe(36);
+    expect(goldCount(p)).toBe(42);
     const prices = CAR_IDS.map(carPrice);
     expect(prices[0]).toBe(0);
     for (let i = 1; i < prices.length; i++) expect(prices[i]!).toBeGreaterThan(prices[i - 1]!);
@@ -304,11 +304,12 @@ describe('unlocks', () => {
   });
 
   it('next stage stays inside the biome', () => {
-    expect(nextStageId('forest-01')).toBe('forest-02');
+    expect(nextStageId('forest-01')).toBe('forest-05');
+    expect(nextStageId('forest-05')).toBe('forest-02');
     expect(nextStageId('forest-04')).toBeNull();
     expect(nextStageId('loop-mesa')).toBeNull();
-    expect(STAGES.filter((s) => s.def.kind === 'point')).toHaveLength(12);
-    expect(STAGES.filter((s) => s.def.kind === 'loop')).toHaveLength(4);
+    expect(CAREER_IDS).toHaveLength(18);
+    expect(LOOP_IDS).toHaveLength(4);
   });
 });
 

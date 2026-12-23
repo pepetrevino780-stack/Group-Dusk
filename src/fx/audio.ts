@@ -1,10 +1,14 @@
 // All sounds go through one AudioEngine (one AudioContext, created only after the first user
 // gesture — iOS/Chrome autoplay rules). Buses: master, music, sfx, ui (CLAUDE.md section 22).
-// Every sound is synthesised with Web Audio (no downloaded audio, so no licences, ~0 bytes).
+// Cars and the world play recordings (samples.ts, made by tools/sound); menu blips and chimes are
+// synthesised. If a file cannot load, impacts fall back to synthesised ones.
 import { CONFIG } from '../config';
 import { mulberry32 } from '../core/rng';
 import type { Vehicle } from '../car/vehicle';
 import type { CarId } from '../types';
+import { EngineVoice } from './engineVoice';
+import { Samples } from './samples';
+import { WORLD, type WorldSound } from './soundMap';
 
 type Ctx = AudioContext;
 const A = CONFIG.audio;
@@ -20,6 +24,9 @@ export class AudioEngine {
   sfx: GainNode | null = null;
   ui: GainNode | null = null;
   noise: AudioBuffer | null = null;
+  samples: Samples | null = null;
+  /** Short outdoor echo; cars and impacts send a little into it. */
+  echo: GainNode | null = null;
   private volume: number = A.defaultVolume;
   private muteReasons = new Set<string>();
   private lastCrash = 0;
@@ -49,7 +56,13 @@ export class AudioEngine {
       this.sfx = ctx.createGain();
       this.ui = ctx.createGain();
       this.music.connect(this.master);
-      this.sfx.connect(this.master);
+      // Glue and safety: a crash on top of a full throttle must not clip.
+      const comp = ctx.createDynamicsCompressor();
+      comp.threshold.value = A.limiter.thresholdDb;
+      comp.ratio.value = A.limiter.ratio;
+      comp.attack.value = 0.004;
+      comp.release.value = 0.16;
+      this.sfx.connect(comp).connect(this.master);
       this.ui.connect(this.master);
       // 2 s of white noise, shared by every noise-based sound (pooled buffer).
       const len = ctx.sampleRate * 2;
@@ -57,9 +70,45 @@ export class AudioEngine {
       const data = this.noise.getChannelData(0);
       const r = mulberry32(0xa0d10);
       for (let i = 0; i < len; i++) data[i] = r() * 2 - 1;
+      this.echo = ctx.createGain();
+      this.echo.gain.value = A.echo.gain;
+      const conv = ctx.createConvolver();
+      conv.buffer = this.makeEcho(ctx);
+      this.echo.connect(conv).connect(this.sfx);
+      this.samples = new Samples(ctx);
+      void this.samples.load('world');
       this.applyMasterGain();
     }
     if (this.ctx.state === 'suspended') void this.ctx.resume().catch(() => {});
+  }
+
+  /** Stereo echo off trees and rock: a few early slaps, then a soft tail. */
+  private makeEcho(ctx: Ctx): AudioBuffer {
+    const n = Math.round(ctx.sampleRate * A.echo.seconds);
+    const b = ctx.createBuffer(2, n, ctx.sampleRate);
+    for (let c = 0; c < 2; c++) {
+      const d = b.getChannelData(c);
+      const r = mulberry32(0xec40 + c);
+      let lp = 0;
+      for (let i = 0; i < n; i++) {
+        const t = i / n;
+        lp += (0.55 - 0.42 * t) * (r() * 2 - 1 - lp);
+        d[i] = t < 0.03 ? 0 : lp * Math.exp(-5.5 * t) * 0.5;
+      }
+      for (let k = 0; k < 6; k++) {
+        const i = Math.floor((0.04 + r() * 0.3) * n);
+        d[i] = (d[i] ?? 0) + (r() - 0.5) * 1.6;
+      }
+    }
+    return b;
+  }
+
+  /** One recorded sound; false if the recordings are not there (yet). */
+  shot(name: WorldSound, gain: number, rate = 1, pan = 0, delay = 0): boolean {
+    if (!this.samples || !this.sfx || !this.echo) return false;
+    if (!this.samples.shot(this.sfx, name, gain, rate, delay, pan)) return false;
+    this.samples.shot(this.echo, name, gain, rate, delay, 0);
+    return true;
   }
 
   get ready(): boolean {
@@ -150,29 +199,35 @@ export class AudioEngine {
   landing(impact: number): void {
     const k = Math.min(1, impact / A.landing.impactForFull);
     if (k < 0.05) return;
+    if (this.shot('land', A.landing.gain * (0.25 + 0.75 * k), 1.12 - 0.2 * k)) return;
     this.tone(70, 0.25, A.landing.gain * k, 'sine', 'sfx', 38);
     this.burst(260, 0.8, 0.18, A.landing.gain * 0.6 * k);
   }
 
-  crash(force: number): void {
+  crash(force: number, pan = 0): void {
     if (!this.ctx) return;
     const now = this.ctx.currentTime;
     if (now - this.lastCrash < A.crash.minIntervalS) return;
     this.lastCrash = now;
     const size = force > A.crash.heavyN ? 2 : force > A.crash.mediumN ? 1 : 0;
+    const v = Math.random() < 0.5 ? 0 : 1;
+    const names = [`hitS${v}`, `hitM${v}`, `hitL${v}`] as const;
+    if (this.shot(names[size] ?? names[0], [0.5, 0.75, 0.95][size] ?? 0.6, 0.92 + Math.random() * 0.16, pan)) return;
     const gain = [0.35, 0.55, 0.8][size] ?? 0.5;
     this.burst([2200, 1400, 900][size] ?? 1200, 1.2, [0.18, 0.3, 0.45][size] ?? 0.3, gain, 'bandpass');
     this.tone([420, 300, 190][size] ?? 300, 0.2, gain * 0.4, 'square', 'sfx', 120);
   }
 
   /** A car or gate rushing past. side: -1 left .. 1 right. */
-  whoosh(strength: number): void {
+  whoosh(strength: number, pan = 0): void {
+    if (this.shot('pass', 0.7 * strength, 0.9 + Math.random() * 0.25, pan)) return;
     this.burst(700, 0.8, 0.34, 0.3 * strength, 'bandpass');
     this.burst(260, 0.8, 0.28, 0.32 * strength);
   }
 
   /** Roadside marker knocked over. */
   knock(): void {
+    if (this.shot('knock', 0.55, 0.9 + Math.random() * 0.25)) return;
     this.burst(1500, 3, 0.07, 0.3, 'bandpass');
     this.tone(210, 0.07, 0.16, 'square', 'sfx', 120);
   }
@@ -184,6 +239,7 @@ export class AudioEngine {
   }
 
   clatter(): void {
+    if (this.shot('clatter', 0.6, 0.9 + Math.random() * 0.2)) return;
     for (let i = 0; i < 4; i++) this.burst(2600 + i * 500, 4, 0.08, 0.25, 'bandpass', i * 0.07);
   }
 
@@ -219,262 +275,195 @@ export class AudioEngine {
   }
 }
 
-/** Continuous per-car layers: engine, turbo/supercharger, surface rolling, skid. */
+type LoopName = 'gravel' | 'tarmac' | 'snow' | 'slide' | 'squeal' | 'wind' | 'turbo' | 'gears' | 'jet' | 'crowd';
+
+interface LoopLayer {
+  src: AudioBufferSourceNode;
+  gain: GainNode;
+}
+
+export interface NearRival {
+  carId: CarId;
+  distance: number;
+  /** 0 idle .. 1 red line. */
+  rev: number;
+  throttle: number;
+  /** -1 left .. 1 right of the camera. */
+  pan: number;
+}
+
+/** Everything the car makes while driving: engine, gears, turbo, tyres, wind, plus the nearest rival. */
 export class CarSound {
   private readonly engine: AudioEngine;
-  private readonly nodes: AudioScheduledSourceNode[] = [];
-  private readonly osc1: OscillatorNode;
-  private readonly osc2: OscillatorNode;
-  private readonly lp: BiquadFilterNode;
-  private readonly engGain: GainNode;
-  private readonly whistle: OscillatorNode | null = null;
-  private readonly whistleGain: GainNode | null = null;
-  private readonly whine: OscillatorNode | null = null;
-  private readonly surfGains: Record<'gravel' | 'tarmac' | 'snow', GainNode>;
-  private readonly skidFilter: BiquadFilterNode;
-  private readonly skidGain: GainNode;
-  private readonly windFilter: BiquadFilterNode;
-  private readonly windGain: GainNode;
-  private readonly crowdGain: GainNode;
-  private readonly nitroGain: GainNode;
-  private wasBoosting = false;
-  private readonly rivalOsc: OscillatorNode;
-  private readonly rivalGain: GainNode;
-  private readonly baseHz: number;
+  private readonly ctx: Ctx;
+  private readonly bus: GainNode;
+  private voice: EngineVoice | null = null;
+  private readonly loops = new Map<LoopName, LoopLayer>();
+  private readonly rivals = new Map<CarId, EngineVoice | null>();
+  private readonly rivalPan: StereoPannerNode | null;
+  private readonly rivalBus: GainNode;
   private readonly turbo: boolean;
+  private readonly engineLevel: number;
   private readonly rand = mulberry32(0xbacf1e);
   private lastThrottle = 0;
-  private readonly engineLevel: number;
+  private load = 0;
+  private rev = 0;
+  private cutUntil = 0;
+  private wasBoosting = false;
+  private dead = false;
 
   constructor(engine: AudioEngine, carId: CarId, engineUpgradeLevel: number) {
     this.engine = engine;
     const ctx = engine.ctx;
     const out = engine.sfx;
-    if (!ctx || !out || !engine.noise) throw new Error('CarSound requires an unlocked AudioEngine');
-    const cfg = CONFIG.cars[carId];
-    this.baseHz = A.engine.baseHz[carId];
-    this.turbo = cfg.turbo;
+    const samples = engine.samples;
+    if (!ctx || !out || !samples) throw new Error('CarSound requires an unlocked AudioEngine');
+    this.ctx = ctx;
+    this.turbo = CONFIG.cars[carId].turbo;
     this.engineLevel = engineUpgradeLevel;
+    this.bus = ctx.createGain();
+    this.bus.connect(out);
+    if (engine.echo) this.bus.connect(engine.echo);
+    this.rivalBus = ctx.createGain();
+    this.rivalPan = typeof ctx.createStereoPanner === 'function' ? ctx.createStereoPanner() : null;
+    if (this.rivalPan) this.rivalBus.connect(this.rivalPan).connect(out);
+    else this.rivalBus.connect(out);
 
-    this.engGain = ctx.createGain();
-    this.engGain.gain.value = 0;
-    this.lp = ctx.createBiquadFilter();
-    this.lp.type = 'lowpass';
-    this.lp.frequency.value = A.engine.lpOff;
-    this.lp.connect(this.engGain).connect(out);
-    this.osc1 = ctx.createOscillator();
-    this.osc1.type = 'sawtooth';
-    this.osc2 = ctx.createOscillator();
-    this.osc2.type = 'square';
-    const g1 = ctx.createGain();
-    g1.gain.value = 1 - A.engine.subMix;
-    const g2 = ctx.createGain();
-    g2.gain.value = A.engine.subMix;
-    this.osc1.connect(g1).connect(this.lp);
-    this.osc2.connect(g2).connect(this.lp);
-    this.nodes.push(this.osc1, this.osc2);
+    void samples.load(`engine-${carId}`).then((b) => {
+      if (!b || this.dead) return;
+      this.voice = new EngineVoice(ctx, samples, b, carId);
+      this.voice.out.connect(this.bus);
+    });
+    void samples.load('world').then((b) => {
+      if (!b || this.dead) return;
+      const names: LoopName[] = ['gravel', 'tarmac', 'snow', 'slide', 'squeal', 'wind', 'gears', 'jet', 'crowd'];
+      if (this.turbo) names.push('turbo');
+      for (const name of names) {
+        const span = WORLD[name];
+        const src = samples.loop(b, span);
+        const gain = ctx.createGain();
+        gain.gain.value = 0;
+        src.connect(gain).connect(this.bus);
+        src.start(ctx.currentTime, span[0] + Math.random() * span[1]);
+        this.loops.set(name, { src, gain });
+      }
+    });
+  }
 
-    if (cfg.turbo) {
-      this.whistle = ctx.createOscillator();
-      this.whistle.type = 'sine';
-      this.whistleGain = ctx.createGain();
-      this.whistleGain.gain.value = 0;
-      this.whistle.connect(this.whistleGain).connect(out);
-      this.nodes.push(this.whistle);
-    }
-    if (cfg.supercharged) {
-      this.whine = ctx.createOscillator();
-      this.whine.type = 'triangle';
-      const wg = ctx.createGain();
-      wg.gain.value = A.supercharger.gain;
-      this.whine.connect(wg).connect(this.engGain);
-      this.nodes.push(this.whine);
-    }
-
-    // Surface rolling: one noise loop split into three filtered layers, crossfaded.
-    const surfSrc = ctx.createBufferSource();
-    surfSrc.buffer = engine.noise;
-    surfSrc.loop = true;
-    const mk = (key: 'gravel' | 'tarmac' | 'snow'): GainNode => {
-      const s = A.surface[key];
-      const f = ctx.createBiquadFilter();
-      f.type = s.type as BiquadFilterType;
-      f.frequency.value = s.freq;
-      f.Q.value = s.q;
-      const g = ctx.createGain();
-      g.gain.value = 0;
-      surfSrc.connect(f).connect(g).connect(out);
-      return g;
-    };
-    this.surfGains = { gravel: mk('gravel'), tarmac: mk('tarmac'), snow: mk('snow') };
-    this.nodes.push(surfSrc);
-
-    const skidSrc = ctx.createBufferSource();
-    skidSrc.buffer = engine.noise;
-    skidSrc.loop = true;
-    this.skidFilter = ctx.createBiquadFilter();
-    this.skidFilter.type = 'bandpass';
-    this.skidFilter.Q.value = A.skid.q;
-    this.skidGain = ctx.createGain();
-    this.skidGain.gain.value = 0;
-    skidSrc.connect(this.skidFilter).connect(this.skidGain).connect(out);
-    this.nodes.push(skidSrc);
-
-    // Wind (grows with speed), cheering near crowds and the nearest rival's engine.
-    const loop = (f: BiquadFilterNode, g: GainNode): void => {
-      const src = ctx.createBufferSource();
-      src.buffer = engine.noise;
-      src.loop = true;
-      g.gain.value = 0;
-      src.connect(f).connect(g).connect(out);
-      this.nodes.push(src);
-    };
-    this.windFilter = ctx.createBiquadFilter();
-    this.windFilter.type = 'bandpass';
-    this.windFilter.Q.value = A.wind.q;
-    this.windGain = ctx.createGain();
-    loop(this.windFilter, this.windGain);
-    const nf = ctx.createBiquadFilter();
-    nf.type = 'bandpass';
-    nf.frequency.value = A.nitro.freq;
-    nf.Q.value = A.nitro.q;
-    this.nitroGain = ctx.createGain();
-    loop(nf, this.nitroGain);
-    const cf = ctx.createBiquadFilter();
-    cf.type = 'bandpass';
-    cf.frequency.value = A.crowd.freq;
-    cf.Q.value = A.crowd.q;
-    this.crowdGain = ctx.createGain();
-    loop(cf, this.crowdGain);
-    this.rivalOsc = ctx.createOscillator();
-    this.rivalOsc.type = 'sawtooth';
-    const rf = ctx.createBiquadFilter();
-    rf.type = 'lowpass';
-    rf.frequency.value = 1100;
-    this.rivalGain = ctx.createGain();
-    this.rivalGain.gain.value = 0;
-    this.rivalOsc.connect(rf).connect(this.rivalGain).connect(out);
-    this.nodes.push(this.rivalOsc);
-
-    const t = ctx.currentTime;
-    for (const n of this.nodes) n.start(t);
+  private set(name: LoopName, gain: number, rate = 1, lag = 0.05): void {
+    const l = this.loops.get(name);
+    if (!l) return;
+    const t = this.ctx.currentTime;
+    l.gain.gain.setTargetAtTime(gain, t, lag);
+    if (rate !== 1) l.src.playbackRate.setTargetAtTime(rate, t, lag);
   }
 
   /** Called from the session's fixed tick on a gear change. */
   onShift(): void {
-    const ctx = this.engine.ctx;
-    if (!ctx) return;
-    const t = ctx.currentTime;
-    const g = this.engGain.gain;
-    g.cancelScheduledValues(t);
-    g.setTargetAtTime(A.engine.shiftDipGain * A.engine.gainThrottle, t, 0.01);
-    g.setTargetAtTime(A.engine.gainIdle + A.engine.gainThrottle, t + A.engine.shiftDipS, 0.02);
+    this.cutUntil = this.ctx.currentTime + A.engine.shiftCutS;
+    this.engine.shot('shift', A.engine.shiftGain, 0.94 + this.rand() * 0.12);
+    if (this.turbo && this.load > 0.6) this.engine.shot('dump', A.turbo.dumpGain * 0.6, 1.05 + this.rand() * 0.15);
   }
 
-  /** World around the car: crowd 0..1; nearest rival's distance (m) and speed (m/s). */
-  ambience(crowd: number, rivalDist: number, rivalSpeed: number, active: boolean): void {
-    const ctx = this.engine.ctx;
-    if (!ctx) return;
-    const t = ctx.currentTime;
-    this.crowdGain.gain.setTargetAtTime(active ? crowd * crowd * A.crowd.gain : 0, t, 0.12);
-    const near = Math.max(0, 1 - rivalDist / A.rival.hearM);
-    this.rivalGain.gain.setTargetAtTime(active ? near * near * A.rival.gain : 0, t, 0.08);
-    // Fake gears: the note climbs and drops back as the speed rises.
-    this.rivalOsc.frequency.setTargetAtTime(62 + ((Math.abs(rivalSpeed) * 7) % 78), t, 0.05);
+  /** World around the car: crowd 0..1 and the nearest rival. */
+  ambience(crowd: number, near: NearRival | null, active: boolean): void {
+    this.set('crowd', active ? crowd * crowd * A.crowd.gain : 0, 1, 0.12);
+    const samples = this.engine.samples;
+    const reach = near ? Math.max(0, 1 - near.distance / A.rival.hearM) : 0;
+    if (near && reach > 0 && samples && !this.rivals.has(near.carId)) {
+      const id = near.carId;
+      this.rivals.set(id, null);
+      void samples.load(`engine-${id}`).then((b) => {
+        if (!b || this.dead) return;
+        const v = new EngineVoice(this.ctx, samples, b, id, 2);
+        v.out.connect(this.rivalBus);
+        this.rivals.set(id, v);
+      });
+    }
+    for (const [id, v] of this.rivals) if (v) v.update(near?.rev ?? 0.3, near?.throttle ?? 0, active && near?.carId === id ? reach * reach * A.rival.gain : 0);
+    if (near) this.rivalPan?.pan.setTargetAtTime(Math.max(-0.8, Math.min(0.8, near.pan)), this.ctx.currentTime, 0.08);
   }
 
   /** Per render frame. */
   update(v: Vehicle, active: boolean): void {
-    const ctx = this.engine.ctx;
-    if (!ctx) return;
-    const t = ctx.currentTime;
-    const k = A.rampS;
-    const rpm = v.rpmNorm;
-    const rate = A.engine.rateMin + A.engine.rateRange * rpm;
-    const f = this.baseHz * rate;
-    this.osc1.frequency.setTargetAtTime(f, t, k);
-    this.osc2.frequency.setTargetAtTime(f * 0.5, t, k);
-    if (this.whine) this.whine.frequency.setTargetAtTime(f * A.supercharger.harmonic, t, k);
+    const t = this.ctx.currentTime;
+    const idle = CONFIG.drivetrain.idleRpmNorm;
     const thr = active ? v.throttle : 0;
-    this.lp.frequency.setTargetAtTime(A.engine.lpOff + (A.engine.lpOn - A.engine.lpOff) * thr, t, k);
-    this.engGain.gain.setTargetAtTime(active ? A.engine.gainIdle + A.engine.gainThrottle * thr : 0, t, k);
-
-    if (this.whistle && this.whistleGain) {
-      const lagMin = v.def.cfg.lagMin;
-      const boost = Math.max(0, (v.turboLag - lagMin) / Math.max(0.01, 1 - lagMin));
-      this.whistle.frequency.setTargetAtTime(A.turbo.whistleHz + A.turbo.whistleRange * boost * rpm, t, k);
-      this.whistleGain.gain.setTargetAtTime(active ? A.turbo.gain * boost * thr : 0, t, k);
+    // Wheels spinning up are heard in the engine before the car gains speed.
+    let slip = 0;
+    let grounded = 0;
+    const on = { gravel: 0, tarmac: 0, snow: 0 };
+    for (let i = 0; i < 4; i++) {
+      if (!v.wheelContact[i]) continue;
+      grounded++;
+      slip = Math.max(slip, v.wheelSlip[i] ?? 0);
+      on[v.wheelSurface[i] ?? 'gravel']++;
     }
-    // Lift-off events: turbo blow-off and seeded backfires (upgraded engines pop more).
+    const spin = Math.min(0.16, Math.max(0, slip - 2) * 0.02) * thr;
+    this.rev = Math.max(0, (v.rpmNorm - idle) / (1 - idle)) + spin;
+    const cut = t < this.cutUntil;
+    this.load += ((cut ? 0 : thr) - this.load) * 0.45;
+    const boost = active && v.boosting;
+    this.voice?.update(this.rev, Math.min(1, this.load), active ? A.engine.gain * (boost ? 1.12 : 1) : 0);
+
+    const speed = Math.abs(v.speed);
+    const sp = Math.min(1, speed / A.surface.speedForFull);
+    // Straight-cut gears sing with road speed, louder under power.
+    this.set('gears', active ? A.gears.gain * Math.min(1, speed / 12) * (0.35 + 0.65 * this.load) : 0, Math.max(0.3, Math.min(2.4, 0.35 + speed / 26)));
+
+    if (this.turbo) {
+      const lagMin = v.def.cfg.lagMin;
+      const spool = Math.max(0, (v.turboLag - lagMin) / Math.max(0.01, 1 - lagMin));
+      this.set('turbo', active ? A.turbo.gain * spool * (0.25 + 0.75 * this.rev) * thr : 0, 0.55 + 0.75 * spool * (0.4 + 0.6 * this.rev), 0.09);
+    }
+    // Lift-off: the dump valve flutters, unburnt fuel bangs in the exhaust.
     if (active && this.lastThrottle > 0.8 && thr < 0.2) {
-      if (this.turbo) this.engine.burst(3200, 0.6, 0.25, A.turbo.blowOffGain, 'highpass');
+      if (this.turbo) this.engine.shot('dump', A.turbo.dumpGain, 0.92 + this.rand() * 0.16);
       const chance = A.backfire.chance + A.backfire.chancePerEngineLevel * this.engineLevel;
-      if (rpm > A.backfire.rpmMin && this.rand() < chance) {
-        this.engine.burst(500, 1.5, 0.09, A.backfire.gain, 'lowpass');
-        if (this.rand() < 0.5) this.engine.burst(700, 1.5, 0.07, A.backfire.gain * 0.7, 'lowpass', 0.09);
+      if (this.rev > A.backfire.rpmMin && this.rand() < chance) {
+        const k = Math.floor(this.rand() * 3);
+        this.engine.shot((['pop0', 'pop1', 'pop2'] as const)[k] ?? 'pop0', A.backfire.gain * (0.7 + 0.3 * this.rand()), 0.88 + this.rand() * 0.3, 0, 0.06 + this.rand() * 0.1);
       }
     }
     this.lastThrottle = thr;
 
-    // Surface crossfade by fraction of grounded wheels on each surface; gain by speed.
-    let g = 0;
-    let tm = 0;
-    let sn = 0;
-    let n = 0;
-    for (let i = 0; i < 4; i++) {
-      if (!v.wheelContact[i]) continue;
-      n++;
-      const s = v.wheelSurface[i];
-      if (s === 'gravel') g++;
-      else if (s === 'tarmac') tm++;
-      else sn++;
-    }
-    const sp = Math.min(1, Math.abs(v.speed) / A.surface.speedForFull);
-    const inv = n > 0 && active ? sp / n : 0;
-    this.surfGains.gravel.gain.setTargetAtTime(g * inv * A.surface.gravel.gain, t, k);
-    this.surfGains.tarmac.gain.setTargetAtTime(tm * inv * A.surface.tarmac.gain, t, k);
-    this.surfGains.snow.gain.setTargetAtTime(sn * inv * A.surface.snow.gain, t, k);
+    // Tyres: rolling by surface, then sliding (a scrape on loose ground, a squeal on tarmac).
+    const roll = grounded > 0 && active ? sp / grounded : 0;
+    const rate = 0.75 + 0.5 * sp;
+    this.set('gravel', on.gravel * roll * A.surface.gravel, rate);
+    this.set('tarmac', on.tarmac * roll * A.surface.tarmac, rate);
+    this.set('snow', on.snow * roll * A.surface.snow, rate);
+    const sk = active && grounded > 0 ? Math.max(0, Math.min(1, (slip - A.skid.minSlip) / A.skid.slipForFull)) / grounded : 0;
+    this.set('slide', (on.gravel + on.snow * 0.75) * sk * A.skid.loose, 0.8 + 0.4 * sp, 0.06);
+    this.set('squeal', on.tarmac * sk * A.skid.squeal, 0.9 + 0.22 * sp, 0.05);
 
-    const boost = active && v.boosting;
-    this.nitroGain.gain.setTargetAtTime(boost ? A.nitro.gain : 0, t, boost ? 0.03 : 0.12);
-    if (boost && !this.wasBoosting) {
-      this.engine.burst(420, 0.7, 0.3, 0.5, 'lowpass');
-      this.engine.tone(180, 0.35, 0.12, 'sawtooth', 'sfx', 620);
-    }
+    this.set('jet', boost ? A.nitro.gain : 0, 0.9 + 0.25 * this.rev, boost ? 0.04 : 0.14);
+    if (boost && !this.wasBoosting) this.engine.shot('jetOn', A.nitro.startGain);
     this.wasBoosting = boost;
     const wv = v.vel.length();
     const wk = active ? Math.max(0, Math.min(1, (wv - A.wind.fromMs) / (A.wind.fullMs - A.wind.fromMs))) : 0;
-    this.windGain.gain.setTargetAtTime(wk * wk * A.wind.gain * (1 - 0.45 * v.mods.draft), t, 0.1);
-    this.windFilter.frequency.setTargetAtTime(A.wind.freq + A.wind.freqPerMs * wv, t, 0.1);
-
-    let slip = 0;
-    for (let i = 0; i < 4; i++) slip = Math.max(slip, v.wheelContact[i] ? (v.wheelSlip[i] ?? 0) : 0);
-    const sk = active ? Math.max(0, Math.min(1, (slip - A.skid.minSlip) / A.skid.slipForFull)) : 0;
-    this.skidGain.gain.setTargetAtTime(sk * A.skid.gain, t, k);
-    this.skidFilter.frequency.setTargetAtTime(A.skid.freqBase + A.skid.freqPerMs * Math.abs(v.speed), t, k);
+    this.set('wind', wk * wk * A.wind.gain * (1 - 0.45 * v.mods.draft), 0.75 + 0.6 * wk, 0.1);
   }
 
   silence(): void {
-    const ctx = this.engine.ctx;
-    if (!ctx) return;
-    const t = ctx.currentTime;
-    this.engGain.gain.setTargetAtTime(0, t, 0.05);
-    this.skidGain.gain.setTargetAtTime(0, t, 0.05);
-    for (const g of [this.windGain, this.crowdGain, this.rivalGain, this.nitroGain]) g.gain.setTargetAtTime(0, t, 0.05);
-    this.whistleGain?.gain.setTargetAtTime(0, t, 0.05);
-    for (const gg of Object.values(this.surfGains)) gg.gain.setTargetAtTime(0, t, 0.05);
+    for (const name of this.loops.keys()) this.set(name, 0);
+    this.voice?.update(this.rev, 0, 0);
+    for (const v of this.rivals.values()) v?.update(0.3, 0, 0);
   }
 
   dispose(): void {
-    for (const n of this.nodes) {
-      try {
-        n.stop();
-        n.disconnect();
-      } catch {
-        // already stopped
-      }
+    this.dead = true;
+    for (const l of this.loops.values()) {
+      l.src.stop();
+      l.src.disconnect();
+      l.gain.disconnect();
     }
-    this.engGain.disconnect();
-    for (const g of [this.windGain, this.crowdGain, this.rivalGain, this.nitroGain]) g.disconnect();
+    this.loops.clear();
+    this.voice?.dispose();
+    for (const v of this.rivals.values()) v?.dispose();
+    this.rivals.clear();
+    this.bus.disconnect();
+    this.rivalBus.disconnect();
+    this.rivalPan?.disconnect();
   }
 }

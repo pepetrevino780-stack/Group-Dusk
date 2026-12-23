@@ -896,3 +896,13 @@ rays use membership CAR / filter WORLD.
   and a start-to-finish bar.
 - **Racing bonuses** (`applyRunBonuses`): 2 coins per second in 1st (max 60) and 40 for no crash / no
   respawn, x tier, in any race with real rivals. Shown live under the timer.
+
+### Real car sound, six maps, goals and boxes (2026-12-23, requested by the owner)
+- **Sound**: `src/assets/sound/*.mp3` are built by `tools/sound/make_sounds.py` (own engine model
+  `engine.c`, exhaust responses from engine-sim, MIT; a few CC0 recordings; licences in
+  `tools/sound/src`). `fx/samples.ts` loads them, `fx/engineVoice.ts` blends 7 engine speeds x
+  pulling / lifted per car. Menu blips are still synthesised. `tools/sound/demo.py` mixes a listen.
+- **Maps** (`stage/layouts.ts`): every region gained a 2-lap circuit (-05) and a mountain (-06).
+  Career is now 18 stages (`isCareer`); the old `loop-` circuits stay in Time Attack / Challenge.
+- **Daily goals and mystery box** (`game/rewards.ts`, `ui/mystery.ts`): 3 goals a day, a free box, one
+  more for an ad, one for finishing all goals. Never sold; the odds are shown.

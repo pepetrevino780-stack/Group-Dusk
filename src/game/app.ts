@@ -20,7 +20,7 @@ import { getCarDef } from '../car/carDefs';
 import type { CarId, CarSetup, StageDef } from '../types';
 import { buildStagePhysics } from '../stage/stagePhysics';
 import { buildStageVisual } from '../stage/stageVisual';
-import { findStage, getStage, type StageParams } from '../stage/stages';
+import { findStage, getStage, isCareer, type StageParams } from '../stage/stages';
 import { sampleAtDist } from '../stage/stageGen';
 import { Router } from '../ui/router';
 import { BannerManager } from '../ui/banner';
@@ -33,6 +33,7 @@ import type { GaragePreview } from '../ui/garagePreview';
 import { RaceSession, type GhostChoice, type LoadedStage, type OpponentSpec, type RaceResult } from './session';
 import { track } from './analytics';
 import { canShowMidgame, newAdClock, noteMidgame, type AdClock } from './adPolicy';
+import { countRace } from './rewards';
 import { applyChallenge, applyContracts, applyDailyRallyStage, applyDailyRecord, applyRunBonuses, applyStageResult, type AppliedResult, type GameMode } from './results';
 import { pickContracts, type Contract } from './contracts';
 import { hashCombine } from '../core/rng';
@@ -419,7 +420,8 @@ export class App {
   }
 
   testDrivePlan(carId: CarId): DrivePlan {
-    const id = this.save.data.lastStage && findStage(this.save.data.lastStage)?.def.kind === 'point' ? this.save.data.lastStage : 'forest-01';
+    const last = findStage(this.save.data.lastStage);
+    const id = last && isCareer(last) ? last.def.id : 'forest-01';
     const p = getStage(id);
     return { mode: 'career', params: p, setup: { ...defaultSetup(carId), look: defaultSetup(carId).look }, ghost: 'none', tutorial: false, challenge: null, testDrive: true, carLocked: true, tyreLocked: false, back: () => void menus.openGarage(this, 'cars'), contracts: [], contractsRerolled: false };
   }
@@ -429,7 +431,7 @@ export class App {
     const id = this.save.data.lastStage;
     const p = id ? findStage(id) : undefined;
     if (!p) return null;
-    return p.def.kind === 'loop' ? this.timeAttackPlan(id, 'lap') : this.careerPlan(id);
+    return !isCareer(p) ? this.timeAttackPlan(id, 'lap') : this.careerPlan(id);
   }
 
   preStage(plan: DrivePlan): void {
@@ -714,12 +716,20 @@ export class App {
       }
     }
     if (applied && r.rivals.length > 0) applyRunBonuses(s, applied, r.run, def);
+    const goals = applied
+      ? countRace(s, this.day, {
+          run: r.run,
+          rivals: r.rivals.length,
+          place: 1 + r.rivals.filter((v) => v.finishMs >= 0 && v.finishMs < r.timeMs).length,
+          gold: medalFor(r.timeMs, def.medalTimesMs) === 'gold' || medalFor(r.timeMs, def.medalTimesMs) === 'author',
+        })
+      : [];
     if (applied && plan.contracts.length > 0) applyContracts(s, applied, plan.contracts, r.run, def);
     const medal = applied?.medal ?? medalFor(r.timeMs, def.medalTimesMs);
     track('stage_finish', { stageId: def.id, timeMs: r.timeMs, medal, improved: applied?.improved ?? false, restartsBeforeFinish: r.restarts });
     this.music.play('finish');
     this.audio.duckMusic(0);
-    this.finishModal = race.finishScreen(this, plan, r, applied);
+    this.finishModal = race.finishScreen(this, plan, r, applied, goals);
     this.router.openModal(this.finishModal);
     // The session is finished here, so toasts may show over the finish screen.
     this.checkAchievements('finish', {

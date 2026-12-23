@@ -17,6 +17,7 @@ import { lapGhostKey } from '../game/session';
 import { track } from '../game/analytics';
 import { service } from './raceScreens';
 import { requestTiltPermission } from './touch';
+import { todayPanel } from './mystery';
 import { ACHIEVEMENTS, unlockedCount } from '../game/achievements';
 
 /** Garage and shop (with the turntable preview) live in their own chunk, loaded on first use. */
@@ -111,6 +112,7 @@ export function mainMenu(app: App): Screen {
       button(col, 'SHOP', () => void openShop(app, 'featured'), { alt: true });
       button(col, 'SETTINGS', () => app.router.show(settings(app, () => app.showMain(), false)), { alt: true });
       h('div', 'muted small', `${medalPoints(s.medals)} medals · ${s.ownedCars.length}/${CAR_IDS.length} cars`, col);
+      todayPanel(app, root);
     },
     exit() {},
     back() {},
@@ -208,7 +210,7 @@ export function stageGrid(app: App, biome: Biome): Screen {
         h('span', 'small', `${p.surfaceLabel} · ${p.character}`, card);
         const best = s.bestMs[p.def.id];
         h('span', 'small', open ? (best !== undefined ? `BEST ${formatTime(best)}` : `GOLD ${formatTime(p.def.medalTimesMs.gold)}`) : `${unlockText(p, pv)} ${p.name}`, card);
-        if (hint && p.def.id === 'forest-02') {
+        if (hint && p.def.id === 'forest-05') {
           card.classList.add('hint');
           h('span', 'arrow', '▶ NEXT', card);
           card.dataset['autofocus'] = '';
