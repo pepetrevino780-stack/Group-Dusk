@@ -17,6 +17,8 @@ import { speedLevel, type CameraRig, type CameraTarget } from '../camera/cameras
 import { DustFx } from '../fx/dust';
 import { Skidmarks } from '../fx/skidmarks';
 import { CarFx } from '../fx/carFx';
+import { Ambience } from '../fx/ambience';
+import { RaceLine, type LineSource } from '../stage/raceLine';
 import { WindStreaks } from '../fx/windStreaks';
 import { packMove, type PackCar, type PackMove } from './ai/pack';
 import { TimeFx } from '../fx/timeFx';
@@ -95,6 +97,8 @@ export interface SessionOptions {
   damageStart: CarDamageSnapshot | null;
   /** Seconds added to the timer when the car is auto-righted (Challenge: 5). */
   autoRightPenaltyS: number;
+  /** Racing line to paint on the road (null = off). */
+  raceLine: LineSource | null;
   /** AI car class from the lazily loaded AI chunk (needed only when there are opponents). */
   opponentClass: typeof Opponent | null;
 }
@@ -186,6 +190,9 @@ export class RaceSession {
   private readonly smoke: SmokeFx;
   private readonly carFx: CarFx;
   private readonly streaks: WindStreaks;
+  private readonly ambience2: Ambience;
+  private readonly line: RaceLine | null = null;
+  private lastDent = Number.NEGATIVE_INFINITY;
   private readonly pack: PackCar[] = [];
   private readonly packOut: PackMove = { shift: 0, cap: Infinity };
   private lastSpeed = 0;
@@ -211,7 +218,7 @@ export class RaceSession {
   private carSound: CarSound | null = null;
   /** Photo mode (from pause): the translucent PB ghost would cover the car, so it hides. */
   photoMode = false;
-  private readonly camTarget: CameraTarget & { accel: number; yawRate: number; rough: number };
+  private readonly camTarget: CameraTarget & { accel: number; yawRate: number; rough: number; boost: number };
   private readonly grid: Pose;
   /** drainCollisionEvents callback (collect only; preallocated). */
   readonly onCollision: (h1: number, h2: number, started: boolean) => void;
@@ -242,7 +249,7 @@ export class RaceSession {
     const real = opts.opponents.filter((o) => !o.ghost);
     const grid = gridPoses(d, real.length + 1);
     this.grid = grid[0] ?? st.spawn;
-    this.vehicle = new Vehicle({ world: pw.world, surfaces: pw.surfaces, setup, spawn: this.grid, stageGripMul: stage.params.gripMul ?? 1 });
+    this.vehicle = new Vehicle({ world: pw.world, surfaces: pw.surfaces, setup, spawn: this.grid, stageGripMul: stage.params.gripMul ?? 1, easy: deps.settings.handling === 'easy' });
     const chassis = this.vehicle.collider.handle;
     const cabin = this.vehicle.cabin.handle;
     this.race = new RaceState(st);
@@ -256,7 +263,9 @@ export class RaceSession {
     this.dust = new DustFx(rc.scene, density);
     this.dust.biome = stage.params.def.biome;
     this.smoke = new SmokeFx(rc.scene, density);
-    this.carFx = new CarFx(rc.scene, density);
+    this.carFx = new CarFx(rc.scene);
+    this.ambience2 = new Ambience(rc.scene, stage.params.def.biome, density);
+    if (opts.raceLine) this.line = new RaceLine(rc.scene, d, opts.raceLine);
     this.streaks = new WindStreaks(rc.scene, density);
     this.hoodOverlay = new HoodOverlay(deps.uiRoot);
     this.skid = new Skidmarks(rc.scene);
@@ -278,7 +287,7 @@ export class RaceSession {
     }
     this.hud.setRivalMarks(this.rivalMarks);
     if (opts.tutorial) this.startTutorial();
-    this.camTarget = { object: this.visual.root, eye: this.visual.node('seat_eye'), speed: 0, vel: this.vehicle.vel, accel: 0, yawRate: 0, rough: 0 };
+    this.camTarget = { object: this.visual.root, eye: this.visual.node('seat_eye'), speed: 0, vel: this.vehicle.vel, accel: 0, yawRate: 0, rough: 0, boost: 0 };
     this.pack.push({ u: 0, lat: 0, speed: 0 });
     for (let i = 0; i < this.opponents.length; i++) this.pack.push({ u: 0, lat: 0, speed: 0 });
     deps.rig.setWorld(pw.world);
@@ -328,6 +337,7 @@ export class RaceSession {
       this.smoke.clear();
       this.carFx.clear();
       this.streaks.mesh.visible = false;
+      if (this.line) this.line.mesh.visible = false;
       this.carSound?.silence();
     }
   }
@@ -433,6 +443,8 @@ export class RaceSession {
     const cd = race.events.countdown;
     if (cd >= 0) {
       this.hud.showCountdown(cd);
+      if (cd === 0 && !this.tutorialActive) this.hud.hint(this.line ? 'FOLLOW THE LINE:  GREEN = GAS · YELLOW = EASE OFF · RED = BRAKE' : '', 7);
+      else if (cd === 3 && !this.tutorialActive) this.hud.hint(this.deps.platform.isMobile() ? 'HOLD NITRO TO BOOST OFF THE LINE' : 'HOLD E OR SHIFT FOR NITRO', 4);
       this.deps.audio.countdownBeep(cd === 0);
     }
     // Ghost sample k = state at time k / sampleHz (every recordEveryTicks race ticks).
@@ -447,6 +459,7 @@ export class RaceSession {
     g.throttle = input.throttle;
     g.brake = input.brake;
     g.handbrake = input.handbrake;
+    g.boost = input.boost === true;
     g.resetPressed = false;
     g.cameraPressed = false;
     if (race.phase === 'countdown') {
@@ -454,11 +467,14 @@ export class RaceSession {
       g.throttle = 0;
       g.brake = 0;
       g.handbrake = true;
+      // Holding nitro on the grid must not empty the tank: it fires at GO.
+      g.boost = false;
     } else if (race.phase === 'finished') {
       const rolling = v.speed > CONFIG.race.finishStopSpeed;
       g.throttle = 0;
       g.brake = rolling ? CONFIG.race.finishBrake : 0;
       g.handbrake = !rolling;
+      g.boost = false;
     }
     this.lastSteer = g.steer;
     v.fixedUpdate(g, step);
@@ -468,6 +484,7 @@ export class RaceSession {
       const fx = CONFIG.cameraFx;
       this.deps.rig.addTrauma(Math.min(fx.landingTraumaMax, ev.landingImpact / fx.landingTraumaDiv));
       this.deps.audio.landing(ev.landingImpact);
+      if (ev.airTimeOnLand > 0.25) this.dust.burst(v, Math.min(1, ev.landingImpact / CONFIG.audio.landing.impactForFull));
     }
     if (ev.shifted) {
       this.carSound?.onShift();
@@ -577,6 +594,7 @@ export class RaceSession {
     this.lastSpeed = v.speed;
     t.accel += (Math.max(-20, Math.min(20, a)) - t.accel) * 0.1;
     t.yawRate += (Math.max(-3, Math.min(3, dy / STEP)) - t.yawRate) * 0.15;
+    t.boost += ((v.boosting ? 1 : 0) - t.boost) * 0.12;
     t.rough += (this.visual.motion.rough - t.rough) * 0.12;
     const side = this.stage.visual.roadside;
     if (this.race.progress.edge > -2 && Math.abs(v.speed) > 2) {
@@ -615,6 +633,7 @@ export class RaceSession {
   revive(): void {
     this.damage.reset();
     this.damageVisual.reset();
+    this.visual.repair();
     this.smoke.clear();
   }
 
@@ -766,6 +785,12 @@ export class RaceSession {
         track('crash', { stageId: this.stageId, part: e.maxPart ?? 'engine', force: forceBucket(f) });
       }
     }
+    if (e.dentN > CONFIG.dents.fromN && this.sinceGo - this.lastDent >= CONFIG.dents.cooldownTicks) {
+      this.lastDent = this.sinceGo;
+      this.visual.dents.hit(e.dentN / this.vehicle.def.cfg.perk.armour, e.dentX, e.dentY, e.dentZ);
+      const p = this.vehicle.currPos;
+      this.dust.sparks(p.x, p.y, p.z, this.vehicle.vel.x, this.vehicle.vel.z, 18);
+    }
     if (e.detached !== 0) {
       // Each part detaches once per life, so this is "once per part".
       for (const p of this.damage.list) if (e.detached & p.bit) this.deps.audio.clatter();
@@ -828,6 +853,12 @@ export class RaceSession {
     this.dust.update(dt * scale, v);
     this.carFx.update(dt * scale, v, this.visual.built.sprung, this.visual.built.exhaust);
     this.stage.visual.roadside.update(dt * scale, v.currPos);
+    this.ambience2.update(dt * scale, this.deps.rc.camera.position);
+    if (this.line) {
+      this.line.mesh.visible = !this.finished && !this.photoMode;
+      this.line.update(dt * scale, this.race.progress.s, v.speed);
+    }
+    this.hud.setNitro(v.nitro, v.boosting, v.boosting || v.nitro > CONFIG.nitro.minToStart);
     this.smoke.update(dt * scale, this.damage, this.visual.root, v.vel);
     const hoodLoose = this.deps.rig.mode === 'incar' && this.damage.parts.hood.state === 'hanging';
     this.hoodOverlay.update(hoodLoose, hoodLoose ? this.damageVisual.hoodOpen() : 0, v.setup.look.primary);
@@ -875,7 +906,7 @@ export class RaceSession {
   /** 0..1 strength of the speed effects (streaks, edge blur); 0 with "reduce motion". */
   get speedFeel(): number {
     if (this.deps.settings.reduceMotion || this.photoMode || this.finished) return 0;
-    return Math.min(1, speedLevel(this.vehicle.vel.length()) + 0.25 * this.vehicle.mods.draft);
+    return Math.min(1, speedLevel(this.vehicle.vel.length()) + 0.25 * this.vehicle.mods.draft + 0.35 * this.camTarget.boost);
   }
 
   /** A rival going past close by: whoosh. */
@@ -956,6 +987,15 @@ export class RaceSession {
     this.camTarget.accel = 0;
     this.camTarget.yawRate = 0;
     this.camTarget.rough = 0;
+    this.camTarget.boost = 0;
+    this.lastDent = Number.NEGATIVE_INFINITY;
+    this.vehicle.nitro = 1;
+    this.vehicle.easy = this.deps.settings.handling === 'easy';
+    this.visual.repair();
+    if (this.opts.damageStart) {
+      const w = (id: 'hood' | 'bumperR' | 'doorL' | 'doorR'): number => 1 - (this.damage.parts[id].health / 100);
+      this.visual.dents.wear(w('hood'), w('bumperR'), w('doorL'), w('doorR'));
+    }
     this.lastSpeed = 0;
     this.passSide.fill(0);
     this.posHold = 0;
@@ -1004,6 +1044,8 @@ export class RaceSession {
     this.dust.dispose();
     this.smoke.dispose();
     this.carFx.dispose();
+    this.ambience2.dispose();
+    this.line?.dispose();
     this.streaks.dispose();
     this.skid.dispose();
     this.visual.dispose();

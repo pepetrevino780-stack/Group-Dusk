@@ -23,6 +23,9 @@
 .gd-touch .tb-gas { width: var(--tb-gas); height: var(--tb-gas); grid-column: 2; grid-row: 2; border-color: #39d98acc; font-size: 18px; }
 .gd-touch .tb-brake { width: var(--tb-brake); height: var(--tb-brake); grid-column: 1; grid-row: 2; margin-right: var(--tb-gap); }
 .gd-touch .tb-handbrake { width: var(--tb-hand); height: var(--tb-hand); grid-column: 2; grid-row: 1; margin-bottom: var(--tb-gap); font-size: 12px; }
+.gd-touch .tb-nitro { width: var(--tb-nitro, 84px); height: var(--tb-nitro, 84px); grid-column: 1; grid-row: 1; margin: 0 var(--tb-gap) var(--tb-gap) 0; border-color: #4aa8ffcc; font-size: 14px; }
+.gd-touch .tb-nitro.on { background: #4aa8ffd9; }
+.gd-touch.lefty .tb-nitro { grid-column: 2; margin: 0 0 var(--tb-gap) var(--tb-gap); }
 .gd-touch.lefty .tb-gas, .gd-touch.lefty .tb-handbrake { grid-column: 1; }
 .gd-touch.lefty .tb-brake { grid-column: 2; margin-right: 0; margin-left: var(--tb-gap); }
 .gd-touch .tb-cam {

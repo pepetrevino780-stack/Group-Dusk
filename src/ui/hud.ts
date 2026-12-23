@@ -85,6 +85,11 @@ export class Hud {
   private readonly call: HTMLDivElement;
   private readonly draftMsg: HTMLDivElement;
   private draftOn = false;
+  private readonly nitroBox: HTMLDivElement;
+  private readonly nitroFill: HTMLElement;
+  private nitroStep = -1;
+  private readonly hintEl: HTMLDivElement;
+  private hintUntil = 0;
   private respawnUntil = 0;
   private stage: StageData | null = null;
   private notes: readonly PaceNote[] = [];
@@ -142,6 +147,11 @@ export class Hud {
     this.unit = new Text(el('small', '', sp, 'KM/H'));
     this.countdown = el('div', 'countdown', this.root);
     this.legacy = el('div', 'legacy', this.root);
+    this.nitroBox = el('div', 'panel nitro', this.root);
+    el('span', '', this.nitroBox, 'NITRO');
+    const bar = el('div', 'bar', this.nitroBox);
+    this.nitroFill = el('i', '', bar);
+    this.hintEl = el('div', 'panel hint', this.root);
     this.call = el('div', 'call', this.root);
     this.draftMsg = el('div', 'draft', this.root, 'SLIPSTREAM');
     this.respawnMsg = el('div', 'panel respawn', this.root, 'RESPAWNED AT LAST CHECKPOINT');
@@ -175,6 +185,23 @@ export class Hud {
     c.classList.remove('on');
     void c.offsetWidth; // restart the CSS animation
     c.classList.add('on');
+  }
+
+  /** Nitro tank 0..1 (redrawn only when it changes visibly). */
+  setNitro(level: number, burning: boolean, usable: boolean): void {
+    const step = Math.round(level * 50) * 4 + (burning ? 2 : 0) + (usable ? 1 : 0);
+    if (step === this.nitroStep) return;
+    this.nitroStep = step;
+    this.nitroFill.style.width = `${Math.round(level * 50) * 2}%`;
+    this.nitroBox.classList.toggle('burn', burning);
+    this.nitroBox.classList.toggle('low', !usable);
+  }
+
+  /** One helpful line at the bottom for a few seconds. */
+  hint(text: string, seconds: number): void {
+    this.hintEl.textContent = text;
+    this.hintEl.classList.toggle('on', text !== '');
+    this.hintUntil = this.clock + seconds;
   }
 
   setDraft(on: boolean): void {
@@ -265,6 +292,10 @@ export class Hud {
   /** Called every render frame with real dt. */
   update(dt: number, car: HudCar, distM: number): void {
     this.clock += dt;
+    if (this.hintUntil > 0 && this.clock > this.hintUntil) {
+      this.hintEl.classList.remove('on');
+      this.hintUntil = 0;
+    }
     if (this.splitUntil > 0 && this.clock > this.splitUntil) {
       this.split.classList.remove('on');
       this.splitUntil = 0;

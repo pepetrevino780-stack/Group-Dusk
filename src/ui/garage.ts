@@ -7,8 +7,7 @@ import { CAR_IDS, PART_IDS, type CarId, type CarLook, type CarSetup, type PartId
 import type { App } from '../game/app';
 import type { Screen } from './router';
 import { button, h } from './dom';
-import { carUnlockText } from '../game/progression';
-import { progressView } from '../game/results';
+import { carPrice } from '../game/progression';
 import { nextUpgradeCost, performanceClass, performanceRating, trySpend } from '../game/economy';
 import { upgradeMultipliers, clampLevel } from '../car/upgrades';
 import { getCarDef } from '../car/carDefs';
@@ -65,7 +64,7 @@ export function garage(app: App, tab: GarageTab): Screen {
       else paintTab(app, body);
       app.showGarageView(s.selectedCar, app.setupFor(s.selectedCar), newPreview);
       // Focus the first control of the tab body rather than the tabs.
-      body.querySelector<HTMLElement>('button:not([disabled])')?.setAttribute('data-autofocus', '');
+      (body.querySelector<HTMLElement>('button.current') ?? body.querySelector<HTMLElement>('button:not([disabled])'))?.setAttribute('data-autofocus', '');
     },
     exit() {
       app.banners.release();
@@ -77,18 +76,46 @@ export function garage(app: App, tab: GarageTab): Screen {
   };
 }
 
+/** Stat bars, 0..1 across the whole garage (real numbers from CONFIG.cars). */
+function carStats(id: CarId): Array<[string, number]> {
+  const all = CAR_IDS.map((c) => CONFIG.cars[c]);
+  const c = CONFIG.cars[id];
+  const norm = (f: (x: (typeof all)[number]) => number): number => {
+    const v = all.map(f);
+    const lo = Math.min(...v);
+    const hi = Math.max(...v);
+    return 0.25 + (0.75 * (f(c) - lo)) / Math.max(1e-6, hi - lo);
+  };
+  return [
+    ['TOP SPEED', norm((x) => x.vmax)],
+    ['ACCELERATION', norm((x) => (x.engineForce / x.massKg) * (0.5 + 0.5 * x.lagMin) * x.perk.launch)],
+    ['GRIP', norm((x) => x.baseGrip * (x.gripFront + x.gripRear) * x.gravelMul * x.perk.offroad)],
+    ['DRIFT', norm((x) => x.driftMaxDeg * x.rotation)],
+    ['NITRO', norm((x) => x.perk.nitroTank * x.perk.nitroPower * Math.sqrt(x.perk.driftNitro))],
+    ['TOUGHNESS', norm((x) => x.massKg * x.perk.armour)],
+  ];
+}
+
 function carsTab(app: App, body: HTMLElement): void {
   const s = app.save.data;
-  const pv = progressView(s);
   const info = h('div', 'car-info', '', body);
   const showInfo = (id: CarId): void => {
     const c = getCarDef(id).cfg;
+    const owned = s.ownedCars.includes(id);
     info.replaceChildren();
     h('b', '', c.name.toUpperCase(), info);
-    h('div', 'small', `${c.layout} · ${c.drive}${c.turbo ? ' · TURBO' : c.supercharged ? ' · SUPERCHARGED' : ''} · ${c.massKg} KG · ${Math.round(c.vmax * 3.6)} KM/H`, info);
-    h('div', 'muted small', c.personality, info);
-    if (s.ownedCars.includes(id)) h('div', 'small', rating(app.setupFor(id)), info);
-    app.showGarageView(id, s.ownedCars.includes(id) ? app.setupFor(id) : defaultSetup(id), newPreview);
+    h('div', 'small', `${c.drive}${c.turbo ? ' · TURBO' : c.supercharged ? ' · SUPERCHARGED' : ''} · ${c.massKg} KG · ${Math.round(c.vmax * 3.6)} KM/H`, info);
+    const bars = h('div', 'stats', '', info);
+    for (const [label, v] of carStats(id)) {
+      h('span', 'small', label, bars);
+      const bar = h('div', 'stat', '', bars);
+      h('i', '', '', bar).style.width = `${Math.round(v * 100)}%`;
+    }
+    const perk = h('div', 'perk', '', info);
+    h('b', '', `★ ${c.perk.name.toUpperCase()}: `, perk);
+    h('span', '', c.perk.text, perk);
+    if (owned) h('div', 'small', rating(app.setupFor(id)), info);
+    app.showGarageView(id, owned ? app.setupFor(id) : defaultSetup(id), newPreview);
   };
   const list = h('div', 'gd-col', '', body);
   for (const id of CAR_IDS) {
@@ -101,17 +128,29 @@ function carsTab(app: App, body: HTMLElement): void {
         app.save.save();
         app.router.show(garage(app, 'cars'));
       }
-    }, { alt: id !== s.selectedCar, cls: 'card wide' });
+    }, { alt: id !== s.selectedCar, cls: id === s.selectedCar ? 'card wide current' : 'card wide' });
     b.addEventListener('focus', () => showInfo(id));
-    if (!owned) {
-      h('span', 'small lock', carUnlockText(id, pv), row);
-      if (app.adsOn) {
-        button(row, '▶ TEST DRIVE (AD)', async () => {
-          if (await app.rewarded('test_drive')) void app.drive(app.testDrivePlan(id));
-        }, { alt: true, cls: 'small-btn' });
-      }
-    }
+    if (owned) continue;
+    const price = carPrice(id);
+    const short = price - s.coins;
+    const buy = button(row, short > 0 ? `◆ ${price.toLocaleString('en-US')}` : `BUY ◆ ${price.toLocaleString('en-US')}`, () => {
+      const left = trySpend(s.coins, price);
+      if (left === null || s.ownedCars.includes(id)) return;
+      s.coins = left;
+      s.ownedCars.push(id);
+      s.selectedCar = id;
+      track('car_buy', { carId: id, price });
+      app.audio.uiPurchase();
+      app.coinsChanged();
+      app.save.saveNow();
+      app.router.show(garage(app, 'cars'));
+    }, { alt: short > 0, disabled: short > 0, cls: 'small-btn', title: short > 0 ? `${short} more coins needed` : `Buy the ${getCarDef(id).name}` });
+    buy.addEventListener('focus', () => showInfo(id));
+    button(row, app.adsOn ? '▶ TRY (AD)' : 'TRY IT', async () => {
+      if (!app.adsOn || (await app.rewarded('test_drive'))) void app.drive(app.testDrivePlan(id));
+    }, { alt: true, cls: 'small-btn' });
   }
+  h('p', 'muted small', 'Win coins in races: every finish pays, medals and podium places pay more.', body);
   showInfo(s.selectedCar);
 }
 

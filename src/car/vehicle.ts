@@ -90,6 +90,8 @@ export interface VehicleOptions {
   isAI?: boolean;
   /** Whole-stage grip multiplier (ice), StageParams.gripMul. */
   stageGripMul?: number;
+  /** Driving help (CONFIG.easy): the player's car. */
+  easy?: boolean;
 }
 
 export class Vehicle {
@@ -112,6 +114,14 @@ export class Vehicle {
 
   // Driving state
   steerAngle = 0;
+  /** Driving help on (Settings; can change between runs). */
+  easy: boolean;
+  /** Nitro tank 0..1 and whether it is burning now. */
+  nitro = 1;
+  boosting = false;
+  private slideOkS = 0;
+  /** Slide angle (rad): direction of travel vs nose. */
+  slideAngle = 0;
   turboLag = 1;
   speed = 0;
   airTime = 0;
@@ -153,6 +163,7 @@ export class Vehicle {
     this.surfaces = opts.surfaces;
     this.setup = opts.setup;
     this.stageGripMul = opts.stageGripMul ?? 1;
+    this.easy = opts.easy ?? false;
     this.def = getCarDef(opts.setup.carId);
     this.mul = upgradeMultipliers(opts.setup.upgrades, opts.setup.chassisChoice);
     const c = this.def.cfg;
@@ -253,7 +264,7 @@ export class Vehicle {
     const speed = vc.currentVehicleSpeed();
     this.speed = speed;
     const absV = Math.abs(speed);
-    const vmax = c.vmax * this.mul.topSpeed * this.mods.topSpeedMul * (1 + CONFIG.draft.vmaxAdd * this.mods.draft);
+    const vmax = c.vmax * this.mul.topSpeed * this.mods.topSpeedMul * (1 + CONFIG.draft.vmaxAdd * c.perk.draft * this.mods.draft) * this.updateNitro(input, dt);
     this.vmaxEff = vmax;
     this.throttle = input.throttle;
     this.brake = input.brake;
@@ -269,8 +280,11 @@ export class Vehicle {
     vc.setWheelSteering(1, wheelAngle);
 
     // 3. engine
-    const baseForce = c.engineForce * H.engineForceScale * this.mul.engine * this.mods.engineMul * (1 + CONFIG.draft.engineAdd * this.mods.draft);
-    let engine = input.throttle * baseForce * this.turboLag;
+    const perk = c.perk;
+    const boostMul = this.boosting ? 1 + (CONFIG.nitro.engineMul - 1) * perk.nitroPower : 1;
+    const launch = absV < perk.launchBelow ? perk.launch : 1;
+    const baseForce = boostMul * launch * c.engineForce * H.engineForceScale * this.mul.engine * this.mods.engineMul * (1 + CONFIG.draft.engineAdd * c.perk.draft * this.mods.draft);
+    let engine = (this.boosting ? 1 : input.throttle) * baseForce * this.turboLag;
     if (speed >= vmax) engine = 0;
 
     // 4. brake / reverse (Rapier ignores a wheel's brake while its engine force is non-zero)
@@ -287,6 +301,11 @@ export class Vehicle {
 
     // 5. handbrake + per-wheel forces and grip
     const hb = input.handbrake;
+    const E = CONFIG.easy;
+    const easy = this.easy;
+    if (hb) this.slideOkS = E.driftHoldS;
+    else this.slideOkS = Math.max(0, this.slideOkS - dt);
+    const rearFix = easy ? Math.max(1, (c.gripFront * E.rearGripMin) / c.gripRear) : 1;
     for (let i = 0; i < 4; i++) {
       const w = this.def.wheels[i];
       if (!w) continue;
@@ -295,11 +314,13 @@ export class Vehicle {
       let b = brakeImpulse;
       let grip = this.wheelGrip[i] ?? 1;
       // Power oversteer: throttle on a rear-driven axle costs rear lateral grip.
-      if (rear && w.driveShare > 0 && absV > H.throttleLossMinSpeed) grip *= 1 - c.throttleRearLoss * input.throttle;
+      if (rear && w.driveShare > 0 && absV > H.throttleLossMinSpeed) grip *= 1 - c.throttleRearLoss * input.throttle * (easy ? E.throttleLossMul : 1);
+      if (easy) grip *= E.grip * (rear ? rearFix : 1) * (this.wheelOffroad[i] ? E.offroadGrip : 1);
+      if (this.wheelOffroad[i]) grip *= c.perk.offroad;
       if (hb && rear) {
         f = 0;
         b = (c.handbrakeForce * dt) / 2;
-        grip *= H.handbrakeRearGripMul;
+        grip *= H.handbrakeRearGripMul * (easy ? E.handbrakeGripMul / rearFix : 1);
       }
       vc.setWheelEngineForce(i, f);
       vc.setWheelBrake(i, f !== 0 ? 0 : b);
@@ -347,7 +368,7 @@ export class Vehicle {
     // Aerodynamic drag (Rapier vehicles have none).
     const linLen = _lin.length();
     if (linLen > 0.01) {
-      _tmp.copy(_lin).multiplyScalar(-H.dragK * (1 - CONFIG.draft.dragCut * this.mods.draft) * linLen);
+      _tmp.copy(_lin).multiplyScalar(-H.dragK * (1 - Math.min(1, CONFIG.draft.dragCut * c.perk.draft) * this.mods.draft) * linLen);
       this.addForce(_tmp);
     }
 
@@ -367,19 +388,30 @@ export class Vehicle {
       const av0 = body.angvel(_rapVec2);
       const yawRate = av0.x * _up.x + av0.y * _up.y + av0.z * _up.z; // + = turning left
       const ramp = clamp(absV / H.yawAssistFullSpeed, 0, 1);
-      const maxYaw = Math.min(H.yawRateMaxLow, H.yawLatAcc / Math.max(absV, 1)) * c.rotation;
+      const maxYaw = Math.min(H.yawRateMaxLow, (H.yawLatAcc * (easy ? E.yawLatAccMul : 1)) / Math.max(absV, 1)) * (easy ? Math.max(0.85, c.rotation) * (this.slideOkS > 0 ? E.slideYawMul : 1) : c.rotation);
       const targetYaw = -input.steer * maxYaw * (speed < 0 ? -1 : 1);
-      let tau = (targetYaw - yawRate) * H.yawAssistGain * this.massKg * ramp;
+      let tau = (targetYaw - yawRate) * H.yawAssistGain * (easy ? E.yawGainMul : 1) * this.massKg * ramp;
       if (linLen > H.driftLimitMinSpeed) {
         const vf = _lin.dot(_fwd);
         const vr = _lin.dot(_right);
         const beta = Math.atan2(vr, Math.abs(vf)); // + = travelling to the right of the nose
-        const excess = Math.abs(beta) - (c.driftMaxDeg * Math.PI) / 180;
+        this.slideAngle = beta;
+        const limit = easy ? (this.slideOkS > 0 ? E.driftHandDeg : Math.min(c.driftMaxDeg, E.driftMaxDeg)) : c.driftMaxDeg;
+        const excess = Math.abs(beta) - (limit * Math.PI) / 180;
         if (excess > 0) tau += -Math.sign(beta) * excess * H.driftLimitK * this.massKg;
       }
       _tmp.copy(_up).multiplyScalar(tau);
       this.addTorque(_tmp);
-    }
+      // Help: the car goes where it points. Sideways speed is traded for forward speed.
+      if (easy && this.slideOkS <= 0) {
+        const side = _lin.dot(_right);
+        const f = side * this.massKg * E.alignPerS * ramp;
+        _tmp.copy(_right).multiplyScalar(-f);
+        const ahead = _lin.dot(_fwd);
+        if (Math.abs(ahead) > 1 && input.brake === 0) _tmp.addScaledVector(_fwd, Math.sign(ahead) * Math.abs((f * side) / Math.max(Math.abs(ahead), 6)) * E.alignKeep);
+        this.addForce(_tmp);
+      }
+    } else this.slideAngle = 0;
 
     // Anti-flip: roll angle around the forward axis.
     const roll = Math.atan2(-_right.y, _up.y);
@@ -453,6 +485,21 @@ export class Vehicle {
       if (maxImp > 0 && Math.hypot(fi, si) >= maxImp * CONFIG.vehicleExtra.saturationRatio) slip += CONFIG.vehicleExtra.saturationSlipBonus;
       this.wheelSlip[i] = slip;
     }
+  }
+
+  /** Burn / refill the nitro tank. Returns the top-speed factor. */
+  private updateNitro(input: InputState, dt: number): number {
+    const N = CONFIG.nitro;
+    const p = this.def.cfg.perk;
+    const want = input.boost === true && input.brake === 0 && this.speed > -1;
+    this.boosting = want && this.groundedCount > 0 && this.nitro > (this.boosting ? 0 : N.minToStart);
+    if (this.boosting) this.nitro = Math.max(0, this.nitro - dt / (N.tankS * p.nitroTank));
+    else {
+      const slide = Math.abs(this.slideAngle) > (N.driftDeg * Math.PI) / 180 && this.speed > 8;
+      const rate = slide ? N.driftRefill * p.driftNitro : this.mods.draft > 0.3 ? N.driftRefill : 1;
+      this.nitro = Math.min(1, this.nitro + (rate * dt) / N.refillS);
+    }
+    return this.boosting ? N.vmaxMul : 1;
   }
 
   private computeGear(absV: number, vmax: number): void {
@@ -537,6 +584,9 @@ export class Vehicle {
     this.upsideDownTime = 0;
     this.groundedCount = 4;
     this.lastAirVy = 0;
+    this.slideOkS = 0;
+    this.slideAngle = 0;
+    this.boosting = false;
     this.wheelSlip.fill(0);
     this.captureCurrent();
     this.savePrev();

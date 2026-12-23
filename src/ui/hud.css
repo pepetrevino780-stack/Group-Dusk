@@ -55,6 +55,15 @@
 @keyframes callout { 0% { opacity: 0; transform: translate(-50%, -20%) scale(0.7); } 12% { opacity: 1; transform: translate(-50%, -50%) scale(1.12); } 22% { transform: translate(-50%, -50%) scale(1); } 75% { opacity: 1; } 100% { opacity: 0; transform: translate(-50%, -90%) scale(1); } }
 .hud .draft { position: absolute; left: 50%; bottom: 16%; transform: translateX(-50%) skewX(-10deg); font-size: 1.1em; letter-spacing: 0.18em; color: #2de2e6; text-shadow: 3px 3px 0 #1a1030; opacity: 0; transition: opacity 0.2s; }
 .hud .draft.on { opacity: 1; }
+.hud .nitro { position: absolute; right: max(14px, env(safe-area-inset-right)); bottom: calc(max(14px, env(safe-area-inset-bottom)) + 172px); width: 190px; box-sizing: border-box; padding: 4px 8px; display: flex; align-items: center; gap: 8px; font-size: 0.8em; letter-spacing: 0.08em; border-color: #4aa8ff; }
+.hud .nitro .bar { flex: 1; height: 12px; background: #0a0618; overflow: hidden; }
+.hud .nitro i { display: block; height: 100%; width: 100%; background: linear-gradient(90deg, #8a4aff, #4aa8ff 60%, #bff0ff); }
+.hud .nitro.low i { background: #6a5a8a; }
+.hud .nitro.burn { box-shadow: 0 0 18px #4aa8ff, 4px 4px 0 #00000066; }
+.hud.compact .nitro { top: calc(max(10px, env(safe-area-inset-top)) + 64px); bottom: auto; right: max(10px, env(safe-area-inset-right)); width: 150px; }
+.hud .hint { position: absolute; left: 50%; bottom: max(18px, env(safe-area-inset-bottom)); transform: translateX(-50%); padding: 8px 16px; opacity: 0; transition: opacity 0.3s; text-align: center; max-width: 60vw; }
+.hud .hint.on { opacity: 1; }
+.hud.compact .hint { bottom: auto; top: 34%; }
 /* Mobile layout (section 23). Top right, from the edge: PAUSE, CAMERA (touch pad), speed. */
 .hud.compact { font-size: calc(12px * var(--hud-scale)); }
 .hud.compact .head { position: relative; display: flex; justify-content: center; }
@@ -73,4 +82,5 @@
   .hud { font-size: calc(12px * var(--hud-scale)); }
   .hud .strip { width: 300px; height: 44px; }
   .hud:not(.compact) .tacho { transform: scale(0.75); transform-origin: 100% 100%; }
+  .hud:not(.compact) .nitro { width: 142px; bottom: calc(max(14px, env(safe-area-inset-bottom)) + 130px); }
 }

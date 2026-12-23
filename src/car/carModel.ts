@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { CONFIG } from '../config';
 import type { CarId } from '../types';
 import { getCarDef } from './carDefs';
-import { Soup, archTop, columns, deckY, type P3 } from './bodyShape';
+import { Soup, archTop, columns, crown, deckY, halfAt as halfOf, ring, sideZ, type P3 } from './bodyShape';
 import { SIL, carLayout, type Trait, type V3 } from './layout';
 
 export const REQUIRED_NODES = [
@@ -50,10 +50,10 @@ export function setCarEnvironment(t: THREE.Texture | null): void {
 export function createCarMaterials(): CarMaterials {
   const m = CONFIG.carModel;
   const std = (color: number, opts: THREE.MeshStandardMaterialParameters = {}): THREE.MeshStandardMaterial =>
-    new THREE.MeshStandardMaterial({ envMap: carEnv, envMapIntensity: m.envIntensity, color, flatShading: true, roughness: 0.6, metalness: 0.1, ...opts });
+    new THREE.MeshStandardMaterial({ envMap: carEnv, envMapIntensity: m.envIntensity, color, flatShading: false, roughness: 0.6, metalness: 0.1, ...opts });
   return {
-    body: std(0xffffff, { roughness: 0.3 }),
-    secondary: std(0xffffff, { roughness: 0.3 }),
+    body: std(0xffffff, { roughness: 0.3, vertexColors: true }),
+    secondary: std(0xffffff, { roughness: 0.3, vertexColors: true }),
     glass: std(m.glassColor, { roughness: 0.06, metalness: 0.9, envMapIntensity: m.glassEnv }),
     trim: std(m.trimColor, { roughness: 0.8 }),
     tyre: std(m.tyreColor, { roughness: 0.95 }),
@@ -91,14 +91,14 @@ class Helix extends THREE.Curve<THREE.Vector3> {
 /** Chunky rally tyre: bevelled shoulders and tread blocks (visible spin). */
 function buildTyre(r: number, w: number): THREE.BufferGeometry {
   const s = new Soup();
-  const n = 16;
+  const n = 26;
   const ri = r * 0.64;
   const ring = (k: number, rad: number, z: number): P3 => {
     const a = (k / n) * Math.PI * 2;
     return [Math.cos(a) * rad, Math.sin(a) * rad, z];
   };
   const hw = w / 2;
-  const prof: Array<readonly [number, number]> = [[ri, hw * 0.82], [r * 0.9, hw], [r * 0.985, hw * 0.72]];
+  const prof: Array<readonly [number, number]> = [[ri, hw * 0.8], [r * 0.78, hw * 0.97], [r * 0.9, hw], [r * 0.96, hw * 0.9], [r * 0.985, hw * 0.72]];
   for (let k = 0; k < n; k++) {
     const m = ring(k + 0.5, 1, 0);
     for (const side of [-1, 1]) {
@@ -121,7 +121,7 @@ function buildTyre(r: number, w: number): THREE.BufferGeometry {
 export function buildRim(rimId: string, mat: THREE.Material, radius: number, scale: number): THREE.Object3D {
   const r = radius * 0.66 * scale;
   const s = new Soup();
-  const seg = 16;
+  const seg = 28;
   // Outer lip, dish and hub; spokes in front of a recessed face.
   for (let k = 0; k < seg; k++) {
     const p = (i: number, rad: number, z: number): P3 => [Math.cos((i / seg) * Math.PI * 2) * rad, Math.sin((i / seg) * Math.PI * 2) * rad, z];
@@ -208,43 +208,46 @@ export function buildCarModel(carId: CarId, rimId: string, rimScale: number): Bu
   // ---- Shell: one cross-section per column, joined into flat panels ----
   const noseIn = xf - m.noseLen;
   const tailIn = xr + m.tailLen;
-  const halfAt = (x: number): number => {
-    if (x > noseIn) return hw * (1 - (1 - m.noseTaper) * ((x - noseIn) / m.noseLen));
-    if (x < tailIn) return hw * (1 - (1 - m.tailTaper) * ((tailIn - x) / m.tailLen));
-    return hw;
-  };
-  type Col = { x: number; pts: Array<readonly [number, number]> }; // (y, z) from the sill up
-  const cols: Col[] = columns(carId, xr, xf, [noseIn, tailIn, sil.cabinFront, sil.cabinRear]).map((x) => {
-    const z = halfAt(x);
+  const halfAt = (x: number): number => halfOf(carId, x);
+  const steps: number[] = [noseIn, tailIn, sil.cabinFront, sil.cabinRear];
+  for (let k = 1; k <= 7; k++) steps.push(xf - m.noseLen * (1 - Math.sin((k / 7) * (Math.PI / 2))), xr + m.tailLen * (1 - Math.sin((k / 7) * (Math.PI / 2))));
+  for (let x = xr; x < xf; x += 0.3) steps.push(x);
+  // Rows of one half section, from the sill up over the rounded shoulder.
+  const R = m.shoulderM;
+  const section = (x: number): Array<readonly [number, number]> => {
     const top = deck(x);
-    const arch = archTop(carId, x);
     const lift = x > noseIn || x < tailIn ? 0.05 : 0; // approach angle
-    const low = Math.max(yb + lift, arch);
-    const shoulder = Math.max(low, top - m.shoulderM);
-    const sill = Math.max(low, yb + m.sillM);
-    return { x, pts: [[low, arch > yb + lift ? z : z - 0.035], [sill, z], [shoulder, z], [top, Math.min(z, z - m.shoulderM)]] };
-  });
+    const low = Math.max(yb + lift, archTop(carId, x));
+    const ys = [low, yb + m.sillM * 0.35, yb + m.sillM * 0.7, yb + m.sillM, (yb + m.sillM + top - R) / 2, top - R];
+    for (let k = 1; k <= m.shoulderSegs; k++) ys.push(top - R + Math.sin((k / m.shoulderSegs) * (Math.PI / 2)) * R);
+    return ys.map((y) => {
+      const yy = Math.min(top, Math.max(low, y));
+      return [yy, sideZ(carId, x, yy)] as const;
+    });
+  };
+  const xsShell = columns(carId, xr, xf, steps);
   const shell = P.in('body');
-  const at3 = (col: Col, k: number, s: number): P3 => [col.x, col.pts[k]?.[0] ?? 0, s * (col.pts[k]?.[1] ?? 0)];
-  for (let i = 0; i + 1 < cols.length; i++) {
-    const a = cols[i];
-    const b = cols[i + 1];
-    if (!a || !b) continue;
-    for (const s of [-1, 1]) {
-      shell.quad(at3(a, 0, s), at3(b, 0, s), at3(b, 1, s), at3(a, 1, s), [0, -0.2, s]);
-      shell.quad(at3(a, 1, s), at3(b, 1, s), at3(b, 2, s), at3(a, 2, s), [0, 0, s]);
-      shell.quad(at3(a, 2, s), at3(b, 2, s), at3(b, 3, s), at3(a, 3, s), [0, 0.6, s]);
-    }
-    // Top: body colour, except the engine bay under the hood and the pickup's bed.
-    const mid = (a.x + b.x) / 2;
+  const secs = xsShell.map((x) => ({ x, pts: section(x) }));
+  for (const s of [-1, 1]) shell.loft(secs.map((c2) => c2.pts.map(([y, z]): P3 => [c2.x, y, s * z])), (p) => [0, p[1] > deck(p[0]) - R ? 0.8 : p[1] < yb + m.sillM ? -0.2 : 0, s]);
+  // Top: crowned. Body colour, except the engine bay under the hood and the pickup's bed.
+  const topRow = (x: number): P3[] => {
+    const z = sideZ(carId, x, deck(x));
+    return [-1, -0.75, -0.4, 0, 0.4, 0.75, 1].map((f): P3 => [x, deck(x) + crown(f * z, z), f * z]);
+  };
+  for (let i = 0; i + 1 < secs.length; i++) {
+    const a = secs[i]?.x ?? 0;
+    const b = secs[i + 1]?.x ?? 0;
+    const mid = (a + b) / 2;
     const bay = mid > sil.cabinFront && mid < noseIn;
-    const bed = has('bed') && mid < sil.cabinRear && mid > tailIn;
-    if (bed) continue;
-    (bay ? P.in('trim') : shell).quad(at3(a, 3, -1), at3(b, 3, -1), at3(b, 3, 1), at3(a, 3, 1), [0, 1, 0]);
+    if (has('bed') && mid < sil.cabinRear && mid > tailIn) continue;
+    if (bay) P.in('trim').loft([topRow(a).map((p): P3 => [p[0], p[1] - 0.012, p[2]]), topRow(b).map((p): P3 => [p[0], p[1] - 0.012, p[2]])], () => [0, 1, 0]);
+    else shell.loft([topRow(a), topRow(b)], () => [0, 1, 0]);
   }
-  for (const [col, dir] of [[cols[0], -1], [cols[cols.length - 1], 1]] as const) {
-    if (!col) continue;
-    for (let k = 0; k < 3; k++) shell.quad(at3(col, k, -1), at3(col, k, 1), at3(col, k + 1, 1), at3(col, k + 1, -1), [dir, 0, 0]);
+  for (const [c2, dir] of [[secs[0], -1], [secs[secs.length - 1], 1]] as const) {
+    if (!c2) continue;
+    shell.loft([-1, 1].map((s) => c2.pts.map(([y, z]): P3 => [c2.x, y, s * z])), () => [dir, 0, 0]);
+    const top = topRow(c2.x);
+    shell.loft([top, top.map((p): P3 => [p[0], deck(c2.x), p[2]])], () => [dir, 0, 0]);
   }
   // Underbody tub: closes the view through the wheel openings.
   const tubZ = c.track - m.wheelWidth / 2 - 0.09;
@@ -263,14 +266,20 @@ export function buildCarModel(carId: CarId, rimId: string, rimScale: number): Bu
       const y = Math.max(yb, m.archY + Math.sin(a) * r);
       return [Math.max(xr, Math.min(xf, x)), Math.min(y, deck(x) + (sil.flares === 'box' ? 0.02 : 0)), s * z];
     };
-    const lip = m.archR + (sil.flares === 'box' ? 0.075 : 0.03);
-    const foot = m.archR + (sil.flares === 'box' ? 0.1 : 0.13);
+    // Flare profile, from the opening out and back down to the body: (radius, share of the bulge).
+    const prof: Array<readonly [number, number]> = sil.flares === 'box' ? [[0, 0.94], [0.018, 1], [0.07, 1], [0.095, 0.8], [0.115, 0]] : [[0, 0.9], [0.015, 0.99], [0.04, 1], [0.075, 0.84], [0.115, 0.5], [0.16, 0.14], [0.19, 0]];
+    const zIn = hw - 0.012;
     for (let k = 0; k < n; k++) {
       const p = pt(1, k + 0.5, 0);
       const up: P3 = [p[0] - w.pos.x, p[1] - m.archY, 0];
       P.in('trim').quad(pt(m.archR, k, tubZ), pt(m.archR, k + 1, tubZ), pt(m.archR, k + 1, zOut), pt(m.archR, k, zOut), [-up[0], -up[1], 0]);
-      shell.quad(pt(m.archR, k, zOut), pt(m.archR, k + 1, zOut), pt(lip, k + 1, zOut), pt(lip, k, zOut), [0, 0, s]);
-      shell.quad(pt(lip, k, zOut), pt(lip, k + 1, zOut), pt(foot, k + 1, hw - 0.01), pt(foot, k, hw - 0.01), [up[0], up[1], s * 0.4]);
+      for (let j = 0; j + 1 < prof.length; j++) {
+        const [r0, f0] = prof[j] ?? [0, 0];
+        const [r1, f1] = prof[j + 1] ?? [0, 0];
+        const z0 = zIn + (zOut - zIn) * f0;
+        const z1 = zIn + (zOut - zIn) * f1;
+        shell.quad(pt(m.archR + r0, k, z0), pt(m.archR + r0, k + 1, z0), pt(m.archR + r1, k + 1, z1), pt(m.archR + r1, k, z1), [up[0] * 0.5, up[1] * 0.5, s]);
+      }
     }
     // Mud flap behind each wheel
     const front = w.pos.x > 0;
@@ -283,24 +292,57 @@ export function buildCarModel(carId: CarId, rimId: string, rimScale: number): Bu
   const zRoof = hw - 0.2;
   const rf = sil.cabinFront - sil.wsRun;
   const rr = sil.cabinRear + sil.rearRun;
-  const glassS = new Soup().frustum(yBelt - 0.02, sil.cabinRear, sil.cabinFront, zBelt, sil.roof, rr, rf, zRoof);
-  const glass = mesh(glassS.build(), mats.glass, 'glass');
-  sprung.add(glass);
   const lay = carLayout(carId);
   const bX = sil.cabinFront - 0.05 - lay.doorLen;
-  const onSide = (x: number, t: number, s: number): P3 => [x, yBelt - 0.02 + (sil.roof - yBelt + 0.02) * t, s * (zBelt + (zRoof - zBelt) * t)];
-  for (const s of [-1, 1]) {
-    shell.bar(onSide(sil.cabinFront - 0.01, 0, s), onSide(rf, 1, s), 0.055, 0.07); // A
-    shell.bar(onSide(sil.cabinRear + 0.03, 0, s), onSide(rr + 0.02, 1, s), sil.rearRun > 0.3 ? 0.2 : 0.12, 0.06); // C / D
-    if (bX > sil.cabinRear + 0.25) shell.bar(onSide(bX, 0, s), onSide(Math.max(bX, rr) + 0.03, 1, s), 0.1, 0.045); // B
-    shell.bar(onSide(rr, 1, s), onSide(rf, 1, s), 0.05, 0.07); // roof rail
-    P.in('trim').bar([sil.cabinRear, yBelt + 0.005, s * zBelt], [sil.cabinFront, yBelt + 0.005, s * zBelt], 0.03, 0.05); // window seal
-    // Mirrors: stalk + body-colour housing
-    P.in('trim').bar([sil.cabinFront - 0.2, yBelt + 0.06, s * (hw - 0.09)], [sil.cabinFront - 0.18, yBelt + 0.1, s * (hw + 0.05)], 0.025, 0.03);
-    shell.box(0.09, 0.1, 0.17, sil.cabinFront - 0.17, yBelt + 0.13, s * (hw + 0.1));
+  // Greenhouse: rounded rings from the belt to the roof, slightly bulged. The rounded corners and a
+  // strip behind the door are painted pillars, the rest is glass; the roof closes it with a dome.
+  const y0G = yBelt - 0.03;
+  const fB = (sil.cabinFront - bX) / Math.max(0.2, sil.cabinFront - sil.cabinRear);
+  const hasB = bX > sil.cabinRear + 0.3;
+  const thickC = sil.rearRun > 0.3;
+  const split = hasB ? [fB - 0.035, fB + 0.035, thickC ? 0.9 : 0.96] : [0.34, 0.67, thickC ? 0.88 : 0.96];
+  const cornerN = 5;
+  const lerp = (u: number, v: number, t: number): number => u + (v - u) * t;
+  const cabRing = (t: number, grow = 0): P3[] => {
+    const bulge = Math.sin(t * Math.PI) * 0.022;
+    const ease = t * t * 0.18 + t * 0.82; // the sides curve in more near the roof
+    return ring(lerp(sil.cabinRear, rr, t) - bulge * 0.6 - grow, lerp(sil.cabinFront, rf, t) + bulge + grow, lerp(zBelt, zRoof, ease) + bulge + grow, lerp(0.14, 0.17, t), lerp(y0G, sil.roof, t), split, cornerN);
+  };
+  const levels = [0, 0.18, 0.38, 0.6, 0.8, 0.93, 1].map((t) => cabRing(t));
+  const mid: P3 = [(sil.cabinFront + sil.cabinRear) / 2, 0, 0];
+  const outward = (p: P3): P3 => [(p[0] - mid[0]) * 0.8, 0.12, p[2] * 1.4];
+  const nR = levels[0]?.length ?? 0;
+  const glassS = new Soup();
+  const sideStart = 2 + cornerN; // last point of the front corner (one side)
+  for (let k = 0; k + 1 < nR; k++) {
+    const h = k < (nR - 1) / 2 ? k : nR - 2 - k; // same segment on the other side
+    const front = h >= 2 && h < sideStart;
+    const bPillar = hasB && h === sideStart + 1;
+    const rear = h >= sideStart + 3;
+    const last = h >= sideStart + 4 + cornerN;
+    const paint = front || bPillar || (rear && !last);
+    (paint ? shell : glassS).loft(levels.map((l) => [l[k] ?? mid, l[k + 1] ?? mid]), outward);
   }
-  shell.quad([sil.cabinFront, yBelt, -zBelt], [sil.cabinFront, yBelt, zBelt], [sil.cabinFront - 0.05, yBelt + 0.045, zBelt], [sil.cabinFront - 0.05, yBelt + 0.045, -zBelt], [1, 1, 0]); // cowl
-  shell.frustum(sil.roof - 0.01, rr - 0.03, rf + 0.03, zRoof + 0.03, sil.roof + 0.045, rr + 0.03, rf - 0.06, zRoof - 0.04);
+  // Window frame along the belt and under the roof
+  for (const s of [-1, 1]) {
+    P.in('trim').bar([sil.cabinRear + 0.12, yBelt + 0.004, s * (zBelt - 0.004)], [sil.cabinFront - 0.12, yBelt + 0.004, s * (zBelt - 0.004)], 0.028, 0.04);
+    // Mirrors: stalk + rounded housing
+    P.in('trim').bar([sil.cabinFront - 0.2, yBelt + 0.06, s * (hw - 0.09)], [sil.cabinFront - 0.18, yBelt + 0.1, s * (hw + 0.05)], 0.025, 0.03);
+    shell.geo(new THREE.SphereGeometry(1, 12, 8).scale(0.065, 0.062, 0.1).translate(sil.cabinFront - 0.16, yBelt + 0.125, s * (hw + 0.11)));
+    P.in('glass').geo(new THREE.CylinderGeometry(0.046, 0.046, 0.01, 12).rotateZ(Math.PI / 2).scale(1, 1, 1.6).translate(sil.cabinFront - 0.224, yBelt + 0.125, s * (hw + 0.11)));
+  }
+  const glass = mesh(glassS.build(), mats.glass, 'glass');
+  sprung.add(glass);
+  // Cowl and roof dome
+  shell.quad([sil.cabinFront + 0.01, yBelt, -zBelt + 0.05], [sil.cabinFront + 0.01, yBelt, zBelt - 0.05], [sil.cabinFront - 0.04, yBelt + 0.05, zBelt - 0.08], [sil.cabinFront - 0.04, yBelt + 0.05, -zBelt + 0.08], [1, 1, 0]);
+  const roofRows: P3[][] = [];
+  for (let k = 0; k <= 6; k++) {
+    const a = (k / 6) * (Math.PI / 2);
+    const f = Math.cos(a);
+    const lift = Math.sin(Math.min(1, a / 0.9) * (Math.PI / 2)) * 0.035 + (1 - f) * 0.02;
+    roofRows.push(cabRing(1, 0.012 * f).map((p): P3 => [lerp((rf + rr) / 2, p[0], f), sil.roof + lift, p[2] * f]));
+  }
+  shell.loft(roofRows, (p) => [(p[0] - (rf + rr) / 2) * 0.3, 1, p[2] * 0.5]);
   const roofX = (rf + rr) / 2;
   P.in('trim').box(0.2, 0.05, 0.26, rf - 0.24, sil.roof + 0.06, 0, -0.12); // roof vent
   P.in('trim').bar([rr + 0.14, sil.roof + 0.04, zRoof - 0.12], [rr + 0.02, sil.roof + 0.42, zRoof - 0.12], 0.012, 0.012); // aerial
@@ -310,8 +352,8 @@ export function buildCarModel(carId: CarId, rimId: string, rimScale: number): Bu
   const lampsF: P3[] = [];
   const lampsR: P3[] = [];
   const noseTop = deck(xf);
-  const lampY = Math.min(noseTop - 0.115, yb + 0.42);
-  const nz = hw * m.noseTaper;
+  const lampY = Math.min(noseTop - 0.13, yb + 0.42);
+  const nz = halfAt(xf) + 0.035;
   for (const s of [-1, 1]) {
     const z = s * (nz - 0.21);
     const L = P.in('headlight');
@@ -339,7 +381,7 @@ export function buildCarModel(carId: CarId, rimId: string, rimScale: number): Bu
 
   // ---- Tail ----
   const tailY = yb + 0.44;
-  const tz = hw * m.tailTaper;
+  const tz = halfAt(xr) + 0.03;
   for (const s of [-1, 1]) {
     P.in('trim').box(0.03, 0.17, 0.42, xr - 0.004, tailY, s * (tz - 0.26));
     P.in('taillight').box(0.04, 0.12, 0.24, xr - 0.012, tailY, s * (tz - 0.19));
@@ -406,7 +448,7 @@ export function buildCarModel(carId: CarId, rimId: string, rimScale: number): Bu
   } else if (sil.wing === 2) {
     const wx = xr + 0.16;
     const wy = Math.max(deck(tailIn) + 0.36, sil.roof - 0.12);
-    P.in('secondary').box(0.36, 0.035, hw * 1.92, wx, wy, 0, -0.14);
+    P.in('secondary').geo(new THREE.CylinderGeometry(0.19, 0.19, hw * 1.92, 20).rotateX(Math.PI / 2).scale(1, 0.13, 1).rotateZ(-0.14).translate(wx, wy, 0));
     P.in('secondary').box(0.1, 0.03, hw * 1.92, wx - 0.19, wy + 0.055, 0, -0.5);
     for (const s of [-1, 1]) {
       P.in('trim').box(0.44, 0.2, 0.025, wx - 0.02, wy, s * hw * 0.97);
@@ -419,9 +461,9 @@ export function buildCarModel(carId: CarId, rimId: string, rimScale: number): Bu
   const secondary = new THREE.Group();
   secondary.name = 'secondary';
   const sec = new Soup();
-  sec.box(Math.max(0.2, (rf - rr) * 0.3), 0.012, zRoof * 1.6, roofX, sil.roof + 0.046, 0);
+  sec.box(Math.max(0.2, (rf - rr) * 0.28), 0.012, zRoof * 1.1, roofX, sil.roof + 0.058, 0);
   const stripeY = yb + m.sillM + 0.07;
-  sidePanel(sec, carId, xr + 0.3, xf - 0.42, () => stripeY - 0.035, () => stripeY + 0.035, hw + 0.004);
+  sidePanel(sec, carId, xr + 0.3, xf - 0.42, stripeY - 0.035, stripeY + 0.035, 0.004);
   secondary.add(mesh(sec.build(), mats.secondary, undefined, false));
   sprung.add(secondary);
 
@@ -435,22 +477,30 @@ export function buildCarModel(carId: CarId, rimId: string, rimScale: number): Bu
   const hl = lay.hoodLen;
   const dy = deck(noseIn) - yBelt;
   const H = new Parts();
-  const zr = hw - m.shoulderM - 0.012; // rear and front half widths
+  const zr = hw - m.shoulderM - 0.008; // half width
   const lift = 0.018;
-  const hy = (x: number): number => (dy * x) / hl + lift;
-  H.in('body')
-    .quad([0.015, hy(0.015), -zr], [hl, hy(hl), -zr], [hl, hy(hl), zr], [0.015, hy(0.015), zr], [0, 1, 0])
-    .quad([0.015, hy(0.015) - 0.03, -zr], [hl, hy(hl) - 0.03, -zr], [hl, hy(hl) - 0.03, zr], [0.015, hy(0.015) - 0.03, zr], [0, -1, 0])
-    .quad([hl, hy(hl) - 0.03, -zr], [hl, hy(hl) - 0.03, zr], [hl, hy(hl), zr], [hl, hy(hl), -zr], [1, 0, 0])
-    .quad([0.015, hy(0.015) - 0.03, -zr], [0.015, hy(0.015) - 0.03, zr], [0.015, hy(0.015), zr], [0.015, hy(0.015), -zr], [-1, 0, 0]);
+  const hy = (x: number, z = 0): number => (dy * x) / hl + lift + crown(z, zr);
+  // Curved skin with a raised centre panel, rounded front corners, thin edge.
+  const hoodRow = (x: number, drop = 0): P3[] => {
+    const e = Math.max(0, (x - (hl - 0.1)) / 0.1);
+    const half = zr - 0.05 * (1 - Math.sqrt(Math.max(0, 1 - e * e)));
+    return [-1, -0.8, -0.56, -0.5, -0.25, 0, 0.25, 0.5, 0.56, 0.8, 1].map((f): P3 => [x, hy(x, f * half) + (Math.abs(f) <= 0.5 ? 0.014 * Math.min(1, x / 0.12) : 0) - drop, f * half]);
+  };
+  const hxs = [0.015, 0.06, 0.13, hl * 0.35, hl * 0.65, hl - 0.1, hl - 0.06, hl - 0.03, hl - 0.01, hl];
+  const skin = hxs.map((x) => hoodRow(x));
+  const under = hxs.map((x) => hoodRow(x, 0.028));
+  H.in('body').loft(skin, () => [0, 1, 0]).loft(under, () => [0, -1, 0]);
+  H.in('body').loft([skin[skin.length - 1] ?? [], under[under.length - 1] ?? []], () => [1, 0, 0]).loft([skin[0] ?? [], under[0] ?? []], () => [-1, 0, 0]);
   for (const s of [-1, 1]) {
-    H.in('body').quad([0.015, hy(0.015) - 0.03, s * zr], [hl, hy(hl) - 0.03, s * zr], [hl, hy(hl), s * zr], [0.015, hy(0.015), s * zr], [0, 0, s]);
-    H.in('body').bar([0.05, hy(0.05), s * zr * 0.62], [hl - 0.05, hy(hl - 0.05), s * zr * 0.5], 0.03, 0.05); // pressed ridges
-    H.in('rim').box(0.05, 0.02, 0.05, hl - 0.09, hy(hl - 0.09) + 0.008, s * zr * 0.75); // hood pins
+    const e = s < 0 ? 0 : 10;
+    H.in('body').loft([skin.map((q) => q[e] ?? [0, 0, 0]), under.map((q) => q[e] ?? [0, 0, 0])], () => [0, 0, s]);
+    H.in('rim').geo(new THREE.CylinderGeometry(0.026, 0.026, 0.02, 10).translate(hl - 0.1, hy(hl - 0.1, zr * 0.72) + 0.008, s * zr * 0.72)); // hood pins
   }
   if (sil.scoop) {
-    H.in('body').box(0.34, 0.07, 0.42, hl * 0.42, hy(hl * 0.42) + 0.035, 0, dy / hl);
-    H.in('trim').box(0.02, 0.05, 0.36, hl * 0.42 + 0.172, hy(hl * 0.42 + 0.17) + 0.035, 0);
+    // Rounded air scoop, open at the front
+    const sx = hl * 0.42;
+    H.in('body').geo(new THREE.SphereGeometry(1, 18, 10, 0, Math.PI * 2, 0, Math.PI / 2).scale(0.24, 0.085, 0.23).translate(sx, hy(sx) + 0.006, 0));
+    H.in('trim').geo(new THREE.SphereGeometry(1, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2).scale(0.05, 0.055, 0.17).translate(sx + 0.2, hy(sx + 0.2) + 0.004, 0));
   }
   if (sil.lightPod > 0) {
     const n = sil.lightPod;
@@ -471,40 +521,28 @@ export function buildCarModel(carId: CarId, rimId: string, rimScale: number): Bu
   // ---- Doors: pivot at the front edge, panel extends backward, cut around the rear arch ----
   const dl = lay.doorLen;
   const y0 = yb + 0.12;
-  const dTop = yBelt - m.shoulderM - 0.005;
+  const dTop = yBelt - m.shoulderM * 0.62;
+  const doorRows = (x0: number, x1: number, lo: number, hi: number, gapY: number, off: number, side: number, ox: number, oy: number, oz: number): P3[][] =>
+    columns(carId, x0, x1).map((x) => {
+      const y1 = Math.min(hi, Math.max(lo, archTop(carId, x) + gapY));
+      return [0, 0.12, 0.25, 0.5, 0.75, 0.86, 0.94, 1].map((f): P3 => {
+        const y = y1 + (hi - y1) * f;
+        return [x - ox, y - oy, side * (sideZ(carId, x, y) + off) - oz];
+      });
+    });
   for (const [name, side] of [['doorL', -1], ['doorR', 1]] as const) {
     const door = new THREE.Group();
     door.name = name;
     const pivot = lay.parts[name].pivot;
     at(door, pivot);
-    const local = (x: number): number => x - pivot.x;
     const D = new Parts();
-    const xs = columns(carId, pivot.x - dl, pivot.x);
-    const low = (x: number): number => Math.min(dTop, Math.max(y0, archTop(carId, x) + 0.02));
-    const zo = side * 0.015;
-    for (let i = 0; i + 1 < xs.length; i++) {
-      const a = xs[i] ?? 0;
-      const b = xs[i + 1] ?? 0;
-      const A: P3 = [local(a), low(a) - y0, zo];
-      const B: P3 = [local(b), low(b) - y0, zo];
-      const T1: P3 = [local(b), dTop - y0, zo];
-      const T0: P3 = [local(a), dTop - y0, zo];
-      D.in('body').quad(A, B, T1, T0, [0, 0, side]).quad(A, B, T1, T0, [0, 0, -side]);
-      // Shut line: a dark, slightly larger panel stays on the body behind the door.
-    }
-    D.in('trim').box(0.15, 0.03, 0.03, -dl * 0.84, dTop - y0 - 0.06, zo + side * 0.012);
+    const skinD = doorRows(pivot.x - dl, pivot.x, y0, dTop, 0.02, 0.019, side, pivot.x, y0, pivot.z);
+    D.in('body').loft(skinD, () => [0, 0, side]).loft(skinD, () => [0, 0, -side]);
+    D.in('trim').geo(new THREE.CapsuleGeometry(0.014, 0.12, 4, 8).rotateZ(Math.PI / 2).translate(-dl * 0.84, dTop - y0 - 0.075, side * 0.028));
     D.addTo(door, mats);
     sprung.add(door);
-    const gap = new Soup();
-    const g0 = pivot.x - dl - 0.016;
-    const g1 = pivot.x + 0.016;
-    const gx = columns(carId, g0, g1);
-    for (let i = 0; i + 1 < gx.length; i++) {
-      const a = gx[i] ?? 0;
-      const b = gx[i + 1] ?? 0;
-      const lo = (x: number): number => Math.min(dTop, Math.max(y0 - 0.016, archTop(carId, x)));
-      gap.quad([a, lo(a), side * (hw + 0.005)], [b, lo(b), side * (hw + 0.005)], [b, dTop + 0.006, side * (hw + 0.005)], [a, dTop + 0.006, side * (hw + 0.005)], [0, 0, side]);
-    }
+    // Shut line: a dark, slightly larger panel on the body behind the door.
+    const gap = new Soup().loft(doorRows(pivot.x - dl - 0.014, pivot.x + 0.014, y0 - 0.014, dTop + 0.008, 0, 0.005, side, 0, 0, 0), () => [0, 0, side]);
     body.add(mesh(gap.build(), mats.trim, undefined, false));
   }
 
@@ -515,19 +553,35 @@ export function buildCarModel(carId: CarId, rimId: string, rimScale: number): Bu
     at(g, lay.parts[name].pivot);
     const B = new Parts();
     const t = B.in('trim');
-    // Chamfered beam with wrapped ends
-    t.box(0.13, 0.13, half * 2 - 0.16, dir * 0.06, 0, 0);
-    for (const s of [-1, 1]) {
-      t.bar([dir * 0.075, 0, s * (half - 0.1)], [dir * -0.06, 0, s * (half + 0.035)], 0.13, 0.1);
-      B.in('rim').box(0.02, 0.05, 0.05, dir * 0.13, 0, s * half * 0.45);
+    // Rounded beam that follows the nose and wraps round the corners
+    const pathPts: Array<readonly [number, number]> = [];
+    for (let k = 0; k <= 16; k++) {
+      const f = (k / 16) * 2 - 1;
+      const e = Math.max(0, (Math.abs(f) - 0.7) / 0.3);
+      pathPts.push([dir * (0.07 + 0.025 * (1 - f * f) - 0.2 * e * e * e), f * (half + 0.02 + 0.03 * e)]);
     }
+    const beam = pathPts.map(([bx, bz]): P3[] => {
+      const row: P3[] = [];
+      for (let k = 0; k <= 12; k++) {
+        const a = (k / 12) * Math.PI * 2;
+        const c1 = Math.cos(a);
+        const s1 = Math.sin(a);
+        row.push([bx + Math.sign(c1) * Math.abs(c1) ** 0.6 * 0.062, Math.sign(s1) * Math.abs(s1) ** 0.6 * 0.072, bz]);
+      }
+      return row;
+    });
+    for (let i = 0; i + 1 < beam.length; i++) {
+      const c0: P3 = [pathPts[i]?.[0] ?? 0, 0, pathPts[i]?.[1] ?? 0];
+      t.loft([beam[i] ?? [], beam[i + 1] ?? []], (p) => [p[0] - c0[0], p[1], 0]);
+    }
+    for (const s of [-1, 1]) B.in('rim').geo(new THREE.CylinderGeometry(0.026, 0.026, 0.02, 10).rotateZ(Math.PI / 2).translate(dir * 0.152, 0, s * half * 0.45));
     if (name === 'bumperF') {
-      B.in('body').box(0.1, 0.13, half * 1.62, 0.015, -0.115, 0); // lower valance
+      B.in('body').geo(new THREE.CylinderGeometry(0.085, 0.085, half * 1.66, 16).rotateX(Math.PI / 2).scale(0.75, 1, 1).translate(0.0, -0.105, 0)); // lower valance
       if (has('bullbar')) {
         for (const s of [-1, 1]) t.bar([0.14, -0.05, s * 0.36], [0.12, 0.3, s * 0.32], 0.05, 0.05);
         t.box(0.05, 0.05, 0.72, 0.125, 0.29, 0);
         t.box(0.04, 0.04, 0.72, 0.135, 0.14, 0);
-      } else for (const s of [-1, 1]) B.in('headlight').box(0.03, 0.055, 0.13, 0.125, -0.005, s * half * 0.72);
+      } else for (const s of [-1, 1]) B.in('headlight').geo(new THREE.CapsuleGeometry(0.026, 0.09, 4, 10).rotateX(Math.PI / 2).scale(0.5, 1, 1).translate(0.142, 0, s * half * 0.68));
     }
     B.addTo(g, mats);
     sprung.add(g);
@@ -573,15 +627,14 @@ export function buildCarModel(carId: CarId, rimId: string, rimScale: number): Bu
   return { root, sprung, springs, arms, lamps: { front: lampsF, rear: lampsR }, exhaust, nodes, materials: mats, geometries };
 }
 
-/** Flat strip on both car sides between two heights, cut around the wheel openings. */
-function sidePanel(s: Soup, carId: CarId, x0: number, x1: number, lo: () => number, hi: () => number, z: number): void {
+/** Strip on both car sides between two heights, cut around the wheel openings. */
+function sidePanel(s: Soup, carId: CarId, x0: number, x1: number, lo: number, hi: number, off: number): void {
   const xs = columns(carId, x0, x1);
-  for (let i = 0; i + 1 < xs.length; i++) {
-    const a = xs[i] ?? 0;
-    const b = xs[i + 1] ?? 0;
-    const la = Math.min(hi(), Math.max(lo(), archTop(carId, a)));
-    const lb = Math.min(hi(), Math.max(lo(), archTop(carId, b)));
-    for (const side of [-1, 1]) s.quad([a, la, side * z], [b, lb, side * z], [b, hi(), side * z], [a, hi(), side * z], [0, 0, side]);
+  for (const side of [-1, 1]) {
+    s.loft(xs.map((x) => {
+      const l = Math.min(hi, Math.max(lo, archTop(carId, x)));
+      return [0, 0.5, 1].map((f): P3 => [x, l + (hi - l) * f, side * (sideZ(carId, x, l + (hi - l) * f) + off)]);
+    }), () => [0, 0, side]);
   }
 }
 

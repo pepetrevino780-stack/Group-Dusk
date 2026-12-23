@@ -5,7 +5,7 @@ import { CONFIG } from '../config';
 import type { InputState } from '../types';
 
 const GAME_KEYS = new Set([
-  'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyR', 'KeyC',
+  'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyR', 'KeyC', 'KeyE', 'KeyN', 'ShiftLeft', 'ShiftRight',
 ]);
 const PREVENT = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space']);
 
@@ -15,6 +15,7 @@ export interface TouchControls {
   gas: boolean;
   brake: boolean;
   handbrake: boolean;
+  nitro: boolean;
   /** Tilt steering -1..1, or null when tilt is off. */
   tilt: number | null;
   resetTap: boolean;
@@ -22,7 +23,7 @@ export interface TouchControls {
 }
 
 export function emptyInput(): InputState {
-  return { steer: 0, throttle: 0, brake: 0, handbrake: false, resetPressed: false, cameraPressed: false };
+  return { steer: 0, throttle: 0, brake: 0, handbrake: false, resetPressed: false, cameraPressed: false, boost: false };
 }
 
 export function shapeAxis(x: number, deadzone: number): number {
@@ -44,7 +45,7 @@ export function smoothDigital(cur: number, target: number, dt: number): number {
 export class InputManager {
   readonly state: InputState = emptyInput();
   readonly touch: TouchControls = {
-    left: false, right: false, gas: false, brake: false, handbrake: false, tilt: null, resetTap: false, cameraTap: false,
+    left: false, right: false, gas: false, brake: false, handbrake: false, nitro: false, tilt: null, resetTap: false, cameraTap: false,
   };
   autoAccel = false;
   /** Escape / P / gamepad Start. Called from the DOM event (works while the loop is paused).
@@ -96,10 +97,10 @@ export class InputManager {
     this.latched.clear();
     this.digitalSteer = 0;
     const t = this.touch;
-    t.left = t.right = t.gas = t.brake = t.handbrake = t.resetTap = t.cameraTap = false;
+    t.left = t.right = t.gas = t.brake = t.handbrake = t.nitro = t.resetTap = t.cameraTap = false;
     const s = this.state;
     s.steer = s.throttle = s.brake = 0;
-    s.handbrake = s.resetPressed = s.cameraPressed = false;
+    s.handbrake = s.resetPressed = s.cameraPressed = s.boost = false;
     // Buttons held right now (e.g. the Start press that closed the pause menu) are not new presses.
     const pads = typeof navigator !== 'undefined' && navigator.getGamepads ? navigator.getGamepads() : null;
     if (pads) {
@@ -123,6 +124,7 @@ export class InputManager {
     let padThrottle = 0;
     let padBrake = 0;
     let padHandbrake = false;
+    let padNitro = false;
     let padReset = false;
     let padCamera = false;
     const pads = typeof navigator !== 'undefined' && navigator.getGamepads ? navigator.getGamepads() : null;
@@ -135,6 +137,7 @@ export class InputManager {
         padThrottle = Math.max(padThrottle, p.buttons[7]?.value ?? 0);
         padBrake = Math.max(padBrake, p.buttons[6]?.value ?? 0);
         padHandbrake = padHandbrake || (p.buttons[0]?.pressed ?? false);
+        padNitro = padNitro || (p.buttons[1]?.pressed ?? false) || (p.buttons[5]?.pressed ?? false);
         const restart = p.buttons[3]?.pressed ?? false;
         const cam = p.buttons[2]?.pressed ?? false;
         const start = p.buttons[9]?.pressed ?? false;
@@ -163,6 +166,7 @@ export class InputManager {
     const auto = this.autoAccel && s.brake === 0 ? 1 : 0;
     s.throttle = Math.max(keyGas ? 1 : 0, padThrottle, auto);
     s.handbrake = this.down('Space') || padHandbrake || t.handbrake;
+    s.boost = this.down('KeyE') || this.down('KeyN') || this.down('ShiftLeft') || this.down('ShiftRight') || padNitro || t.nitro;
     s.resetPressed = this.latched.has('KeyR') || padReset || t.resetTap;
     s.cameraPressed = this.latched.has('KeyC') || padCamera || t.cameraTap;
     this.latched.clear();
@@ -175,12 +179,13 @@ export class InputManager {
 /** Scripted input for tests / AI: same InputState shape, no DOM. */
 export class ScriptedInput {
   readonly state: InputState = emptyInput();
-  set(steer: number, throttle: number, brake = 0, handbrake = false): InputState {
+  set(steer: number, throttle: number, brake = 0, handbrake = false, boost = false): InputState {
     const s = this.state;
     s.steer = steer;
     s.throttle = throttle;
     s.brake = brake;
     s.handbrake = handbrake;
+    s.boost = boost;
     s.resetPressed = false;
     s.cameraPressed = false;
     return s;

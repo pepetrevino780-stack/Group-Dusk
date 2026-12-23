@@ -16,11 +16,11 @@ export interface Sim {
   dispose(): void;
 }
 
-export async function makeSim(carId: CarId = 'comet'): Promise<Sim> {
+export async function makeSim(carId: CarId = 'comet', easy = false): Promise<Sim> {
   await initRapier();
   const pw = createPhysicsWorld();
   const ground = buildTestGround(pw);
-  const car = new Vehicle({ world: pw.world, surfaces: pw.surfaces, setup: defaultSetup(carId), spawn: ground.spawn });
+  const car = new Vehicle({ world: pw.world, surfaces: pw.surfaces, setup: defaultSetup(carId), spawn: ground.spawn, easy });
   const input = new ScriptedInput();
   return {
     pw,
@@ -55,7 +55,7 @@ export function scriptedInput(tick: number, input: ScriptedInput): InputState {
 }
 
 /** A huge flat gravel floor with nothing on it (handling probes). */
-export async function makeOpenSim(carId: CarId = 'comet', surface: 'gravel' | 'tarmac' | 'snow' = 'gravel'): Promise<Sim> {
+export async function makeOpenSim(carId: CarId = 'comet', surface: 'gravel' | 'tarmac' | 'snow' = 'gravel', easy = false): Promise<Sim> {
   await initRapier();
   const { RAPIER } = await import('../../src/core/physics');
   const { COLLISION } = await import('../../src/config');
@@ -67,7 +67,7 @@ export async function makeOpenSim(carId: CarId = 'comet', surface: 'gravel' | 't
   const spawn = poseFromYaw(0, 1.2, 0, 0);
   const setup = defaultSetup(carId);
   setup.tyre = surface;
-  const car = new Vehicle({ world: pw.world, surfaces: pw.surfaces, setup, spawn });
+  const car = new Vehicle({ world: pw.world, surfaces: pw.surfaces, setup, spawn, easy });
   const input = new ScriptedInput();
   return {
     pw,

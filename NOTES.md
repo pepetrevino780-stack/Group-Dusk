@@ -819,8 +819,8 @@ rays use membership CAR / filter WORLD.
 
 
 ## Racing update (2026-12-23, requested by the owner; overrides CLAUDE.md where they differ)
-- **8 cars** (spec: 6). New: Boreal Vagn (AWD wagon, 3 golds) and Calloway Mule (RWD pickup, 9
-  golds). All bodies are rebuilt in `car/bodyShape.ts` + `car/carModel.ts`: lofted shell, real wheel
+- **8 cars** (spec: 6). New: Boreal Vagn (AWD wagon) and Calloway Mule (RWD
+  pickup). All bodies are rebuilt in `car/bodyShape.ts` + `car/carModel.ts`: lofted shell, real wheel
   openings, pillars, lamps. The owner's two reference models (box-built hatchback and rally coupe)
   set the style; no geometry from them is used. The car of the day now rotates through 8.
 - **Visible suspension** (`car/bodyMotion.ts`): the body sits in a `sprung` group on springs (dive,
@@ -841,3 +841,20 @@ rays use membership CAR / filter WORLD.
 - **Roadside** (`stage/roadside*.ts`): marker posts that fall over, grass, spectators. No colliders;
   spectators step away from cars. Nothing here affects physics.
 - Medal times were NOT re-measured with traffic: needs human playtests.
+
+### Handling, nitro, buying cars, dents (2026-12-23, requested by the owner)
+- **`physics.version` is 2**: ghosts and best runs recorded before this are not comparable.
+- **Easy handling** (`CONFIG.easy`, Settings > HANDLING, default on): more grip, the car lines up with
+  its travel by itself, the handbrake still slides. "Sport" is the old handling. `npm run probe -- easy`
+  prints slide and settle times (before: 5 of 8 cars never recovered from full lock at 90 km/h).
+- **Nitro** (`CONFIG.nitro`; E / N / Shift, gamepad B or RB, touch button): refills over time, faster
+  while sliding or in a slipstream. It cannot burn during the countdown. Rivals use it too.
+  `npm run probe -- nitro` prints launches with and without it.
+- **Cars are bought with coins** (`price`), no longer unlocked by golds; each has one `perk`.
+  Podium places pay `economy.placeCoins`.
+- **Dents** (`car/dents.ts`): crashes push the bodywork in and scuff it; visual only, reset by repair.
+- **Racing line** (`stage/raceLine.ts`): shown on the first two stages, or always / never in Settings.
+- **Ground effects** (`fx/dust.ts`, `fx/ambience.ts`, `CONFIG.groundFx`): clouds and bits per surface,
+  leaves / sand / snow in the air. Rivals' clouds are thinner and vanish near the camera.
+- Reverse goes to 49-69 km/h by car.
+- Medal times were NOT re-measured: nitro and grip make them easier. Needs human playtests.

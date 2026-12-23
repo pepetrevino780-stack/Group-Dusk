@@ -70,6 +70,11 @@ export interface DamageEvents {
   /** Bitmask (partBit) of parts that started hanging / detached this tick. */
   hung: number;
   detached: number;
+  /** Strongest hit this tick for the dents: force (N) and chassis direction toward the hit. */
+  dentN: number;
+  dentX: number;
+  dentY: number;
+  dentZ: number;
 }
 
 /** Detached parts across all cars; keeps at most CONFIG.damage.maxDebris, removes the oldest. */
@@ -153,7 +158,7 @@ export class CarDamage {
   readonly parts: Record<DamagePart, PartRuntime>;
   /** Same objects as `parts`, in DAMAGE_PARTS order (allocation-free iteration). */
   readonly list: readonly PartRuntime[];
-  readonly events: DamageEvents = { maxForce: 0, maxPart: null, hung: 0, detached: 0 };
+  readonly events: DamageEvents = { maxForce: 0, maxPart: null, hung: 0, detached: 0, dentN: 0, dentX: 0, dentY: 0, dentZ: 0 };
   engineHealth = FULL;
   private readonly world: RAPIER.World;
   private readonly debris: DebrisPool;
@@ -197,6 +202,7 @@ export class CarDamage {
     e.maxPart = null;
     e.hung = 0;
     e.detached = 0;
+    e.dentN = 0;
     this.hitCount = 0;
     this.maxDamage = 0;
   }
@@ -217,7 +223,7 @@ export class CarDamage {
    *  are fine: every state transition is guarded. */
   processHits(): void {
     if (this.hitCount === 0) return;
-    const armour = this.vehicle.mul.armour;
+    const armour = this.vehicle.mul.armour * this.vehicle.def.cfg.perk.armour;
     const r = this.vehicle.chassis.rotation(_rq);
     _qi.set(r.x, r.y, r.z, r.w).invert();
     for (let h = 0; h < this.hitCount; h++) {
@@ -225,10 +231,17 @@ export class CarDamage {
       const f = this.hits[i] ?? 0;
       const amount = ((f - D.damageThresholdN) * D.k) / armour;
       if (amount <= 0) continue;
+      const ev = this.events;
       const dx = this.hits[i + 1] ?? 0;
       const dy = this.hits[i + 2] ?? 0;
       const dz = this.hits[i + 3] ?? 0;
       _l.set(dx, dy, dz).applyQuaternion(_qi); // chassis-local direction toward the hit
+      if (f > ev.dentN && Math.abs(_l.y) <= D.verticalDot) {
+        ev.dentN = f;
+        ev.dentX = _l.x;
+        ev.dentY = _l.y;
+        ev.dentZ = _l.z;
+      }
       if (Math.abs(_l.y) > D.verticalDot) {
         // Roof / underbody (rollover, bottoming out): the spec's x/z split would pick a door by
         // the sign of a tiny z, so these only hurt the engine (NOTES "Damage").

@@ -7,6 +7,10 @@ export interface Settings {
   reduceMotion: boolean;
   /** Rival cars on Career stages. */
   rivals: boolean;
+  /** Driving help: 'easy' (more grip, no surprise spins) or 'sport' (the raw car). */
+  handling: 'easy' | 'sport';
+  /** Racing line on the road: 'auto' = the first stages only. */
+  raceLine: 'auto' | 'on' | 'off';
   volume: number; // 0..1
   camera: CameraMode;
   autoAccel: boolean;
@@ -28,6 +32,8 @@ export function defaultSettings(isMobile: boolean, lowEnd = false): Settings {
     units: 'kmh',
     reduceMotion: false,
     rivals: true,
+    handling: 'easy',
+    raceLine: 'auto',
     volume: 0.8,
     camera: 'chase',
     autoAccel: isMobile,

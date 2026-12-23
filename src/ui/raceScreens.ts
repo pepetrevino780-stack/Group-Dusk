@@ -306,7 +306,7 @@ export function finishScreen(app: App, plan: DrivePlan, r: RaceResult, a: Applie
       }
       // Rewards
       if (a) {
-        for (const c of a.newCars) h('div', 'fnew', `NEW CAR UNLOCKED: ${app.carName(c).toUpperCase()}`, p);
+        for (const c of a.newCars) h('div', 'fnew', `YOU CAN NOW BUY: ${app.carName(c).toUpperCase()}`, p);
         if (a.rewardItem) h('div', 'fnew', `REWARD: ${(shopItem(a.rewardItem)?.name ?? a.rewardItem).toUpperCase()}`, p);
         if (a.tierCompleted !== null) h('div', 'fnew', `TIER ${a.tierCompleted} COMPLETE: ${TIERS[a.tierCompleted - 1]?.name.toUpperCase() ?? ''}`, p);
       }

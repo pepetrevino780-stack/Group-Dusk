@@ -464,8 +464,8 @@ export function settings(app: App, onBack: () => void, modal: boolean): Screen {
       // Controls
       const ctl = section('CONTROLS');
       const keys = h('p', 'small keys', app.mobile
-        ? '◀ ▶ steer · GAS · BRAKE (hold to reverse) · HANDBRAKE · CAM camera · II pause. Retry is in the pause menu.'
-        : 'W/▲ gas · S/▼ brake/reverse · A D/◀ ▶ steer · SPACE handbrake · R restart · C camera · ESC or P pause. Gamepad: RT gas, LT brake, A handbrake, Y restart, X camera, START pause.', panel);
+        ? '◀ ▶ steer · GAS · BRAKE (hold to reverse) · NITRO · HANDBRAKE to drift · CAM camera · II pause. Retry is in the pause menu.'
+        : 'W/▲ gas · S/▼ brake/reverse · A D/◀ ▶ steer · E or SHIFT nitro · SPACE handbrake (drift) · R restart · C camera · ESC or P pause. Gamepad: RT gas, LT brake, A handbrake, B nitro, Y restart, X camera, START pause.', panel);
       toggle(ctl, { label: 'AUTO-ACCELERATE', get: () => st.autoAccel, set: (v) => (st.autoAccel = v) });
       if (app.mobile) {
         // Tilt: iOS shows its motion permission prompt, which needs this tap (a user gesture).
@@ -525,6 +525,8 @@ export function settings(app: App, onBack: () => void, modal: boolean): Screen {
       // Racing
       const rac = section('RACING');
       toggle(rac, { label: 'RIVALS IN CAREER', get: () => st.rivals, set: (v) => (st.rivals = v) });
+      choice(rac, 'HANDLING', ['easy', 'sport'] as const, () => st.handling, (v) => (st.handling = v), { easy: 'EASY', sport: 'SPORT' });
+      choice(rac, 'RACING LINE', ['auto', 'on', 'off'] as const, () => st.raceLine, (v) => (st.raceLine = v), { auto: 'FIRST STAGES', on: 'ALWAYS', off: 'OFF' });
       // Units
       const un = section('UNITS');
       choice(un, 'SPEED', ['kmh', 'mph'] as const, () => st.units, (v) => (st.units = v), { kmh: 'KM/H', mph: 'MPH' });

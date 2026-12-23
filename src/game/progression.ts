@@ -76,16 +76,12 @@ export function unlockText(s: StageParams, p: ProgressView): string {
   }
 }
 
-export function carUnlocked(id: CarId, p: ProgressView): boolean {
-  return goldCount(p) >= CONFIG.cars[id].unlockGolds;
+/** Coins a car costs in the garage. */
+export function carPrice(id: CarId): number {
+  return CONFIG.cars[id].price;
 }
 
-export function carUnlockText(id: CarId, p: ProgressView): string {
-  const left = CONFIG.cars[id].unlockGolds - goldCount(p);
-  return left > 0 ? `${left} more gold medal${left === 1 ? '' : 's'} to unlock` : '';
-}
-
-/** Cars that just became available (unlocked but not yet in ownedCars). */
-export function newlyUnlockedCars(owned: readonly CarId[], p: ProgressView): CarId[] {
-  return CAR_IDS.filter((id) => !owned.includes(id) && carUnlocked(id, p));
+/** Cars you can afford now but could not before (finish screen). */
+export function newlyAffordable(owned: readonly CarId[], before: number, now: number): CarId[] {
+  return CAR_IDS.filter((id) => !owned.includes(id) && carPrice(id) > before && carPrice(id) <= now);
 }

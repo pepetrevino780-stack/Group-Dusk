@@ -13,8 +13,8 @@ import './touch.css';
 
 const T = CONFIG.touch;
 
-type Ctl = 'left' | 'right' | 'gas' | 'brake' | 'handbrake';
-const CTLS: readonly Ctl[] = ['left', 'right', 'gas', 'brake', 'handbrake'];
+type Ctl = 'left' | 'right' | 'gas' | 'brake' | 'handbrake' | 'nitro';
+const CTLS: readonly Ctl[] = ['left', 'right', 'gas', 'brake', 'handbrake', 'nitro'];
 
 export interface TouchLayout {
   size: 'S' | 'M' | 'L';
@@ -23,7 +23,7 @@ export interface TouchLayout {
 }
 
 function isCtl(v: string | undefined): v is Ctl {
-  return v === 'left' || v === 'right' || v === 'gas' || v === 'brake' || v === 'handbrake';
+  return v === 'left' || v === 'right' || v === 'gas' || v === 'brake' || v === 'handbrake' || v === 'nitro';
 }
 
 export class TouchPad {
@@ -49,6 +49,7 @@ export class TouchPad {
     this.add(pedals, 'brake', 'BRAKE', 'Brake / reverse');
     this.add(pedals, 'gas', 'GAS', 'Accelerate');
     this.add(pedals, 'handbrake', 'HAND\nBRAKE', 'Handbrake');
+    this.add(pedals, 'nitro', 'NITRO', 'Nitro boost');
     const cam = document.createElement('button');
     cam.type = 'button';
     cam.className = 'gd-btn alt tb-cam';
@@ -95,6 +96,7 @@ export class TouchPad {
     st.setProperty('--tb-steer', px(T.steerPx));
     st.setProperty('--tb-gas', px(T.gasPx));
     st.setProperty('--tb-brake', px(T.brakePx));
+    st.setProperty('--tb-nitro', px(T.nitroPx));
     st.setProperty('--tb-hand', px(T.handbrakePx));
     st.setProperty('--tb-small', `${T.smallPx}px`);
     st.setProperty('--tb-hit', `${T.minHitPx}px`);
@@ -155,7 +157,7 @@ export class TouchPad {
 
   private sync(): void {
     const t = this.t;
-    t.left = t.right = t.gas = t.brake = t.handbrake = false;
+    t.left = t.right = t.gas = t.brake = t.handbrake = t.nitro = false;
     for (const c of this.owners.values()) if (c) t[c] = true;
     for (const c of CTLS) this.buttons.get(c)?.classList.toggle('on', t[c]);
   }

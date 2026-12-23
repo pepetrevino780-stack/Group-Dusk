@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { CONFIG } from '../config';
 import { BodyMotion, type MotionInput } from './bodyMotion';
+import { Dents } from './dents';
 import { LampGlow } from './lampGlow';
 import type { CarId, CarLook } from '../types';
 import { getCarDef } from './carDefs';
@@ -38,6 +39,7 @@ export class CarVisual {
   private look: CarLook;
   private readonly glow: LampGlow;
   readonly motion = new BodyMotion();
+  private dentField: Dents | null = null;
   private readonly motionIn: MotionInput = { fwd: 0, up: 0, right: 0, yawRate: 0, wheelX: 1.3, contact: [], surface: [], offroad: [] };
   /** Kinematic poses: distance rolled so far, for the wheel spin. */
   private rolled = 0;
@@ -100,6 +102,17 @@ export class CarVisual {
       });
       node.add(rim);
     });
+  }
+
+  /** Dents, made on the first crash (keeps a clean copy of the bodywork). */
+  get dents(): Dents {
+    this.dentField ??= new Dents(this.built.sprung, getCarDef(this.carId).cfg.dims);
+    return this.dentField;
+  }
+
+  /** Undented again (no-op for a clean car). */
+  repair(): void {
+    this.dentField?.reset();
   }
 
   /** Brake lights: brighter lamps and glow while the brakes are on. */

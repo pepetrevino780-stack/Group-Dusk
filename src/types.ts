@@ -16,6 +16,8 @@ export interface InputState {
   throttle: number; // 0..1
   brake: number; // 0..1
   handbrake: boolean;
+  /** Nitro held. */
+  boost?: boolean;
   resetPressed: boolean; // edge-triggered (true for one tick)
   cameraPressed: boolean;
 }

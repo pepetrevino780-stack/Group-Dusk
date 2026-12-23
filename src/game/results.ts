@@ -5,7 +5,7 @@ import type { SaveData } from '../core/save';
 import type { CarId, Medal, StageDef } from '../types';
 import { addCoins, stageReward } from './economy';
 import { MEDAL_RANK, betterMedal, medalFor } from './medals';
-import { newlyUnlockedCars, type ProgressView } from './progression';
+import { newlyAffordable, type ProgressView } from './progression';
 import { completeRallyStage, dailyRallyBestKey, rallyFinished, type CarDamageSnapshot } from './daily';
 import { recordResult } from './challenge';
 import { grantEarned } from './shop';
@@ -75,14 +75,13 @@ function pay(s: SaveData, r: AppliedResult, label: string, coins: number): void 
   r.coinLines.push({ label, coins });
 }
 
-/** Cars unlocked by the new totals become owned at once. */
-function unlockCars(s: SaveData, r: AppliedResult): void {
-  r.newCars = newlyUnlockedCars(s.ownedCars, progressView(s));
-  for (const c of r.newCars) s.ownedCars.push(c);
+/** Cars this result made affordable (the finish screen says so). */
+function noteCars(s: SaveData, r: AppliedResult): void {
+  r.newCars = newlyAffordable(s.ownedCars, s.coins - r.coins, s.coins);
 }
 
 /** Career and Time Attack: medal, PB, lap record, coins (finish + improved-medal bonus) x tier. */
-export function applyStageResult(s: SaveData, def: StageDef, timeMs: number, lapMs: readonly number[]): AppliedResult {
+export function applyStageResult(s: SaveData, def: StageDef, timeMs: number, lapMs: readonly number[], place = 0): AppliedResult {
   const r = base();
   const id = def.id;
   r.prevMedal = s.medals[id] ?? 'none';
@@ -101,7 +100,10 @@ export function applyStageResult(s: SaveData, def: StageDef, timeMs: number, lap
   const reward = stageReward(def.tier, r.prevMedal, r.medal);
   pay(s, r, 'Finish', reward.finish);
   pay(s, r, 'Medal bonus', reward.medalBonus);
-  unlockCars(s, r);
+  // Beating the pack pays too, every time.
+  const E = CONFIG.economy;
+  if (place > 0) pay(s, r, ['1st place', '2nd place', '3rd place'][place - 1] ?? '', (E.placeCoins[place - 1] ?? 0) * (E.tierMul[def.tier - 1] ?? 1));
+  noteCars(s, r);
   return r;
 }
 
@@ -145,7 +147,7 @@ export function applyChallenge(s: SaveData, tier: number, race: number, won: boo
   pay(s, r, `Tier ${tier} win`, out.coins);
   r.tierCompleted = out.tierCompleted;
   if (out.rewardItem && grantEarned(s.shop, out.rewardItem)) r.rewardItem = out.rewardItem;
-  unlockCars(s, r);
+  noteCars(s, r);
   return r;
 }
 

@@ -16,6 +16,7 @@ import { createPhysicsWorld, initRapier } from '../src/core/physics';
 import { buildStagePhysics } from '../src/stage/stagePhysics';
 import { getStage } from '../src/stage/stages';
 import { buildRoadside } from '../src/stage/roadside';
+import { makeOpenSim } from './helpers/sim';
 import { makeRoadHit } from '../src/stage/roadIndex';
 
 const DT = CONFIG.physics.step;
@@ -147,5 +148,77 @@ describe('start grid and roadside', () => {
       st.dispose();
     }
     pw.world.free();
+  });
+});
+
+describe('easy handling, nitro, reverse', () => {
+  const start = async (id: (typeof CAR_IDS)[number], v: number) => {
+    const sim = await makeOpenSim(id, 'gravel', true);
+    for (let t = 0; t < 900 && (t < 20 || sim.car.speed < v); t++) sim.tick(sim.input.set(0, 1));
+    return sim;
+  };
+  const slide = (sim: Awaited<ReturnType<typeof start>>): number => (Math.abs(sim.car.slideAngle) * 180) / Math.PI;
+  it('no car spins from hard steering on full gas; a handbrake drift recovers by itself', async () => {
+    for (const id of CAR_IDS) {
+      const sim = await start(id, 25);
+      let peak = 0;
+      for (let t = 0; t < 120; t++) {
+        sim.tick(sim.input.set(t < 60 ? 1 : 0, 1));
+        peak = Math.max(peak, slide(sim));
+      }
+      expect(peak, id).toBeLessThan(12);
+      for (let t = 0; t < 180; t++) sim.tick(sim.input.set(t < 45 ? 1 : 0, 1, 0, t < 25));
+      expect(slide(sim), id).toBeLessThan(3);
+      expect(sim.car.speed, id).toBeGreaterThan(12);
+      sim.dispose();
+    }
+  });
+  it('nitro is quicker off the line, empties, and refills', async () => {
+    const run = async (boost: boolean): Promise<number> => {
+      const sim = await makeOpenSim('comet', 'gravel', true);
+      for (let t = 0; t < 30; t++) sim.tick(sim.input.set(0, 0, 0, true));
+      for (let t = 0; t < 120; t++) sim.tick(sim.input.set(0, 1, 0, false, boost));
+      const v = sim.car.speed;
+      if (boost) {
+        for (let t = 0; t < 120; t++) sim.tick(sim.input.set(0, 1, 0, false, true));
+        expect(sim.car.nitro).toBeLessThan(0.15);
+        const low = sim.car.nitro;
+        for (let t = 0; t < 300; t++) sim.tick(sim.input.set(0, 1));
+        expect(sim.car.nitro).toBeGreaterThan(low + 0.2);
+      }
+      sim.dispose();
+      return v;
+    };
+    expect(await run(true)).toBeGreaterThan((await run(false)) * 1.25);
+  });
+  it('reverses at a useful speed', async () => {
+    const sim = await makeOpenSim('comet', 'gravel', true);
+    for (let t = 0; t < 180; t++) sim.tick(sim.input.set(0, 0, 1));
+    expect(-sim.car.speed * 3.6).toBeGreaterThan(40);
+    sim.dispose();
+  });
+});
+
+describe('dents', () => {
+  it('a crash bends the nose, a tap does not, repair makes it perfect again', () => {
+    const v = new CarVisual('comet', defaultSetup('comet').look);
+    const meshes: THREE.Mesh[] = [];
+    v.built.sprung.traverse((o) => {
+      if (o instanceof THREE.Mesh) meshes.push(o);
+    });
+    const snap = (): number[] => meshes.flatMap((m) => Array.from((m.geometry as THREE.BufferGeometry).getAttribute('position').array));
+    const clean = snap();
+    v.dents.hit(CONFIG.dents.fromN * 0.9, 1, 0, 0);
+    expect(snap()).toEqual(clean);
+    v.dents.hit(CONFIG.dents.fullN, 1, 0, 0.2);
+    v.dents.hit(CONFIG.dents.fullN, 1, 0, 0.2);
+    const bent = snap();
+    let max = 0;
+    for (let i = 0; i < bent.length; i++) max = Math.max(max, Math.abs(bent[i]! - clean[i]!));
+    expect(max).toBeGreaterThan(0.06);
+    expect(max).toBeLessThanOrEqual(CONFIG.dents.maxM + 1e-3);
+    v.repair();
+    expect(snap()).toEqual(clean);
+    v.dispose();
   });
 });

@@ -2,6 +2,7 @@
 // (section 13.10), pause, music, garage preview and the menu fly-by. main.ts boots the core
 // objects (section 4) and hands them over.
 import * as THREE from 'three';
+import type { LineSource } from '../stage/raceLine';
 import { SpeedBlur } from '../render/speedBlur';
 import { CONFIG } from '../config';
 import type { FixedLoop } from '../core/loop';
@@ -529,6 +530,14 @@ export class App {
       const field = buildField({ key: plan.params.def.id, count: rivals, pace: [lo + up, hi + up], reference: plan.setup.carId, tyre: bestTyre(st.physics.data) });
       for (const f of field) opponents.push({ ...f, tier: plan.params.def.tier, ghost: false });
     }
+    // Racing line: the way round for this car, with its braking points.
+    let raceLine: LineSource | null = null;
+    const RL = CONFIG.raceLine;
+    if (this.settings.raceLine === 'on' || (this.settings.raceLine === 'auto' && (RL.autoStages as readonly string[]).includes(plan.params.def.id))) {
+      const { planDriver } = await import('./ai/aiSetup');
+      const p = planDriver(st.physics.data, plan.setup, { gripUse: RL.gripUse });
+      raceLine = { offset: p.line.offset, speed: p.profile };
+    }
     const damageStart = plan.mode === 'dailyRally' ? (s.dailyRally?.damage ?? null) : null;
     this.plan = plan;
     this.session = new RaceSession(
@@ -541,6 +550,7 @@ export class App {
         ghost: plan.ghost,
         recordGhosts: (plan.mode === 'career' || plan.mode === 'timeAttack') && !plan.testDrive,
         opponents,
+        raceLine,
         damageStart,
         autoRightPenaltyS: plan.mode === 'challenge' ? CONFIG.challenge.autoRightPenaltyS : 0,
         opponentClass,
@@ -660,7 +670,7 @@ export class App {
       switch (plan.mode) {
         case 'career':
         case 'timeAttack':
-          applied = applyStageResult(s, def, r.timeMs, r.lapMs);
+          applied = applyStageResult(s, def, r.timeMs, r.lapMs, r.rivals.length > 0 ? 1 + r.rivals.filter((v) => v.finishMs >= 0 && v.finishMs < r.timeMs).length : 0);
           s.lastStage = def.id;
           break;
         case 'dailyRecord':

@@ -5,7 +5,7 @@ export const CONFIG = {
     step: 1 / 60,
     gravity: -9.81,
     /** Bumped when vehicle/physics behaviour changes; ghosts from older versions are "legacy". */
-    version: 1,
+    version: 2, // 2: easier handling, nitro, faster reverse
   },
   loop: {
     maxFrameS: 0.25, // clamp after tab switch (spiral-of-death guard)
@@ -22,7 +22,7 @@ export const CONFIG = {
     maxSteerHigh: 0.15, // rad at vmax
     /** Global multiplier on the car table's engineForce (spec values felt sluggish, see NOTES). */
     engineForceScale: 2.4,
-    reverseMax: 0.3,
+    reverseMax: 0.85,
     reverseBelowSpeed: 0.5, // m/s
     handbrakeRearGripMul: 0.5, // spec value
     dragK: 0.42, // N per (m/s)^2 aerodynamic drag
@@ -49,6 +49,36 @@ export const CONFIG = {
     driftLimitK: 30, // N*m per kg per rad beyond the car's driftMaxDeg
     driftLimitMinSpeed: 5,
   },
+  /** Driving help for the player ("easy" handling, the default; Settings > HANDLING). The car
+   *  goes where it points; big slides only happen on purpose, with the handbrake. */
+  easy: {
+    grip: 1.45, // all tyres
+    rearGripMin: 1.04, // rear axle at least this much of the front (no surprise spins)
+    throttleLossMul: 0.25, // power oversteer left over
+    yawGainMul: 1.7,
+    yawLatAccMul: 1.7, // turns in harder at speed
+    driftMaxDeg: 11, // slide angle allowed without the handbrake...
+    driftHandDeg: 38, // ...and with it (and just after)
+    driftHoldS: 0.55, // the handbrake slide is allowed this long after letting go
+    alignPerS: 3, // sideways speed is turned back into forward speed at this rate
+    alignKeep: 0.8, // share of it that is kept as forward speed
+    handbrakeGripMul: 0.95,
+    slideYawMul: 1.35, // the nose swings round faster in a handbrake slide
+    offroadGrip: 1.12,
+  },
+  /** Nitro: a tank that empties while held and refills by itself, faster in slides and tows. */
+  nitro: {
+    tankS: 2.6, // seconds of full boost
+    refillS: 15,
+    driftRefill: 2.4, // refill rate while sliding / slipstreaming
+    engineMul: 1.75,
+    vmaxMul: 1.16,
+    minToStart: 0.08,
+    driftDeg: 9,
+    fov: 7,
+    pull: 0.7, // m: the camera falls back a little
+    shake: 0.5,
+  },
   suspension: {
     stiffness: 30,
     compression: 4.4,
@@ -72,63 +102,79 @@ export const CONFIG = {
   cars: {
     comet: {
       name: 'Hartwell Comet', layout: 'FR', drive: 'RWD', massKg: 1000, engineForce: 2600, vmax: 46,
-      turbo: false, supercharged: false, lagS: 0, lagMin: 1, wheelX: 1.3, unlockGolds: 0, eraMul: 1,
+      turbo: false, supercharged: false, lagS: 0, lagMin: 1, wheelX: 1.3, eraMul: 1,
       baseGrip: 1.5, gripFront: 1.0, gripRear: 0.9, driftMaxDeg: 26, rotation: 1.0, throttleRearLoss: 0.26, gravelMul: 1.0, brakeForce: 9500, handbrakeForce: 5200,
       comOffsetY: -0.1, comShiftX: 0, dims: { hx: 1.95, hy: 0.3, hz: 0.8 }, track: 0.78,
+      price: 0,
+      perk: { name: 'All-rounder', text: 'No weak spot. Easy to drive.', armour: 1, driftNitro: 1, nitroTank: 1, nitroPower: 1, launch: 1, launchBelow: 0, offroad: 1, draft: 1 },
       personality: 'Forgiving, throttle slides. Starter.',
     },
     vagn: {
       name: 'Boreal Vagn', layout: 'FR', drive: 'AWD', massKg: 1150, engineForce: 3000, vmax: 48,
-      turbo: false, supercharged: false, lagS: 0, lagMin: 1, wheelX: 1.3, unlockGolds: 3, eraMul: 1.25,
+      turbo: false, supercharged: false, lagS: 0, lagMin: 1, wheelX: 1.3, eraMul: 1.25,
       baseGrip: 1.56, gripFront: 0.98, gripRear: 0.95, driftMaxDeg: 20, rotation: 0.85, throttleRearLoss: 0.16, gravelMul: 1.02, brakeForce: 10200, handbrakeForce: 5600,
       comOffsetY: -0.1, comShiftX: 0, dims: { hx: 2.05, hy: 0.3, hz: 0.81 }, track: 0.79,
+      price: 900,
+      perk: { name: 'Tank', text: 'Takes half the crash damage.', armour: 2, driftNitro: 1, nitroTank: 1, nitroPower: 1, launch: 1, launchBelow: 0, offroad: 1, draft: 1 },
       personality: 'Family wagon gone feral. Calm and planted.',
     },
     lucciola: {
       name: 'Vesper Lucciola', layout: 'MR', drive: 'RWD', massKg: 950, engineForce: 3000, vmax: 50,
-      turbo: false, supercharged: false, lagS: 0, lagMin: 1, wheelX: 1.1, unlockGolds: 6, eraMul: 1.5,
+      turbo: false, supercharged: false, lagS: 0, lagMin: 1, wheelX: 1.1, eraMul: 1.5,
       baseGrip: 1.52, gripFront: 1.04, gripRear: 0.84, driftMaxDeg: 36, rotation: 1.3, throttleRearLoss: 0.32, gravelMul: 1.0, brakeForce: 9800, handbrakeForce: 5000,
       comOffsetY: -0.14, comShiftX: -0.2, dims: { hx: 1.8, hy: 0.3, hz: 0.8 }, track: 0.78,
+      price: 1600,
+      perk: { name: 'Drift fuel', text: 'Slides refill nitro twice as fast.', driftNitro: 2, armour: 1, nitroTank: 1, nitroPower: 1, launch: 1, launchBelow: 0, offroad: 1, draft: 1 },
       personality: 'Twitchy, snap oversteer',
     },
     mule: {
       name: 'Calloway Mule', layout: 'FR', drive: 'RWD', massKg: 1200, engineForce: 3700, vmax: 50,
-      turbo: false, supercharged: false, lagS: 0, lagMin: 1, wheelX: 1.3, unlockGolds: 9, eraMul: 1.5,
+      turbo: false, supercharged: false, lagS: 0, lagMin: 1, wheelX: 1.3, eraMul: 1.5,
       baseGrip: 1.55, gripFront: 1.0, gripRear: 0.86, driftMaxDeg: 34, rotation: 1.05, throttleRearLoss: 0.3, gravelMul: 1.04, brakeForce: 11000, handbrakeForce: 5600,
       comOffsetY: -0.13, comShiftX: 0, dims: { hx: 2.05, hy: 0.32, hz: 0.83 }, track: 0.81,
+      price: 2400,
+      perk: { name: 'Big bottle', text: '60% more nitro.', nitroTank: 1.6, armour: 1, driftNitro: 1, nitroPower: 1, launch: 1, launchBelow: 0, offroad: 1, draft: 1 },
       personality: 'Pickup. Big torque, bigger slides.',
     },
     ferro: {
       name: 'Vesper Ferro', layout: 'MR', drive: 'RWD', massKg: 1000, engineForce: 3300, vmax: 53,
-      turbo: false, supercharged: true, lagS: 0, lagMin: 1, wheelX: 1.3, unlockGolds: 12, eraMul: 1.5,
+      turbo: false, supercharged: true, lagS: 0, lagMin: 1, wheelX: 1.3, eraMul: 1.5,
       baseGrip: 1.55, gripFront: 1.0, gripRear: 0.88, driftMaxDeg: 30, rotation: 1.1, throttleRearLoss: 0.36, gravelMul: 0.9, brakeForce: 10200, handbrakeForce: 5200,
       comOffsetY: -0.14, comShiftX: -0.2, dims: { hx: 1.95, hy: 0.3, hz: 0.82 }, track: 0.8,
+      price: 3400,
+      perk: { name: 'Hot nitro', text: 'Nitro kicks 45% harder.', nitroPower: 1.45, armour: 1, driftNitro: 1, nitroTank: 1, launch: 1, launchBelow: 0, offroad: 1, draft: 1 },
       personality: 'Instant power, loose on gravel',
     },
     blitz: {
       name: 'Kessler Blitz', layout: 'FR', drive: 'AWD', massKg: 1150, engineForce: 3600, vmax: 55,
-      turbo: true, supercharged: false, lagS: 0.8, lagMin: 0.4, wheelX: 1.3, unlockGolds: 18, eraMul: 2.25,
+      turbo: true, supercharged: false, lagS: 0.8, lagMin: 0.4, wheelX: 1.3, eraMul: 2.25,
       baseGrip: 1.68, gripFront: 0.92, gripRear: 1.0, driftMaxDeg: 12, rotation: 0.55, throttleRearLoss: 0.08, gravelMul: 1.0, brakeForce: 11500, handbrakeForce: 6000,
       comOffsetY: -0.1, comShiftX: 0, dims: { hx: 2.0, hy: 0.32, hz: 0.84 }, track: 0.82,
+      price: 4600,
+      perk: { name: 'Launch', text: 'Rockets off the line and out of slow corners.', launch: 1.35, launchBelow: 17, armour: 1, driftNitro: 1, nitroTank: 1, nitroPower: 1, offroad: 1, draft: 1 },
       personality: 'Huge grip, understeer',
     },
     zero: {
       name: 'Marceau Zero', layout: 'MR', drive: 'AWD', massKg: 950, engineForce: 3600, vmax: 56,
-      turbo: true, supercharged: false, lagS: 0.5, lagMin: 0.45, wheelX: 1.3, unlockGolds: 24, eraMul: 2.25,
+      turbo: true, supercharged: false, lagS: 0.5, lagMin: 0.45, wheelX: 1.3, eraMul: 2.25,
       baseGrip: 1.62, gripFront: 1.0, gripRear: 0.93, driftMaxDeg: 22, rotation: 1.0, throttleRearLoss: 0.26, gravelMul: 1.0, brakeForce: 11000, handbrakeForce: 5400,
       comOffsetY: -0.14, comShiftX: -0.2, dims: { hx: 1.9, hy: 0.3, hz: 0.82 }, track: 0.8,
+      price: 6000,
+      perk: { name: 'All-terrain', text: 'Keeps its grip off the road.', offroad: 1.22, armour: 1, driftNitro: 1, nitroTank: 1, nitroPower: 1, launch: 1, launchBelow: 0, draft: 1 },
       personality: 'Agile all-rounder',
     },
     kaze: {
       name: 'Hoshi Kaze', layout: 'FR', drive: 'AWD', massKg: 1200, engineForce: 3700, vmax: 57,
-      turbo: true, supercharged: false, lagS: 0.4, lagMin: 0.5, wheelX: 1.3, unlockGolds: 30, eraMul: 3.0,
+      turbo: true, supercharged: false, lagS: 0.4, lagMin: 0.5, wheelX: 1.3, eraMul: 3.0,
       baseGrip: 1.66, gripFront: 1.0, gripRear: 0.96, driftMaxDeg: 18, rotation: 0.8, throttleRearLoss: 0.2, gravelMul: 1.0, brakeForce: 12000, handbrakeForce: 6200,
       comOffsetY: -0.11, comShiftX: 0, dims: { hx: 2.05, hy: 0.32, hz: 0.85 }, track: 0.82,
+      price: 8000,
+      perk: { name: 'Tow hunter', text: 'Slipstream pulls twice as hard.', draft: 2, armour: 1, driftNitro: 1, nitroTank: 1, nitroPower: 1, launch: 1, launchBelow: 0, offroad: 1 },
       personality: 'Stable, fast everywhere',
     },
   },
   vehicleExtra: {
-    reverseMaxSpeed: 9, // m/s
+    reverseMaxSpeed: 19, // m/s (68 km/h)
     turboDropRateMul: 2, // boost bleeds off this much faster than it builds
     saturationRatio: 0.98, // friction-circle usage counted as sliding
     saturationSlipBonus: 2.5, // m/s added to slip when a tyre is saturated
@@ -222,8 +268,57 @@ export const CONFIG = {
     gravity: 0.6,
     color: 0x3a3442,
   },
+  /** Crash dents (car/dents.ts). Visual only. */
+  dents: {
+    fromN: 150_000, // about 10 km/h into something solid
+    fullN: 1_100_000,
+    depthM: 0.15,
+    maxM: 0.2, // a panel never moves further than this from where it was
+    radiusM: 0.75,
+    crumple: 0.22,
+    scuff: 0.85, // how much of the dent loses its paint
+    scuffDark: 0.5,
+    scuffMin: 0.22,
+    halfHeight: 0.4,
+    cooldownTicks: 10,
+    seed: 0xde47,
+  },
+  /** Tyre effects per kind of ground (fx/dust.ts). Numbers multiply the values in `particles`. */
+  groundFx: {
+    gravel: { a: 0xc58a68, b: 0x9a6248, perMetre: 0.55, perSlip: 6, minSlip: 0, size: 1, grow: 1, up: 1, spread: 1, life: 1, alpha: 1, glow: false, bitsA: 0x6b4a3a, bitsB: 0x3a261e, bitsPerMetre: 0.7, bitsPerSlip: 7, bitsSize: 0.09, bitsUp: 3.6, bitsSpread: 2.4, bitsCarry: 0.45, bitsLife: 0.8 },
+    desert: { a: 0xe6a873, b: 0xc9764a, perMetre: 0.85, perSlip: 9, minSlip: 0, size: 1.25, grow: 1.35, up: 1.7, spread: 1.2, life: 1.3, alpha: 0.7, glow: false, bitsA: 0xf0c090, bitsB: 0xb8683a, bitsPerMetre: 1.1, bitsPerSlip: 11, bitsSize: 0.06, bitsUp: 4.2, bitsSpread: 3, bitsCarry: 0.4, bitsLife: 0.7 },
+    snow: { a: 0xffffff, b: 0xc8d0ff, perMetre: 0.75, perSlip: 9, minSlip: 0, size: 0.95, grow: 1.15, up: 1.8, spread: 1.3, life: 1.1, alpha: 0.75, glow: true, bitsA: 0xffffff, bitsB: 0x9ab8ff, bitsPerMetre: 1, bitsPerSlip: 10, bitsSize: 0.075, bitsUp: 4, bitsSpread: 3.2, bitsCarry: 0.4, bitsLife: 0.9 },
+    tarmac: { a: 0xd8d0e0, b: 0x8a8098, perMetre: 0.14, perSlip: 13, minSlip: 2, size: 1.15, grow: 1.5, up: 0.8, spread: 0.7, life: 1.2, alpha: 0.75, glow: true, bitsA: 0xffd27a, bitsB: 0xff6a1a, bitsPerMetre: 0, bitsPerSlip: 1.6, bitsSize: 0.05, bitsUp: 1.8, bitsSpread: 2.6, bitsCarry: 0.55, bitsLife: 0.35 },
+    grass: { a: 0x8a6a48, b: 0x6a6a3a, perMetre: 0.5, perSlip: 6, minSlip: 0, size: 0.9, grow: 0.9, up: 1.1, spread: 1, life: 0.9, alpha: 0.9, glow: false, bitsA: 0x7a9a3a, bitsB: 0x4a2f1c, bitsPerMetre: 0.75, bitsPerSlip: 8, bitsSize: 0.1, bitsUp: 4.6, bitsSpread: 3, bitsCarry: 0.4, bitsLife: 0.95 },
+    deepSnow: { a: 0xffffff, b: 0xdde4ff, perMetre: 1.2, perSlip: 11, minSlip: 0, size: 1.2, grow: 1.3, up: 2.4, spread: 1.5, life: 1.2, alpha: 0.6, glow: true, bitsA: 0xffffff, bitsB: 0xa8c4ff, bitsPerMetre: 0.9, bitsPerSlip: 8, bitsSize: 0.06, bitsUp: 5, bitsSpread: 3.6, bitsCarry: 0.4, bitsLife: 1 },
+  },
+  /** Things in the air (fx/ambience.ts). */
+  ambience: {
+    boxM: 46,
+    boxHighM: 18,
+    forest: { count: 220, a: 0xe89a3a, b: 0xc8502a, size: 0.13, alpha: 0.9, leaf: 1, wind: [0.9, -0.75, 0.5], sway: 0.6 },
+    desert: { count: 520, a: 0xffc898, b: 0xe08a58, size: 0.05, alpha: 0.6, leaf: 0, wind: [7, -0.3, 3], sway: 0.2 },
+    snow: { count: 1100, a: 0xffffff, b: 0xc8d4ff, size: 0.085, alpha: 0.85, leaf: 0, wind: [1, -2, 0.6], sway: 0.35 },
+  },
+  /** Racing line on the road (stage/raceLine.ts). */
+  raceLine: {
+    autoStages: ['forest-01', 'forest-02'], // "AUTO" shows it on these
+    gripUse: 0.86,
+    halfWidthM: 0.75,
+    liftM: 0.16,
+    fromM: -5, // starts beside the car
+    toM: 95,
+    chevronM: 3.2,
+    decel: 9,
+    alpha: 0.9,
+    go: 0x39ff9a,
+    ease: 0xffd23a,
+    stop: 0xff3a4a,
+  },
   particles: {
-    dustMax: 700,
+    dustMax: 900,
+    bitsMax: 420,
+    glowMax: 320,
     dustPerMeter: 0.55, // particles per metre travelled per grounded wheel (rear wheels)
     dustPerSlip: 6, // extra particles per second per m/s of slip
     dustMinSpeed: 3,
@@ -331,6 +426,7 @@ export const CONFIG = {
     },
     wind: { freq: 380, freqPerMs: 26, q: 0.6, gain: 0.34, fromMs: 12, fullMs: 48 },
     rival: { gain: 0.16, hearM: 45 },
+    nitro: { freq: 1500, q: 0.8, gain: 0.3 },
     crowd: { freq: 1100, q: 1.2, gain: 0.16 },
     skid: { freqBase: 420, freqPerMs: 22, q: 3, gain: 0.3, slipForFull: 8, minSlip: 2 },
     landing: { impactForFull: 14000, gain: 0.9 },
@@ -583,6 +679,7 @@ export const CONFIG = {
   economy: {
     finishCoins: 50,
     medalBonus: { none: 0, bronze: 25, silver: 50, gold: 100, author: 150 },
+    placeCoins: [80, 50, 30], // Career, racing the pack: 1st, 2nd, 3rd (x tierMul)
     tierMul: [1, 2, 3],
     upgradeBase: 250,
     upgradeGrowth: 1.45,
@@ -600,7 +697,7 @@ export const CONFIG = {
     dailyRallyCoins: 150,
     maxCoins: 1_000_000_000,
   },
-  /** Progression gates (section 8, 21). See NOTES "Progression" for how medals/golds count. */
+  /** Progression gates (section 21). See NOTES "Progression" for how medals/golds count. */
   unlocks: {
     medalPoints: { none: 0, bronze: 1, silver: 2, gold: 3, author: 4 },
   },
@@ -652,7 +749,7 @@ export const CONFIG = {
   /** Grids (game/field.ts). */
   field: {
     career: { high: 5, low: 3 }, // rivals on a Career stage, by quality
-    careerPace: [0.7, 0.88], // slowest .. fastest rival, grip use of the player's car
+    careerPace: [0.76, 0.95], // slowest .. fastest rival, grip use of the player's car
     careerPacePerTier: 0.025,
     challengeCars: [4, 5, 6, 6, 8], // cars on the grid per tier, player included
     challengeLowMax: 5,
@@ -669,8 +766,7 @@ export const CONFIG = {
     streaks: { count: 150, boxM: 44, boxHighM: 16, widthM: 0.012, stretchS: 0.075, alpha: 0.4, damp: 4, color: 0xffe2c4 },
     blur: { samples: 8, clearRadius: 0.42, length: 0.13, darken: 0.12, centreY: 0.55, max: 0.95 },
     shake: { pos: 0.022, rot: 0.0042, roughPos: 0.03, roughRot: 0.0045, hz: 13 },
-    stones: { max: 260, perSlip: 3.2, perMetre: 0.16, size: 0.07, up: 3.4, spread: 2.2, back: 0.45, life: 0.8, color: { gravel: 0x6b4a3a, tarmac: 0x6b4a3a, snow: 0xf2eeff } },
-    flame: { max: 40, size: 0.5, life: 0.13, minRpm: 0.72, chance: 0.6 },
+    flame: { max: 260, nitroRate: 55, size: 0.5, life: 0.13, minRpm: 0.72, chance: 0.6, jet: { lengthM: 2.3, radiusM: 0.2 } },
     passM: 5.5, // a rival passing this close whooshes
     passMinRel: 3,
   },
@@ -801,6 +897,7 @@ export const CONFIG = {
     gasPx: 104,
     brakePx: 88,
     handbrakePx: 72,
+    nitroPx: 84,
     smallPx: 56, // pause / camera: drawn 56 px, hit area padded to minHitPx
     minHitPx: 64,
     gapPx: 12,
@@ -881,11 +978,16 @@ export const CONFIG = {
     hoodSlope: 0.6, // share of noseDrop used up by the hood
     archR: 0.425,
     archY: -0.27, // wheel hub height at rest (measured suspension length ~0.28)
-    archSegs: 10,
-    shoulderM: 0.055, // chamfer between the side and the top
-    sillM: 0.09,
-    noseTaper: 0.9, // plan width of the nose tip / tail
+    archSegs: 16,
+    shoulderM: 0.1, // radius between the side and the top
+    shoulderSegs: 4,
+    sillM: 0.13,
+    sillTuckM: 0.05,
+    crownM: 0.03, // the top is higher in the middle
+    noseTaper: 0.93, // plan width of the nose tip / tail
     tailTaper: 0.95,
+    cornerM: 0.09, // extra rounding of the corners seen from above
+    creaseRad: 0.62, // softer edges than this are shaded smooth
     glow: { front: 0.85, rear: 0.4, brake: 0.9, frontColor: 0xffdfa0, rearColor: 0xff2040, alpha: 0.42 },
     tailGlow: 0.35,
     brakeGlow: 1.6,

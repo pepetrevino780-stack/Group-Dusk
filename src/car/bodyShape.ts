@@ -1,6 +1,7 @@
 // Body surface helpers shared by the model builder (carModel.ts) and the livery quads
 // (carDecor.ts), so decals follow the wheel arches and the sloped hood. Geometry only.
 import * as THREE from 'three';
+import { toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CONFIG } from '../config';
 import type { CarId } from '../types';
 import { getCarDef } from './carDefs';
@@ -18,12 +19,44 @@ export function deckY(carId: CarId, x: number): number {
   const noseIn = hx - M.noseLen;
   const tailIn = -hx + M.tailLen;
   const hoodFront = b - s.noseDrop * M.hoodSlope;
-  if (x >= noseIn) return hoodFront + ((x - noseIn) / M.noseLen) * (b - M.noseLip - s.noseDrop - hoodFront);
+  if (x >= noseIn) {
+    // The nose rolls over: gentle at first, steep at the tip.
+    const t = (x - noseIn) / M.noseLen;
+    return hoodFront + (0.35 * t + 0.65 * t * t * t) * (b - M.noseLip - s.noseDrop - 0.02 - hoodFront);
+  }
   if (x >= s.cabinFront) return b + ((x - s.cabinFront) / Math.max(0.01, noseIn - s.cabinFront)) * (hoodFront - b);
   if (x >= s.cabinRear) return b;
   const tail = b + s.tailUp;
   if (x >= tailIn) return b + ((s.cabinRear - x) / Math.max(0.01, s.cabinRear - tailIn)) * (tail - b);
-  return tail - ((tailIn - x) / M.tailLen) * M.tailLip;
+  const t = (tailIn - x) / M.tailLen;
+  return tail - t * t * M.tailLip;
+}
+
+/** Half width of the body at x (rounded nose and tail corners, seen from above). */
+export function halfAt(carId: CarId, x: number): number {
+  const d = getCarDef(carId).cfg.dims;
+  const nose = (x - (d.hx - M.noseLen)) / M.noseLen;
+  const tail = (-d.hx + M.tailLen - x) / M.tailLen;
+  const t = Math.max(nose, tail, 0);
+  const taper = nose > 0 ? M.noseTaper : M.tailTaper;
+  return d.hz * (1 - (1 - taper) * t) - M.cornerM * (1 - Math.sqrt(Math.max(0, 1 - t ** 6)));
+}
+
+/** Side surface: half width at height y (rounded sill and shoulder). */
+export function sideZ(carId: CarId, x: number, y: number): number {
+  const h = halfAt(carId, x);
+  const top = deckY(carId, x);
+  const R = M.shoulderM;
+  const up = y - (top - R);
+  if (up > 0) return h - R + Math.sqrt(Math.max(0, R * R - Math.min(R, up) ** 2));
+  const low = (M.bodyBottom + M.sillM - y) / M.sillM;
+  return low > 0 ? h - M.sillTuckM * low * low : h;
+}
+
+/** Extra height of the top surface at z (0 at the edges). */
+export function crown(z: number, half: number): number {
+  const t = Math.min(1, Math.abs(z) / Math.max(0.01, half));
+  return M.crownM * (1 - t * t);
 }
 
 /** Top of the wheel opening at x, or -Infinity away from the wheels. */
@@ -125,10 +158,51 @@ export class Soup {
     return this;
   }
 
-  build(): THREE.BufferGeometry {
+  /** Smooth over gentle bends, sharp over real edges. White vertex colours (dents darken them). */
+  build(smooth = true): THREE.BufferGeometry {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
     g.computeVertexNormals();
+    if (smooth) toCreasedNormals(g, M.creaseRad); // works in place on non-indexed geometry
+    g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(this.pos.length).fill(1), 3));
     return g;
   }
+
+  /** Surface through rows of points (same length each); out(point) gives the outside. */
+  loft(rows: ReadonlyArray<readonly P3[]>, out: (p: P3) => P3): this {
+    for (let i = 0; i + 1 < rows.length; i++) {
+      const a = rows[i];
+      const b = rows[i + 1];
+      if (!a || !b) continue;
+      for (let k = 0; k + 1 < a.length; k++) {
+        const p = a[k];
+        const q = a[k + 1];
+        const r = b[k + 1];
+        const s = b[k];
+        if (p && q && r && s) this.quad(p, q, r, s, out([(p[0] + r[0]) / 2, (p[1] + r[1]) / 2, (p[2] + r[2]) / 2]));
+      }
+    }
+    return this;
+  }
+}
+
+/** Rounded rectangle in plan (x0..x1 by +-z, corner radius r), starting at the front centre and
+ *  going round over +z. Every ring has the same point count, so rings can be lofted. `split` adds
+ *  points on the long sides at these fractions (0 = front). */
+export function ring(x0: number, x1: number, z: number, r: number, y: number, split: readonly number[], n = 5): P3[] {
+  const out: P3[] = [];
+  const half: Array<readonly [number, number]> = [[x1, 0], [x1, (z - r) * 0.5]];
+  for (let k = 0; k <= n; k++) {
+    const a = (k / n) * (Math.PI / 2);
+    half.push([x1 - r + Math.cos(a) * r, z - r + Math.sin(a) * r]);
+  }
+  for (const f of split) half.push([x1 - r + (x0 + r - (x1 - r)) * f, z]);
+  for (let k = 0; k <= n; k++) {
+    const a = Math.PI / 2 + (k / n) * (Math.PI / 2);
+    half.push([x0 + r + Math.cos(a) * r, z - r + Math.sin(a) * r]);
+  }
+  half.push([x0, (z - r) * 0.5], [x0, 0]);
+  for (const [px, pz] of half) out.push([px, y, pz]);
+  for (let i = half.length - 2; i >= 0; i--) out.push([half[i]?.[0] ?? 0, y, -(half[i]?.[1] ?? 0)]);
+  return out;
 }

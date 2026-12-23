@@ -15,6 +15,7 @@ const kmh = (v: number): number => v / 3.6;
 describe('damage', () => {
   it('head-on at full speed detaches the hood (every car)', async () => {
     for (const id of CAR_IDS) {
+      if (CONFIG.cars[id].perk.armour > 1) continue; // the "Tank" wagon keeps its hood hanging on
       const rig = await makeCrashRig([id]);
       const car = rig.cars[0];
       const dmg = rig.damages[0];

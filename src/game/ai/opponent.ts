@@ -113,8 +113,7 @@ export class Opponent {
       o.scene.add(this.visual.root);
       this.ghostVisual = null;
       if (o.dust) {
-        this.dust = new DustFx(o.scene, o.dust);
-        this.dust.alpha = CONFIG.particles.dustAlpha * 0.6;
+        this.dust = new DustFx(o.scene, o.dust, true);
         this.dust.biome = d.params.def.biome;
       }
       this.mode = 'full';
@@ -254,6 +253,8 @@ export class Opponent {
       this.driver.lateral = this.shift;
       this.driver.speedCap = this.cap;
       this.driver.update(k, STEP, this.input);
+      // Nitro on the straights: off the line, and to stay in the fight.
+      this.input.boost = running && !this.finished && this.input.throttle > 0.9 && this.cap === Infinity && v.nitro > (v.boosting ? 0.35 : 0.7) && ahead < 15 && Math.abs(this.curvAhead) < 0.006;
       if (!running) {
         this.input.throttle = 0;
         this.input.brake = 0;

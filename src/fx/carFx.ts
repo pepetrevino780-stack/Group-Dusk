@@ -1,58 +1,116 @@
-// Small stuff thrown around by the player's car: stones flicked up by the tyres and exhaust pops.
+// Exhaust: pops when lifting off, a long blue-violet flame on nitro.
 import * as THREE from 'three';
 import { CONFIG } from '../config';
 import type { Vehicle } from '../car/vehicle';
 import { Particles } from './particles';
 
-const S = CONFIG.speedFx.stones;
 const F = CONFIG.speedFx.flame;
 const _c = new THREE.Color();
 const _p = new THREE.Vector3();
+const _back = new THREE.Vector3();
+
+const jetVert = /* glsl */ `
+varying float vT; varying vec3 vN; varying vec3 vE;
+void main() {
+  vT = uv.y; // 0 at the tailpipe, 1 at the tip
+  vec4 mv = modelViewMatrix * vec4(position, 1.0);
+  vN = normalMatrix * normal; vE = -mv.xyz;
+  gl_Position = projectionMatrix * mv;
+}`;
+const jetFrag = /* glsl */ `
+uniform float uTime; uniform float uAmt; uniform vec3 uHot; uniform vec3 uCool;
+varying float vT; varying vec3 vN; varying vec3 vE;
+void main() {
+  // Bright in the middle, soft at the rim; shock rings run down the flame.
+  float core = pow(abs(dot(normalize(vN), normalize(vE))), 1.2);
+  float rings = 0.8 + 0.2 * sin(vT * 26.0 - uTime * 60.0);
+  float a = (1.0 - vT) * (0.35 + core) * rings * uAmt;
+  gl_FragColor = vec4(mix(uHot, uCool, smoothstep(0.0, 0.7, vT)) * 2.4, min(1.0, a * 1.7));
+}`;
 
 export class CarFx {
-  private readonly stones: Particles;
   private readonly flame: Particles;
-  private readonly acc = new Float32Array(4);
   private lastThrottle = 0;
+  private acc = 0;
+  /** Two nitro jets, parented to the drawn car. */
+  private readonly jets = new THREE.Group();
+  private readonly jetGeo: THREE.ConeGeometry;
+  private readonly jetMats: THREE.ShaderMaterial[] = [];
+  private amt = 0;
+  private time = 0;
 
-  constructor(scene: THREE.Scene, density: number) {
-    this.stones = new Particles({ max: Math.max(40, Math.round(S.max * density)), drag: 0.5, gravity: -9.8 });
+  constructor(scene: THREE.Scene) {
     this.flame = new Particles({ max: F.max, drag: 3, gravity: 0, additive: true });
-    scene.add(this.stones.points, this.flame.points);
+    scene.add(this.flame.points);
+    this.jetGeo = new THREE.ConeGeometry(1, 1, 14, 1, true);
+    this.jetGeo.translate(0, 0.5, 0).rotateZ(Math.PI / 2); // base at the pipe, tip backwards (-x)
+    for (const [hot, cool] of [[0x5ab4ff, 0x7a3aff], [0xffffff, 0x6fd0ff]] as const) {
+      this.jetMats.push(
+        new THREE.ShaderMaterial({
+          vertexShader: jetVert,
+          fragmentShader: jetFrag,
+          transparent: true,
+          depthWrite: false,
+          side: THREE.DoubleSide,
+          blending: THREE.AdditiveBlending,
+          uniforms: { uTime: { value: 0 }, uAmt: { value: 0 }, uHot: { value: new THREE.Color(hot) }, uCool: { value: new THREE.Color(cool) } },
+        }),
+      );
+    }
+    for (const side of [1, -1]) {
+      for (const m of this.jetMats) {
+        const j = new THREE.Mesh(this.jetGeo, m);
+        j.renderOrder = 6; // over the dust
+        j.userData['side'] = side;
+        j.userData['inner'] = m === this.jetMats[1];
+        this.jets.add(j);
+      }
+    }
+    this.jets.visible = false;
   }
 
   /** exhaust: tailpipe in chassis space; root: the drawn car. */
   update(dt: number, v: Vehicle, root: THREE.Object3D, exhaust: readonly [number, number, number]): void {
-    const rand = this.stones.rand;
-    const speed = Math.abs(v.speed);
-    for (let i = 0; i < 4; i++) {
-      const surf = v.wheelSurface[i] ?? 'gravel';
-      if (!v.wheelContact[i] || (surf === 'tarmac' && !v.wheelOffroad[i])) continue;
-      let a = (this.acc[i] ?? 0) + ((v.wheelSlip[i] ?? 0) * S.perSlip + (i >= 2 ? speed * S.perMetre : 0)) * dt;
-      while (a >= 1) {
-        a -= 1;
-        _c.setHex(S.color[surf]).multiplyScalar(0.6 + rand() * 0.8);
-        this.stones.emit(
-          v.wheelContactPos[i * 3] ?? 0,
-          (v.wheelContactPos[i * 3 + 1] ?? 0) + 0.08,
-          v.wheelContactPos[i * 3 + 2] ?? 0,
-          v.vel.x * S.back + (rand() - 0.5) * S.spread,
-          S.up * (0.4 + rand()),
-          v.vel.z * S.back + (rand() - 0.5) * S.spread,
-          S.life * (0.6 + rand() * 0.7),
-          S.size * (0.6 + rand()),
-          _c,
-          1,
-          0,
-        );
-      }
-      this.acc[i] = a;
-    }
     // Lift off at high revs: a pop from the exhaust.
     if (this.lastThrottle > 0.7 && v.throttle < 0.2 && v.rpmNorm > F.minRpm && this.flame.rand() < F.chance) this.pop(v, root, exhaust);
     this.lastThrottle = v.throttle;
-    this.stones.update(dt);
+    if (v.boosting) {
+      const rand = this.flame.rand;
+      _back.set(-1, 0, 0).transformDirection(root.matrixWorld);
+      this.acc += F.nitroRate * dt;
+      while (this.acc >= 1) {
+        this.acc -= 1;
+        for (const side of [1, -1]) {
+          const t = rand();
+          _p.set(exhaust[0] - 0.05 - t * 0.75, exhaust[1] + 0.02, exhaust[2] * side).applyMatrix4(root.matrixWorld);
+          _c.setHex(t < 0.35 ? 0xbfe8ff : t < 0.7 ? 0x4aa8ff : 0x8a4aff);
+          const s = 7 + rand() * 5;
+          this.flame.emit(_p.x, _p.y, _p.z, v.vel.x + _back.x * s, v.vel.y, v.vel.z + _back.z * s, 0.05 + rand() * 0.07, 0.34 * (1.15 - t * 0.7), _c, 0.85, -0.6);
+        }
+      }
+    } else this.acc = 0;
+    this.updateJets(dt, v.boosting, root, exhaust);
     this.flame.update(dt);
+  }
+
+  private updateJets(dt: number, on: boolean, root: THREE.Object3D, exhaust: readonly [number, number, number]): void {
+    this.amt += ((on ? 1 : 0) - this.amt) * Math.min(1, dt * (on ? 16 : 9));
+    this.jets.visible = this.amt > 0.03;
+    if (!this.jets.visible) return;
+    if (this.jets.parent !== root) root.add(this.jets);
+    this.time = (this.time + dt) % 100;
+    for (const m of this.jetMats) {
+      if (m.uniforms['uTime']) m.uniforms['uTime'].value = this.time;
+      if (m.uniforms['uAmt']) m.uniforms['uAmt'].value = this.amt;
+    }
+    const J = F.jet;
+    for (const j of this.jets.children) {
+      const inner = j.userData['inner'] === true;
+      const flick = 0.85 + this.flame.rand() * 0.3;
+      j.position.set(exhaust[0] + 0.02, exhaust[1], exhaust[2] * (j.userData['side'] as number));
+      const r = J.radiusM * (inner ? 0.55 : 1);
+      j.scale.set(J.lengthM * (inner ? 0.55 : 1) * flick * (0.3 + 0.7 * this.amt), r, r);
+    }
   }
 
   pop(v: Vehicle, root: THREE.Object3D, exhaust: readonly [number, number, number]): void {
@@ -65,14 +123,17 @@ export class CarFx {
   }
 
   clear(): void {
-    this.stones.clear();
     this.flame.clear();
-    this.acc.fill(0);
+    this.amt = 0;
+    this.jets.visible = false;
+    this.acc = 0;
     this.lastThrottle = 0;
   }
 
   dispose(): void {
-    this.stones.dispose();
+    this.jets.removeFromParent();
+    this.jetGeo.dispose();
+    for (const m of this.jetMats) m.dispose();
     this.flame.dispose();
   }
 }

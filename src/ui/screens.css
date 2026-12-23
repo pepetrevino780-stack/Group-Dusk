@@ -126,6 +126,10 @@ table.contracts tr.miss { opacity: 0.7; }
 .tabs .tab { flex: 1; font-size: 0.85em; }
 .tab-body { display: flex; flex-direction: column; gap: 8px; }
 .car-info { display: flex; flex-direction: column; gap: 4px; padding: 8px 10px; border: 2px dashed #ffb04a88; }
+.stats { display: grid; grid-template-columns: auto 1fr; gap: 3px 10px; align-items: center; margin: 4px 0; }
+.stats .stat { height: 9px; background: #0a0618; border: 1px solid #ffb04a66; }
+.stats .stat i { display: block; height: 100%; background: linear-gradient(90deg, var(--ui-edge), #ff5a8a); }
+.car-info .perk { color: var(--ui-cyan); font-size: 0.9em; }
 .car-row { flex-wrap: wrap; align-items: center; }
 .car-row > .gd-btn.card.wide { flex: 1 1 210px; min-width: 210px; }
 .car-row > .lock { flex: 1 1 120px; }

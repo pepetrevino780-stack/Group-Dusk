@@ -236,6 +236,8 @@ export class CarSound {
   private readonly windFilter: BiquadFilterNode;
   private readonly windGain: GainNode;
   private readonly crowdGain: GainNode;
+  private readonly nitroGain: GainNode;
+  private wasBoosting = false;
   private readonly rivalOsc: OscillatorNode;
   private readonly rivalGain: GainNode;
   private readonly baseHz: number;
@@ -332,6 +334,12 @@ export class CarSound {
     this.windFilter.Q.value = A.wind.q;
     this.windGain = ctx.createGain();
     loop(this.windFilter, this.windGain);
+    const nf = ctx.createBiquadFilter();
+    nf.type = 'bandpass';
+    nf.frequency.value = A.nitro.freq;
+    nf.Q.value = A.nitro.q;
+    this.nitroGain = ctx.createGain();
+    loop(nf, this.nitroGain);
     const cf = ctx.createBiquadFilter();
     cf.type = 'bandpass';
     cf.frequency.value = A.crowd.freq;
@@ -427,6 +435,13 @@ export class CarSound {
     this.surfGains.tarmac.gain.setTargetAtTime(tm * inv * A.surface.tarmac.gain, t, k);
     this.surfGains.snow.gain.setTargetAtTime(sn * inv * A.surface.snow.gain, t, k);
 
+    const boost = active && v.boosting;
+    this.nitroGain.gain.setTargetAtTime(boost ? A.nitro.gain : 0, t, boost ? 0.03 : 0.12);
+    if (boost && !this.wasBoosting) {
+      this.engine.burst(420, 0.7, 0.3, 0.5, 'lowpass');
+      this.engine.tone(180, 0.35, 0.12, 'sawtooth', 'sfx', 620);
+    }
+    this.wasBoosting = boost;
     const wv = v.vel.length();
     const wk = active ? Math.max(0, Math.min(1, (wv - A.wind.fromMs) / (A.wind.fullMs - A.wind.fromMs))) : 0;
     this.windGain.gain.setTargetAtTime(wk * wk * A.wind.gain * (1 - 0.45 * v.mods.draft), t, 0.1);
@@ -445,7 +460,7 @@ export class CarSound {
     const t = ctx.currentTime;
     this.engGain.gain.setTargetAtTime(0, t, 0.05);
     this.skidGain.gain.setTargetAtTime(0, t, 0.05);
-    for (const g of [this.windGain, this.crowdGain, this.rivalGain]) g.gain.setTargetAtTime(0, t, 0.05);
+    for (const g of [this.windGain, this.crowdGain, this.rivalGain, this.nitroGain]) g.gain.setTargetAtTime(0, t, 0.05);
     this.whistleGain?.gain.setTargetAtTime(0, t, 0.05);
     for (const gg of Object.values(this.surfGains)) gg.gain.setTargetAtTime(0, t, 0.05);
   }
@@ -460,6 +475,6 @@ export class CarSound {
       }
     }
     this.engGain.disconnect();
-    for (const g of [this.windGain, this.crowdGain, this.rivalGain]) g.disconnect();
+    for (const g of [this.windGain, this.crowdGain, this.rivalGain, this.nitroGain]) g.disconnect();
   }
 }
