@@ -906,3 +906,9 @@ rays use membership CAR / filter WORLD.
   Career is now 18 stages (`isCareer`); the old `loop-` circuits stay in Time Attack / Challenge.
 - **Daily goals and mystery box** (`game/rewards.ts`, `ui/mystery.ts`): 3 goals a day, a free box, one
   more for an ad, one for finishing all goals. Never sold; the odds are shown.
+- **Car detail pass**: clear glass over a cabin (seats, driver in the car's colours, cage, dashboard),
+  lamps with bowls, bulbs and lenses, tail lamps by `sil.lamps`, brake discs and calipers, panel lines,
+  flank ridge (`carModel.ridge*`), clear-coat paint (high quality only) and strip lights in the shared
+  reflection map (`render/renderer.ts`). The driver and seats (`interior`) hide in the in-car camera.
+  Cost, same scenes before/after: +25-47% triangles, +8-10% draw calls, CPU frame time unchanged.
+  GPU time on real phones is not measured.

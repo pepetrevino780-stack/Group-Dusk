@@ -29,8 +29,8 @@ export function assertCarNodes(root: THREE.Object3D, label: string): Record<CarN
 }
 
 export interface CarMaterials {
-  body: THREE.MeshStandardMaterial;
-  secondary: THREE.MeshStandardMaterial;
+  body: THREE.MeshPhysicalMaterial;
+  secondary: THREE.MeshPhysicalMaterial;
   glass: THREE.MeshStandardMaterial;
   trim: THREE.MeshStandardMaterial;
   tyre: THREE.MeshStandardMaterial;
@@ -39,6 +39,11 @@ export interface CarMaterials {
   taillight: THREE.MeshStandardMaterial;
   indicator: THREE.MeshStandardMaterial;
   spring: THREE.MeshStandardMaterial;
+  /** Polished metal: bezels, exhaust tips, reflectors, brake discs. */
+  chrome: THREE.MeshStandardMaterial;
+  /** Clear covers over the lamps. */
+  lens: THREE.MeshStandardMaterial;
+  caliper: THREE.MeshStandardMaterial;
 }
 
 let carEnv: THREE.Texture | null = null;
@@ -48,14 +53,30 @@ export function setCarEnvironment(t: THREE.Texture | null): void {
   carEnv = t;
 }
 
+let coat = true;
+
+/** Low quality skips the clear coat (a second reflection per pixel). */
+export function setCarPaintQuality(high: boolean): void {
+  coat = high;
+}
+
+export function carHasCoat(): boolean {
+  return coat;
+}
+
 export function createCarMaterials(): CarMaterials {
   const m = CONFIG.carModel;
   const std = (color: number, opts: THREE.MeshStandardMaterialParameters = {}): THREE.MeshStandardMaterial =>
     new THREE.MeshStandardMaterial({ envMap: carEnv, envMapIntensity: m.envIntensity, color, flatShading: false, roughness: 0.6, metalness: 0.1, ...opts });
+  const paint = (): THREE.MeshPhysicalMaterial =>
+    new THREE.MeshPhysicalMaterial({ envMap: carEnv, envMapIntensity: m.envIntensity, color: 0xffffff, roughness: 0.42, metalness: 0.1, vertexColors: true, clearcoat: coat ? m.clearcoat : 0, clearcoatRoughness: m.clearcoatRoughness });
   return {
-    body: std(0xffffff, { roughness: 0.3, vertexColors: true }),
-    secondary: std(0xffffff, { roughness: 0.3, vertexColors: true }),
-    glass: std(m.glassColor, { roughness: 0.06, metalness: 0.9, envMapIntensity: m.glassEnv }),
+    body: paint(),
+    secondary: paint(),
+    chrome: std(0xe8ecf4, { roughness: 0.14, metalness: 1, envMapIntensity: 1.3 }),
+    lens: std(0xdfeaff, { roughness: 0.03, metalness: 0.2, envMapIntensity: 2, transparent: true, opacity: 0.22, depthWrite: false }),
+    caliper: std(0xff5a1e, { roughness: 0.45 }),
+    glass: std(m.glassColor, { roughness: 0.04, metalness: 0.6, envMapIntensity: m.glassEnv, transparent: true, opacity: m.glassOpacity[1], depthWrite: false }),
     trim: std(m.trimColor, { roughness: 0.8 }),
     tyre: std(m.tyreColor, { roughness: 0.95 }),
     rim: std(0xd9d9d9, { roughness: 0.35, metalness: 0.7 }),
@@ -93,13 +114,13 @@ class Helix extends THREE.Curve<THREE.Vector3> {
 function buildTyre(r: number, w: number): THREE.BufferGeometry {
   const s = new Soup();
   const n = 26;
-  const ri = r * 0.64;
+  const ri = r * 0.7;
   const ring = (k: number, rad: number, z: number): P3 => {
     const a = (k / n) * Math.PI * 2;
     return [Math.cos(a) * rad, Math.sin(a) * rad, z];
   };
   const hw = w / 2;
-  const prof: Array<readonly [number, number]> = [[ri, hw * 0.8], [r * 0.78, hw * 0.97], [r * 0.9, hw], [r * 0.96, hw * 0.9], [r * 0.985, hw * 0.72]];
+  const prof: Array<readonly [number, number]> = [[ri, hw * 0.8], [r * 0.8, hw * 0.98], [r * 0.9, hw], [r * 0.96, hw * 0.9], [r * 0.985, hw * 0.72]];
   for (let k = 0; k < n; k++) {
     const m = ring(k + 0.5, 1, 0);
     for (const side of [-1, 1]) {
@@ -120,7 +141,7 @@ function buildTyre(r: number, w: number): THREE.BufferGeometry {
 
 /** Build a rim mesh. rimId selects a spoke style (cosmetic only). */
 export function buildRim(rimId: string, mat: THREE.Material, radius: number, scale: number): THREE.Object3D {
-  const r = radius * 0.66 * scale;
+  const r = radius * CONFIG.carModel.rimR * scale;
   const s = new Soup();
   const seg = 28;
   // Outer lip, dish and hub; spokes in front of a recessed face.
@@ -141,7 +162,11 @@ export function buildRim(rimId: string, mat: THREE.Material, radius: number, sca
     g.translate(0, r * 0.5, -0.02);
     s.geo(g.rotateZ((i / spokes) * Math.PI * 2 + (twin && i % 2 === 1 ? -0.45 : 0)));
   }
-  s.discZ(r * 0.24, r * 0.2, 0.05, -0.008, 8);
+  s.discZ(r * 0.24, r * 0.2, 0.05, -0.008, 12);
+  for (let i = 0; i < 5; i++) {
+    const a = (i / 5) * Math.PI * 2;
+    s.geo(new THREE.CylinderGeometry(r * 0.035, r * 0.035, 0.02, 6).rotateX(Math.PI / 2).translate(Math.cos(a) * r * 0.15, Math.sin(a) * r * 0.15, 0.022));
+  }
   return mesh(s.build(), mat, 'rim', false);
 }
 
@@ -224,7 +249,8 @@ export function buildCarModel(carId: CarId, rimId: string, rimScale: number, kit
     const top = deck(x);
     const lift = x > noseIn || x < tailIn ? 0.05 : 0; // approach angle
     const low = Math.max(yb + lift, archTop(carId, x));
-    const ys = [low, yb + m.sillM * 0.35, yb + m.sillM * 0.7, yb + m.sillM, (yb + m.sillM + top - R) / 2, top - R];
+    const ys = [low, yb + m.sillM * 0.35, yb + m.sillM * 0.7, yb + m.sillM, m.ridgeY - m.ridgeW, m.ridgeY - 0.012, m.ridgeY + 0.012, m.ridgeY + m.ridgeW, top - R];
+    ys.sort((p, q) => p - q);
     for (let k = 1; k <= m.shoulderSegs; k++) ys.push(top - R + Math.sin((k / m.shoulderSegs) * (Math.PI / 2)) * R);
     return ys.map((y) => {
       const yy = Math.min(top, Math.max(low, y));
@@ -246,7 +272,9 @@ export function buildCarModel(carId: CarId, rimId: string, rimScale: number, kit
     const mid = (a + b) / 2;
     const bay = mid > sil.cabinFront && mid < noseIn;
     if (has('bed') && mid < sil.cabinRear && mid > tailIn) continue;
-    if (bay) P.in('trim').loft([topRow(a).map((p): P3 => [p[0], p[1] - 0.012, p[2]]), topRow(b).map((p): P3 => [p[0], p[1] - 0.012, p[2]])], () => [0, 1, 0]);
+    const inside = mid > sil.cabinRear + 0.06 && mid < sil.cabinFront - 0.04;
+    if (inside) P.in('trim').loft([topRow(a).map((p): P3 => [p[0], p[1] - 0.05, p[2] * 0.96]), topRow(b).map((p): P3 => [p[0], p[1] - 0.05, p[2] * 0.96])], () => [0, 1, 0]);
+    else if (bay) P.in('trim').loft([topRow(a).map((p): P3 => [p[0], p[1] - 0.012, p[2]]), topRow(b).map((p): P3 => [p[0], p[1] - 0.012, p[2]])], () => [0, 1, 0]);
     else shell.loft([topRow(a), topRow(b)], () => [0, 1, 0]);
   }
   for (const [c2, dir] of [[secs[0], -1], [secs[secs.length - 1], 1]] as const) {
@@ -387,42 +415,137 @@ export function buildCarModel(carId: CarId, rimId: string, rimScale: number, kit
   for (const s of [-1, 1]) {
     const z = s * (nz - 0.21);
     const L = P.in('headlight');
-    if (sil.lamps === 'round') {
-      P.in('trim').discX(0.115, 0.04, xf + 0.01, lampY, z, 12);
-      L.discX(0.095, 0.05, xf + 0.02, lampY, z, 12);
-    } else if (sil.lamps === 'quad') {
-      P.in('trim').box(0.03, 0.17, 0.36, xf + 0.005, lampY, z);
-      for (const o of [-0.085, 0.085]) L.discX(0.07, 0.05, xf + 0.015, lampY, z + o, 10);
-    } else if (sil.lamps === 'slim') {
-      P.in('trim').box(0.03, 0.1, 0.42, xf + 0.005, lampY + 0.02, z);
-      L.box(0.04, 0.06, 0.36, xf + 0.012, lampY + 0.02, z);
-    } else {
-      P.in('trim').box(0.03, 0.18, 0.34, xf + 0.005, lampY, z);
-      L.box(0.04, 0.13, 0.28, xf + 0.012, lampY, z);
-    }
+    // Each lamp: bezel, polished bowl, a bright bulb, ribs behind a clear cover.
+    const round = (r: number, zz: number): void => {
+      P.in('trim').discX(r + 0.03, 0.05, xf + 0.008, lampY, zz, 20);
+      P.in('chrome').geo(new THREE.TorusGeometry(r + 0.012, 0.012, 8, 28).rotateY(Math.PI / 2).translate(xf + 0.034, lampY, zz));
+      P.in('chrome').geo(new THREE.SphereGeometry(r, 20, 8, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 0.28, 1).rotateZ(Math.PI / 2).translate(xf + 0.036, lampY, zz));
+      L.geo(new THREE.SphereGeometry(r * 0.52, 16, 10).scale(0.32, 1, 1).translate(xf + 0.03, lampY, zz));
+      P.in('trim').box(0.006, 0.008, r * 1.9, xf + 0.05, lampY, zz);
+      P.in('lens').geo(new THREE.SphereGeometry(r, 20, 8, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 0.3, 1).rotateZ(-Math.PI / 2).translate(xf + 0.036, lampY, zz));
+    };
+    const slot = (h: number, w: number, y: number, bulbs: number): void => {
+      P.in('trim').box(0.04, h + 0.045, w + 0.06, xf + 0.002, y, z);
+      P.in('chrome').box(0.02, h, w, xf + 0.014, y, z);
+      for (let k = 0; k < bulbs; k++) L.geo(new THREE.CapsuleGeometry(h * 0.3, Math.max(0.01, w / bulbs - h * 0.95), 4, 12).rotateX(Math.PI / 2).scale(0.5, 1, 1).translate(xf + 0.026, y, z + (k - (bulbs - 1) / 2) * (w / bulbs)));
+      for (let k = 1; k < 4; k++) P.in('trim').box(0.004, h, 0.004, xf + 0.034, y, z - w / 2 + (k * w) / 4);
+      P.in('lens').box(0.012, h, w, xf + 0.042, y, z);
+    };
+    if (sil.lamps === 'round') round(0.098, z);
+    else if (sil.lamps === 'quad') {
+      P.in('trim').box(0.03, 0.19, 0.4, xf + 0.002, lampY, z);
+      for (const o of [-0.09, 0.09]) round(0.068, z + o);
+    } else if (sil.lamps === 'slim') slot(0.066, 0.38, lampY + 0.02, 2);
+    else slot(0.135, 0.29, lampY, 1);
     P.in('indicator').box(0.05, 0.08, 0.06, xf - 0.04, lampY, s * (nz + 0.004));
     lampsF.push([xf + 0.06, lampY, z]);
   }
   const gw = (nz - 0.45) * 2;
   if (gw > 0.2) {
     P.in('trim').box(0.02, 0.16, gw, xf + 0.004, lampY, 0);
-    if (has('grille')) for (let k = 0; k < 4; k++) P.in('rim').box(0.02, 0.012, gw - 0.04, xf + 0.016, lampY - 0.055 + k * 0.037, 0);
+    if (has('grille')) for (let k = 0; k < 5; k++) P.in('chrome').box(0.02, 0.009, gw - 0.04, xf + 0.016, lampY - 0.06 + k * 0.03, 0);
+    else for (let k = 0; k < 9; k++) P.in('rim').box(0.012, 0.15, 0.006, xf + 0.014, lampY, -gw / 2 + ((k + 0.5) * gw) / 9);
+    P.in('chrome').geo(new THREE.CylinderGeometry(0.034, 0.034, 0.02, 20).rotateZ(Math.PI / 2).translate(xf + 0.026, lampY, 0));
   }
 
   // ---- Tail ----
   const tailY = yb + 0.44;
   const tz = halfAt(xr) + 0.03;
+  // Rear lamps by car style; every one has a dark housing, glowing elements and a clear cover.
+  if (sil.lamps === 'slim') {
+    // One bar across the car
+    P.in('trim').box(0.03, 0.1, (tz - 0.05) * 2, xr - 0.004, tailY + 0.03, 0);
+    P.in('taillight').box(0.02, 0.026, (tz - 0.08) * 2, xr - 0.018, tailY + 0.052, 0);
+    for (const s of [-1, 1]) for (let k = 0; k < 5; k++) P.in('taillight').box(0.02, 0.028, 0.052, xr - 0.018, tailY + 0.012, s * (tz - 0.11 - k * 0.062));
+  }
   for (const s of [-1, 1]) {
-    P.in('trim').box(0.03, 0.17, 0.42, xr - 0.004, tailY, s * (tz - 0.26));
-    P.in('taillight').box(0.04, 0.12, 0.24, xr - 0.012, tailY, s * (tz - 0.19));
-    P.in('indicator').box(0.04, 0.12, 0.09, xr - 0.012, tailY, s * (tz - 0.38));
+    const z = s * (tz - 0.24);
+    if (sil.lamps === 'round' || sil.lamps === 'quad') {
+      const n2 = sil.lamps === 'quad' ? 2 : 1;
+      P.in('trim').box(0.03, 0.19, n2 === 2 ? 0.4 : 0.36, xr - 0.002, tailY, z);
+      for (let k = 0; k < n2; k++) {
+        const zz = z + s * (n2 === 2 ? 0.095 - k * 0.19 : 0.07);
+        const rr2 = n2 === 2 ? 0.072 : 0.08;
+        P.in('chrome').geo(new THREE.TorusGeometry(rr2 + 0.006, 0.01, 8, 24).rotateY(Math.PI / 2).translate(xr - 0.02, tailY, zz));
+        P.in('taillight').geo(new THREE.TorusGeometry(rr2 * 0.68, rr2 * 0.2, 8, 24).rotateY(Math.PI / 2).translate(xr - 0.016, tailY, zz));
+        P.in(k === 0 ? 'taillight' : 'indicator').geo(new THREE.SphereGeometry(rr2 * 0.3, 12, 8).scale(0.5, 1, 1).translate(xr - 0.02, tailY, zz));
+      }
+      if (n2 === 1) P.in('indicator').box(0.024, 0.11, 0.07, xr - 0.014, tailY, z - s * 0.11);
+    } else if (sil.lamps === 'rect') {
+      P.in('trim').box(0.03, 0.18, 0.42, xr - 0.004, tailY, z);
+      for (let k = 0; k < 3; k++) P.in('taillight').box(0.022, 0.034, 0.25, xr - 0.018, tailY + (k - 1) * 0.048, z + s * 0.065);
+      P.in('indicator').box(0.022, 0.13, 0.08, xr - 0.018, tailY, z - s * 0.125);
+      P.in('lens').box(0.01, 0.15, 0.38, xr - 0.034, tailY, z);
+    }
     lampsR.push([xr - 0.06, tailY, s * (tz - 0.19)]);
   }
+  // Boot lid: a shut line across the tail and down its sides, a handle bar and the badge.
+  const lidY = Math.min(deck(xr + 0.02) - 0.06, tailY + 0.16);
+  P.in('trim').box(0.012, 0.01, (tz - 0.08) * 2, xr - 0.003, lidY, 0);
+  P.in('chrome').box(0.018, 0.018, 0.3, xr - 0.012, tailY + 0.075, 0);
   P.in('trim').box(0.02, 0.13, 0.42, xr - 0.004, tailY - 0.02, 0); // plate recess
   P.in('rim').box(0.02, 0.09, 0.34, xr - 0.014, tailY - 0.02, 0);
-  const exhaust: P3 = [xr - 0.1, yb + 0.03, tz - 0.34];
-  P.in('rim').discX(0.045, 0.2, xr - 0.02, exhaust[1], exhaust[2], 8);
+  const exhaust: P3 = [xr - 0.1, yb + 0.055, tz - 0.34];
+  for (const s of [-1, 1]) {
+    const t2 = new THREE.CylinderGeometry(0.05, 0.05, 0.22, 18, 1, true).rotateZ(Math.PI / 2).translate(xr - 0.02, exhaust[1], s * exhaust[2]);
+    P.in('chrome').geo(t2);
+    P.in('chrome').geo(new THREE.TorusGeometry(0.05, 0.009, 8, 20).rotateY(Math.PI / 2).translate(xr - 0.13, exhaust[1], s * exhaust[2]));
+    P.in('trim').discX(0.047, 0.12, xr - 0.03, exhaust[1], s * exhaust[2], 14);
+  }
   P.in('secondary').geo(new THREE.TorusGeometry(0.05, 0.014, 5, 10).rotateY(Math.PI / 2).translate(xr - 0.07, yb + 0.05, -tz + 0.4)); // tow eye
+
+  // Panel lines: front wing to door, rear quarter; fuel filler
+  for (const s of [-1, 1]) {
+    for (const x of [sil.cabinFront + 0.06, bX - 0.05]) {
+      const lo = Math.max(archTop(carId, x) + 0.03, yb + m.sillM);
+      if (Math.abs(Math.abs(x) - c.wheelX) < m.archR * 0.9) continue;
+      const line: P3[] = [];
+      for (let k = 0; k <= 10; k++) {
+        const y = lo + ((yBelt - 0.03 - lo) * k) / 10;
+        line.push([x, y, s * (sideZ(carId, x, y) + 0.003)]);
+      }
+      P.in('trim').loft([line.map(([a, b2, z2]): P3 => [a - 0.004, b2, z2]), line.map(([a, b2, z2]): P3 => [a + 0.004, b2, z2])], () => [0, 0, s]);
+    }
+  }
+  const fx2 = -c.wheelX - 0.02;
+  P.in('chrome').geo(new THREE.CylinderGeometry(0.048, 0.048, 0.012, 20).rotateX(Math.PI / 2).translate(fx2, Math.min(yBelt - 0.05, deck(fx2) - 0.05), sideZ(carId, fx2, yBelt - 0.05) + 0.002));
+
+  // ---- Interior: seen through the glass (hidden in the in-car camera) ----
+  const cab = new THREE.Group();
+  cab.name = 'interior';
+  const I = new Parts();
+  const seatX = Math.max(sil.cabinRear + 0.42, sil.cabinFront - 0.95);
+  const roofY = sil.roof - 0.02;
+  for (const s of [-1, 1]) {
+    // Bucket seat with side bolsters, then harness straps on it
+    I.in('trim').box(0.12, 0.46, 0.4, seatX - 0.12, yBelt + 0.03, s * 0.31, 0.16);
+    I.in('trim').geo(new THREE.CapsuleGeometry(0.075, 0.13, 4, 10).rotateX(Math.PI / 2).translate(seatX - 0.17, yBelt + 0.29, s * 0.31));
+    for (const o of [-0.17, 0.17]) I.in('secondary').box(0.13, 0.3, 0.05, seatX - 0.07, yBelt + 0.02, s * 0.31 + o, 0.16);
+  }
+  // Dashboard, wheel and cage stay visible from the driver's seat.
+  P.in('trim').box(0.34, 0.12, zBelt * 1.88, sil.cabinFront - 0.2, yBelt + 0.01, 0, -0.1); // dashboard
+  for (const o of [-0.1, 0.02]) P.in('rim').discX(0.034, 0.008, sil.cabinFront - 0.372, yBelt + 0.045, -0.31 + o + 0.04, 18);
+  for (const o of [-0.1, 0.02]) P.in('chrome').geo(new THREE.TorusGeometry(0.036, 0.006, 6, 18).rotateY(Math.PI / 2).translate(sil.cabinFront - 0.375, yBelt + 0.045, -0.31 + o + 0.04)); // dials
+  P.in('trim').geo(new THREE.TorusGeometry(0.135, 0.016, 8, 24).rotateY(Math.PI / 2).rotateZ(-0.35).translate(sil.cabinFront - 0.42, yBelt - 0.03, -0.31)); // wheel
+  const zc = zRoof - 0.05;
+  const cageB = seatX - 0.3;
+  for (const s of [-1, 1]) {
+    P.in('rim').bar([cageB, yBelt - 0.04, s * (zBelt - 0.09)], [cageB, roofY - 0.03, s * zc], 0.036, 0.036);
+    P.in('rim').bar([cageB, roofY - 0.03, s * zc], [rf - 0.05, roofY - 0.03, s * zc], 0.034, 0.034);
+    P.in('rim').bar([rf - 0.05, roofY - 0.03, s * zc], [sil.cabinFront - 0.13, yBelt + 0.02, s * (zBelt - 0.08)], 0.034, 0.034);
+    if (cageB - sil.cabinRear > 0.35) P.in('rim').bar([cageB, roofY - 0.05, s * zc], [sil.cabinRear + 0.16, yBelt, s * (zBelt - 0.16)], 0.032, 0.032);
+  }
+  P.in('rim').bar([cageB, roofY - 0.03, -zc], [cageB, roofY - 0.03, zc], 0.036, 0.036);
+  P.in('rim').bar([cageB, yBelt, -(zBelt - 0.1)], [cageB, roofY - 0.05, zc], 0.03, 0.03);
+  // Driver: suit, arms on the wheel, full-face helmet in the team colour
+  const hx2 = seatX + 0.02;
+  const hy2 = Math.min(yBelt + 0.33, roofY - 0.15);
+  I.in('body').geo(new THREE.CapsuleGeometry(0.13, 0.16, 4, 12).scale(0.85, 1, 1.25).translate(hx2, yBelt + 0.02, -0.31));
+  for (const o of [-0.17, 0.17]) I.in('body').bar([hx2 + 0.02, yBelt + 0.1, -0.31 + o], [sil.cabinFront - 0.44, yBelt + 0.02, -0.31 + o * 0.6], 0.07, 0.07);
+  I.in('secondary').geo(new THREE.SphereGeometry(0.125, 20, 14).scale(1.1, 1.05, 0.95).translate(hx2 + 0.02, hy2, -0.31));
+  I.in('trim').geo(new THREE.SphereGeometry(0.127, 18, 8, 0, Math.PI * 2, 1.15, 0.55).scale(1.1, 1.05, 0.96).rotateZ(-0.12).translate(hx2 + 0.026, hy2, -0.31));
+  I.addTo(cab, mats);
+  sprung.add(cab);
 
   // ---- Traits ----
   if (has('rack')) {
@@ -577,8 +700,12 @@ export function buildCarModel(carId: CarId, rimId: string, rimScale: number, kit
     for (let k = 0; k < n; k++) {
       const z = (k - (n - 1) / 2) * gap;
       const y = hy(px) + r + 0.03;
-      H.in('trim').discX(r, 0.09, px - 0.02, y, z, 12);
-      H.in('headlight').discX(r - 0.018, 0.02, px + 0.032, y, z, 12);
+      H.in('trim').geo(new THREE.SphereGeometry(r, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 0.75, 1).rotateZ(Math.PI / 2).translate(px + 0.02, y, z));
+      H.in('chrome').geo(new THREE.TorusGeometry(r - 0.004, 0.009, 8, 26).rotateY(Math.PI / 2).translate(px + 0.022, y, z));
+      H.in('chrome').discX(r - 0.012, 0.01, px + 0.016, y, z, 20);
+      H.in('headlight').discX(r * 0.62, 0.012, px + 0.02, y, z, 18);
+      for (const o of [-0.42, 0, 0.42]) H.in('trim').box(0.004, r * 1.75 * Math.sqrt(1 - o * o), 0.004, px + 0.028, y, z + o * r);
+      H.in('lens').discX(r - 0.012, 0.008, px + 0.036, y, z, 20);
     }
   }
   H.addTo(hood, mats);
@@ -591,8 +718,9 @@ export function buildCarModel(carId: CarId, rimId: string, rimScale: number, kit
   const doorRows = (x0: number, x1: number, lo: number, hi: number, gapY: number, off: number, side: number, ox: number, oy: number, oz: number): P3[][] =>
     columns(carId, x0, x1).map((x) => {
       const y1 = Math.min(hi, Math.max(lo, archTop(carId, x) + gapY));
-      return [0, 0.12, 0.25, 0.5, 0.75, 0.86, 0.94, 1].map((f): P3 => {
-        const y = y1 + (hi - y1) * f;
+      const rows = [0, 0.12, 0.25, 0.5, 0.75, 0.86, 0.94, 1].map((f) => y1 + (hi - y1) * f);
+      rows.push(...[m.ridgeY - m.ridgeW, m.ridgeY - 0.012, m.ridgeY + 0.012, m.ridgeY + m.ridgeW].map((y) => Math.min(hi, Math.max(y1, y))));
+      return rows.sort((p, q) => p - q).map((y): P3 => {
         return [x - ox, y - oy, side * (sideZ(carId, x, y) + off) - oz];
       });
     });
@@ -676,6 +804,11 @@ export function buildCarModel(carId: CarId, rimId: string, rimScale: number, kit
     const reach = Math.abs(w.pos.z) - m.armInZ;
     const arm = mesh(new Soup().bar([-0.12, 0, 0], [0, 0, side * reach], 0.035, 0.05).bar([0.12, 0, 0], [0, 0, side * reach], 0.035, 0.05).build(), mats.trim, undefined, false);
     arm.position.set(w.pos.x, m.archY - 0.06, side * m.armInZ);
+    const disc = new Soup();
+    disc.geo(new THREE.CylinderGeometry(w.radius * 0.5, w.radius * 0.5, 0.022, 28).rotateX(Math.PI / 2).translate(0, 0.06, side * (reach + m.wheelWidth * 0.12)));
+    arm.add(mesh(disc.build(), mats.chrome, 'disc', false));
+    const cal = mesh(new Soup().box(0.11, 0.17, 0.075, -w.radius * 0.42, 0.09, side * (reach + m.wheelWidth * 0.12)).build(), mats.caliper, 'caliper', false);
+    arm.add(cal);
     root.add(arm);
     arms.push(arm);
   });

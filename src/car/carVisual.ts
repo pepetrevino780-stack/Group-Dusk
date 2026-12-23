@@ -7,13 +7,13 @@ import { Dents } from './dents';
 import { LampGlow } from './lampGlow';
 import type { CarId, CarLook } from '../types';
 import { getCarDef } from './carDefs';
-import { buildCarModel, buildRim, mergeStaticCar, placeRim, type BuiltCar, type CarNodeName } from './carModel';
+import { buildCarModel, buildRim, carHasCoat, mergeStaticCar, placeRim, type BuiltCar, type CarNodeName } from './carModel';
 import { CarDecor } from './carDecor';
 import type { Vehicle } from './vehicle';
 
 /** finish -> metalness / roughness (section 13.9). */
 export const FINISH: Record<CarLook['finish'], { metalness: number; roughness: number }> = {
-  gloss: { metalness: 0.1, roughness: 0.3 },
+  gloss: { metalness: 0.1, roughness: 0.42 },
   matte: { metalness: 0, roughness: 0.9 },
   metallic: { metalness: 0.8, roughness: 0.35 },
   pearl: { metalness: 0.5, roughness: 0.2 },
@@ -76,9 +76,11 @@ export class CarVisual {
     for (const m of [mats.body, mats.secondary]) {
       m.metalness = f.metalness;
       m.roughness = f.roughness;
+      m.clearcoat = look.finish === 'matte' || !carHasCoat() ? 0 : M.clearcoat;
     }
     mats.rim.color.set(look.rimColor);
     mats.glass.color.setHex(TINT_COLORS[look.tint] ?? TINT_COLORS[1]);
+    mats.glass.opacity = M.glassOpacity[look.tint] ?? M.glassOpacity[1];
     if (look.rimId !== this.look.rimId || look.rimScale !== this.look.rimScale) this.swapRims(look.rimId, look.rimScale);
     this.decor.draw(look);
     this.look = look;
@@ -113,6 +115,12 @@ export class CarVisual {
   /** Undented again (no-op for a clean car). */
   repair(): void {
     this.dentField?.reset();
+  }
+
+  /** The in-car camera sits where the driver's head is. */
+  setInterior(on: boolean): void {
+    const i = this.built.sprung.getObjectByName('interior');
+    if (i) i.visible = on;
   }
 
   /** Brake lights: brighter lamps and glow while the brakes are on. */

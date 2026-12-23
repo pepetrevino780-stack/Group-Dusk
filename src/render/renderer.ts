@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { CONFIG, type QualityPreset } from '../config';
 import type { Biome } from '../types';
-import { setCarEnvironment } from '../car/carModel';
+import { setCarEnvironment, setCarPaintQuality } from '../car/carModel';
 import { Sky } from './sky';
 
 export interface RenderContext {
@@ -29,6 +29,7 @@ const _c = new THREE.Color();
 
 export function createRenderContext(container: HTMLElement, quality: QualityPreset, onContextLost: () => void): RenderContext {
   const q = CONFIG.quality[quality];
+  setCarPaintQuality(quality === 'high');
   const renderer = new THREE.WebGLRenderer({ antialias: q.antialias, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, q.pixelRatioCap));
   renderer.setSize(window.innerWidth, window.innerHeight);
@@ -74,9 +75,28 @@ export function createRenderContext(container: HTMLElement, quality: QualityPres
   envSky.setPalette(CONFIG.sky.forest);
   const envScene = new THREE.Scene();
   envScene.add(envSky.mesh);
+  // Soft boxes: long bright strips that slide over the paint and show its shape.
+  const lit = (w: number, h2: number, x: number, y: number, z: number, color: number, power: number): void => {
+    const p = new THREE.Mesh(new THREE.PlaneGeometry(w, h2), new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(power), side: THREE.DoubleSide, fog: false }));
+    p.position.set(x, y, z);
+    p.lookAt(0, 0, 0);
+    envScene.add(p);
+  };
+  lit(9, 1.1, 0, 7, 2.6, 0xfff0e0, 9);
+  lit(9, 0.7, 0, 7, -2.6, 0xffe0f0, 6);
+  lit(12, 0.5, 0, 2.4, 9, 0xffc890, 5);
+  lit(12, 0.5, 0, 2.4, -9, 0x9ab4ff, 4);
+  lit(5, 1.4, 9, 3, 0, 0xffd8a8, 4);
+  lit(5, 1.4, -9, 3, 0, 0xd8b0ff, 3);
   const env = pmrem.fromScene(envScene, 0.02, 1, CONFIG.render.far * 4);
   setCarEnvironment(env.texture);
   envSky.dispose();
+  envScene.traverse((o) => {
+    if (o instanceof THREE.Mesh && o !== envSky.mesh) {
+      o.geometry.dispose();
+      (o.material as THREE.Material).dispose();
+    }
+  });
   pmrem.dispose();
 
   const ctx: RenderContext = {
@@ -90,6 +110,7 @@ export function createRenderContext(container: HTMLElement, quality: QualityPres
     setQuality(name) {
       const qq = CONFIG.quality[name];
       ctx.quality = name;
+      setCarPaintQuality(name === 'high');
       renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, qq.pixelRatioCap));
       const sm = sun.shadow;
       if (sm.mapSize.x !== qq.shadowMap) {

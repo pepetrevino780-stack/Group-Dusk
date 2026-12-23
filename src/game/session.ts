@@ -919,6 +919,7 @@ export class RaceSession {
     }
     this.hud.setNitro(v.nitro, v.boosting, v.boosting || v.nitro > CONFIG.nitro.minToStart);
     this.smoke.update(dt * scale, this.damage, this.visual.root, v.vel);
+    this.visual.setInterior(this.deps.rig.mode !== 'incar');
     const hoodLoose = this.deps.rig.mode === 'incar' && this.damage.parts.hood.state === 'hanging';
     this.hoodOverlay.update(hoodLoose, hoodLoose ? this.damageVisual.hoodOpen() : 0, v.setup.look.primary);
     this.camTarget.speed = Math.abs(v.speed);

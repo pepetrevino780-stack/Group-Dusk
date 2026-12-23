@@ -1016,6 +1016,9 @@ export const CONFIG = {
     shoulderSegs: 4,
     sillM: 0.13,
     sillTuckM: 0.05,
+    ridgeY: 0.045,
+    ridgeW: 0.12,
+    ridgeM: 0.022,
     crownM: 0.03, // the top is higher in the middle
     noseTaper: 0.93, // plan width of the nose tip / tail
     tailTaper: 0.95,
@@ -1024,17 +1027,21 @@ export const CONFIG = {
     glow: { front: 0.85, rear: 0.4, brake: 0.9, frontColor: 0xffdfa0, rearColor: 0xff2040, alpha: 0.42 },
     tailGlow: 0.35,
     brakeGlow: 1.6,
-    envIntensity: 0.9,
-    glassEnv: 2.4,
+    envIntensity: 1,
+    glassEnv: 1.6,
+    clearcoat: 1,
+    clearcoatRoughness: 0.04,
     springColor: 0xffb04a,
     springTopY: 0.12, // chassis-side spring mount
     springInM: 0.21, // spring sits this far inside the wheel centre
     armInZ: 0.28,
     wheelTopMaxY: -0.17, // hub never rises above this (tyre would cut the hood)
     wheelWidth: 0.26,
-    tyreColor: 0x1d1a24,
+    tyreColor: 0x17151c,
+    rimR: 0.72, // rim radius as a share of the tyre's
     trimColor: 0x231c2e,
     glassColor: 0x2a2140,
+    glassOpacity: [0.28, 0.45, 0.66, 0.9], // by window tint
     headlightColor: 0xfff1c0,
     taillightColor: 0xd01028,
     seatEye: { x: -0.3, y: 0.47, z: -0.3 },

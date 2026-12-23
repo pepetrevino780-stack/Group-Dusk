@@ -50,7 +50,9 @@ export function sideZ(carId: CarId, x: number, y: number): number {
   const up = y - (top - R);
   if (up > 0) return h - R + Math.sqrt(Math.max(0, R * R - Math.min(R, up) ** 2));
   const low = (M.bodyBottom + M.sillM - y) / M.sillM;
-  return low > 0 ? h - M.sillTuckM * low * low : h;
+  if (low > 0) return h - M.sillTuckM * low * low;
+  // Character line: a soft ridge along the flank that catches the light.
+  return h + M.ridgeM * Math.max(0, 1 - Math.abs(y - M.ridgeY) / M.ridgeW);
 }
 
 /** Extra height of the top surface at z (0 at the edges). */
