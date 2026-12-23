@@ -21,7 +21,8 @@ html.cb { --ui-ahead: #3d9bff; --ui-behind: #ff9a2e; }
 .gd-btn:focus, .gd-screen input:focus { outline: 4px solid var(--ui-ahead); outline-offset: 3px; }
 .gd-btn:active:not(:disabled) { transform: translate(2px, 2px); box-shadow: 2px 2px 0 #2b1055; }
 .gd-btn:disabled { opacity: 0.45; cursor: default; }
-.gd-btn.big { font-size: calc(22px * var(--ui-scale)); padding: 14px 34px; }
+/* In a scrolling column the button keeps its height, so a two-line label is never cut. */
+.gd-btn.big { flex-shrink: 0; line-height: 1.15; font-size: calc(22px * var(--ui-scale)); padding: 14px 34px; }
 
 /* Screen layers (router). */
 .gd-screens { position: fixed; inset: 0; z-index: 30; pointer-events: none; font-family: 'Russo One', system-ui, sans-serif; color: var(--ui-ink); font-size: calc(16px * var(--ui-scale)); }
