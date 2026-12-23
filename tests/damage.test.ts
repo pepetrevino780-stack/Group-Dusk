@@ -179,12 +179,12 @@ describe('damage', () => {
     expect(rig.pw.world.impulseJoints.len()).toBe(joints0);
     expect(rig.system.debris.count).toBe(0);
     expect(dmg.list.every((p) => p.state === 'ok' && p.health === 100 && !p.body)).toBe(true);
-    expect(car.mods).toEqual({ topSpeedMul: 1, engineMul: 1, steerOffset: 0 });
+    expect(car.mods).toEqual({ topSpeedMul: 1, engineMul: 1, steerOffset: 0, draft: 0 });
     rig.dispose();
   });
 
-  it('30 crashes in a row: no errors, debris never above the cap, no body leak', async () => {
-    // 6 cars share one debris pool so the 20-part cap is really exercised (6 x 5 parts = 30).
+  it('crashes in a row: no errors, debris never above the cap, no body leak', async () => {
+    // All cars share one debris pool so the 20-part cap is really exercised (5 parts each).
     const rig = await makeCrashRig([...CAR_IDS]);
     const bodies0 = rig.pw.world.bodies.len();
     let maxDebris = 0;
@@ -207,7 +207,7 @@ describe('damage', () => {
         maxDebris = Math.max(maxDebris, rig.system.debris.count);
       }
     }
-    expect(crashes).toBe(30);
+    expect(crashes).toBe(5 * CAR_IDS.length);
     expect(maxDebris).toBeGreaterThan(10);
     expect(maxDebris).toBeLessThanOrEqual(D.maxDebris);
     // Bounded world: cars' bodies + at most the debris cap + still-hanging parts.
@@ -249,7 +249,7 @@ describe('damage', () => {
     dmg.reset();
     dv.update(1);
     for (const id of DAMAGE_PARTS) {
-      expect(visual.node(id).parent).toBe(visual.root);
+      expect(visual.node(id).parent).toBe(visual.built.sprung);
       expect(visual.node(id).visible).toBe(true);
     }
     dv.dispose();

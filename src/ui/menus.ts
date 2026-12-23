@@ -3,7 +3,7 @@
 // Garage and shop live in garage.ts (re-exported here).
 import './screens.css';
 import { CONFIG } from '../config';
-import type { Biome } from '../types';
+import { CAR_IDS, type Biome } from '../types';
 import type { App } from '../game/app';
 import type { Screen } from './router';
 import { button, h, medalIcon } from './dom';
@@ -38,12 +38,6 @@ async function loadChunk<T>(app: App, load: () => Promise<T>): Promise<T | null>
 }
 
 const BIOME_NAME: Record<Biome, string> = { forest: 'FOREST', desert: 'DESERT', snow: 'SNOW' };
-const FORMAT_TEXT = {
-  ghost: 'Time trial against a ghost rival (no contact)',
-  duel: 'Head-to-head duel',
-  heat: '3-car heat',
-} as const;
-
 /** Standard page: top bar (back, title, coins) + a scrolling content panel. */
 export function page(root: HTMLElement, app: App, title: string, onBack: () => void, wide = false): HTMLElement {
   const bar = h('div', 'gd-topbar', '', root);
@@ -99,7 +93,7 @@ export function mainMenu(app: App): Screen {
       button(col, 'GARAGE', () => void openGarage(app, 'cars'), { alt: true });
       button(col, 'SHOP', () => void openShop(app, 'featured'), { alt: true });
       button(col, 'SETTINGS', () => app.router.show(settings(app, () => app.showMain(), false)), { alt: true });
-      h('div', 'muted small', `${medalPoints(s.medals)} medals · ${s.ownedCars.length}/6 cars`, col);
+      h('div', 'muted small', `${medalPoints(s.medals)} medals · ${s.ownedCars.length}/${CAR_IDS.length} cars`, col);
     },
     exit() {},
     back() {},
@@ -350,7 +344,7 @@ export function challengeLadder(app: App): Screen {
         const row = h('div', 'tier', '', panel);
         const head = h('div', 'tier-head', '', row);
         h('b', '', `TIER ${t.tier} · ${t.name.toUpperCase()}`, head);
-        h('span', 'small', `${FORMAT_TEXT[t.format]} · Rival: ${t.rivals.map((r) => r.name).join(' & ')}`, head);
+        h('span', 'small', `${CONFIG.field.challengeCars[t.tier - 1] ?? 4}-car race · Rival: ${t.rivals.map((r) => r.name).join(' & ')}`, head);
         const races = h('div', 'gd-row', '', row);
         t.stages.forEach((sid, k) => {
           const race = k + 1;
@@ -383,7 +377,7 @@ export function raceCard(app: App, tier: number, race: number): Screen {
       const c = app.save.data.challenge;
       const p = getStage(cr.stageId);
       h('h2', '', p.name.toUpperCase(), panel);
-      h('p', 'muted', `${FORMAT_TEXT[cr.format]} · ${p.surfaceLabel} · ${p.def.laps > 1 ? `${p.def.laps} laps` : 'point to point'}`, panel);
+      h('p', 'muted', `${cr.gridCars}-car race · ${p.surfaceLabel} · ${p.def.laps > 1 ? `${p.def.laps} laps` : 'point to point'}`, panel);
       for (const r of cr.rivals) {
         const rv = h('div', 'vs', '', panel);
         h('b', '', r.name.toUpperCase(), rv);
@@ -528,6 +522,9 @@ export function settings(app: App, onBack: () => void, modal: boolean): Screen {
       toggle(acc, { label: 'COLOUR-BLIND PALETTE', get: () => st.colorBlind, set: (v) => (st.colorBlind = v) });
       choice(acc, 'TEXT SIZE', [100, 125] as const, () => st.textSize, (v) => (st.textSize = v), { '100': '100%', '125': '125%' });
       toggle(acc, { label: 'REDUCE MOTION', get: () => st.reduceMotion, set: (v) => (st.reduceMotion = v) });
+      // Racing
+      const rac = section('RACING');
+      toggle(rac, { label: 'RIVALS IN CAREER', get: () => st.rivals, set: (v) => (st.rivals = v) });
       // Units
       const un = section('UNITS');
       choice(un, 'SPEED', ['kmh', 'mph'] as const, () => st.units, (v) => (st.units = v), { kmh: 'KM/H', mph: 'MPH' });

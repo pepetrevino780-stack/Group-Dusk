@@ -1,0 +1,91 @@
+// Who else is on the start line (pure). Career stages get a pack of rivals to chase; Challenge
+// races fill the grid behind the named rival. Same stage = same field, every attempt.
+import { CONFIG } from '../config';
+import { Rng, hashString } from '../core/rng';
+import { CAR_IDS, type CarId, type CarLook, type TyreType } from '../types';
+import { defaultSetup } from '../car/setup';
+import type { Rival } from './challenge';
+import type { CarSetup } from '../types';
+
+const F = CONFIG.field;
+
+/** Invented drivers. */
+export const DRIVERS: readonly string[] = [
+  'Tove Lund', 'Benny Okafor', 'Carla Quill', 'Otto Brandt', 'Suki Ames', 'Dario Pell', 'Freya Holt', 'Gus Marlow',
+  'Lena Voss', 'Pilar Reyes', 'Hank Dobbs', 'Yuna Sato', 'Milo Crane', 'Astrid Bell', 'Rocco Finn', 'Nadia Frost',
+];
+
+const PAINT: ReadonlyArray<readonly [string, string]> = [
+  ['#e8604c', '#fff4e0'], ['#2de2e6', '#2b1055'], ['#ffd166', '#c8344a'], ['#3f7d4e', '#ffd27a'], ['#6a4bd8', '#ff8fb0'],
+  ['#f7f3ea', '#1f3a6b'], ['#ff5a8a', '#fff4e0'], ['#30384f', '#ffb04a'], ['#4aa3df', '#fff4e0'], ['#a33a2a', '#ffd166'],
+];
+const LIVERIES = [null, 'livery-stripes', 'livery-band', 'livery-split', 'livery-hoops', 'livery-sunset'] as const;
+const RIMS = ['rim-classic', 'rim-star', 'rim-mesh', 'rim-dish', 'rim-twin'] as const;
+
+export interface FieldEntry {
+  rival: Rival;
+  setup: CarSetup;
+  gripUse: number;
+  seed: number;
+  /** Eases off / catches up to stay in the race (never the named rival). */
+  rubber: boolean;
+}
+
+export interface FieldOptions {
+  /** Seed text: stage or race id. */
+  key: string;
+  count: number;
+  /** Pace of the slowest and fastest filler, as grip use of the reference car. */
+  pace: readonly [number, number];
+  /** Pace is relative to this car, so any car makes a fair rival. */
+  reference: CarId;
+  tyre: TyreType;
+  /** Cars allowed on this grid. */
+  cars?: readonly CarId[];
+  /** Names already taken. */
+  taken?: readonly string[];
+}
+
+/** Rival cars, fastest first (they start in this order). */
+export function buildField(o: FieldOptions): FieldEntry[] {
+  const base = hashString(`field-${o.key}`);
+  const rng = new Rng(base);
+  const names = DRIVERS.filter((n) => !o.taken?.includes(n));
+  const paints = PAINT.map((_, i) => i);
+  const cars = [...(o.cars ?? CAR_IDS)];
+  const pool: CarId[] = [];
+  const take = <T>(a: T[]): T | undefined => a.splice(rng.int(0, Math.max(0, a.length - 1)), 1)[0];
+  const out: FieldEntry[] = [];
+  const ref = CONFIG.cars[o.reference];
+  for (let i = 0; i < o.count; i++) {
+    if (pool.length === 0) pool.push(...cars);
+    const carId = take(pool) ?? 'comet';
+    if (paints.length === 0) paints.push(...PAINT.map((_, k) => k));
+    const paint = PAINT[take(paints) ?? 0] ?? ['#e8604c', '#fff4e0'];
+    const c = CONFIG.cars[carId];
+    const f = o.count > 1 ? 1 - i / (o.count - 1) : 1;
+    const pace = o.pace[0] + (o.pace[1] - o.pace[0]) * f;
+    const stock = defaultSetup(carId);
+    const look: CarLook = {
+      ...stock.look,
+      primary: paint[0],
+      secondary: paint[1],
+      liveryId: rng.pick(LIVERIES),
+      rimId: rng.pick(RIMS),
+      rimColor: rng.chance(0.3) ? '#ffd166' : '#d9d9d9',
+      raceNumber: rng.int(2, 99),
+    };
+    out.push({
+      rival: {
+        name: take(names) ?? `Driver ${i + 1}`,
+        carId,
+        personality: { lineNoiseM: rng.range(0.4, 0.8), mistakeChancePerCorner: rng.range(0.04, 0.1), reactionDelayS: rng.range(0.2, 0.32), aggression: rng.range(0.4, 0.8) },
+      },
+      setup: { ...stock, look, tyre: o.tyre },
+      gripUse: Math.min(F.maxGripUse, (pace * ref.baseGrip * ref.gravelMul) / (c.baseGrip * c.gravelMul)),
+      seed: (base + i * 7919) >>> 0,
+      rubber: true,
+    });
+  }
+  return out;
+}

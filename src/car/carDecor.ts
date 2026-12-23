@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { CONFIG } from '../config';
 import type { CarId, CarLook } from '../types';
 import { getCarDef } from './carDefs';
+import { archTop, columns, deckY } from './bodyShape';
 import { SIL, carLayout } from './layout';
 import type { CarNodeName } from './carModel';
 
@@ -27,17 +28,26 @@ interface Cell {
 const INK = '#1a1030';
 const CREAM = '#fff4e0';
 
-/** Quad facing +Z (side = 1) or -Z (side = -1) in its parent's space; UVs from an atlas cell. */
-function sideQuad(x0: number, x1: number, y0: number, y1: number, z: number, side: number, c: Cell, mirror: boolean): THREE.BufferGeometry {
-  const u0 = c.px / SIZE;
-  const u1 = (c.px + c.pw) / SIZE;
-  const vt = 1 - c.py / SIZE;
-  const vb = 1 - (c.py + c.ph) / SIZE;
-  const ua = mirror ? u1 : u0;
-  const ub = mirror ? u0 : u1;
-  const pos = [x0, y0, z, x1, y0, z, x1, y1, z, x0, y1, z];
-  const uv = [ua, vb, ub, vb, ub, vt, ua, vt];
-  const idx = side > 0 ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2];
+/** Panel facing +Z (side = 1) or -Z (side = -1), cut around the wheel openings; UVs from an atlas
+ *  cell. x, y are chassis coordinates; ox, oy move the result into the parent's space. */
+function sidePanel(carId: CarId, x0: number, x1: number, y0: number, y1: number, z: number, side: number, c: Cell, mirror: boolean, ox = 0, oy = 0): THREE.BufferGeometry {
+  const xs = columns(carId, x0, x1);
+  const pos: number[] = [];
+  const uv: number[] = [];
+  const idx: number[] = [];
+  xs.forEach((x, i) => {
+    const lo = Math.min(y1, Math.max(y0, archTop(carId, x) + D.archGapM));
+    const f = (x - c.x0) / (c.x1 - c.x0);
+    const u = (c.px + (mirror ? 1 - f : f) * c.pw) / SIZE;
+    for (const y of [lo, y1]) {
+      pos.push(x - ox, y - oy, z);
+      uv.push(u, 1 - (c.py + ((c.y1 - y) / (c.y1 - c.y0)) * c.ph) / SIZE);
+    }
+    if (i === 0) return;
+    const k = i * 2;
+    if (side > 0) idx.push(k - 2, k, k + 1, k - 2, k + 1, k - 1);
+    else idx.push(k - 2, k + 1, k, k - 2, k - 1, k + 1);
+  });
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
@@ -46,14 +56,14 @@ function sideQuad(x0: number, x1: number, y0: number, y1: number, z: number, sid
   return g;
 }
 
-/** Horizontal quad facing +Y (hood top): x along the car, z across. */
-function topQuad(x0: number, x1: number, z0: number, z1: number, y: number, c: Cell): THREE.BufferGeometry {
+/** Quad facing up on the sloped hood (y0 at x0, y1 at x1): x along the car, z across. */
+function topQuad(x0: number, x1: number, z0: number, z1: number, y0: number, y1: number, c: Cell): THREE.BufferGeometry {
   const u0 = c.px / SIZE;
   const u1 = (c.px + c.pw) / SIZE;
   const vt = 1 - c.py / SIZE;
   const vb = 1 - (c.py + c.ph) / SIZE;
   // u along +x (towards the nose), v along -z (left side of the car at the top of the cell).
-  const pos = [x0, y, z1, x1, y, z1, x1, y, z0, x0, y, z0];
+  const pos = [x0, y0, z1, x1, y1, z1, x1, y1, z0, x0, y0, z0];
   const uv = [u0, vb, u1, vb, u1, vt, u0, vt];
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
@@ -282,7 +292,7 @@ export class CarDecor {
     const dx0 = doorPivotX - lay.doorLen;
     const dx1 = doorPivotX;
     const dy0 = yb + 0.12 + 0.02;
-    const dy1 = yBelt - 0.02;
+    const dy1 = yBelt - m.shoulderM - 0.01;
     this.cells = {
       side: { px: 0, py: 0, pw: SIZE, ph: 128, x0: sx0, x1: sx1, y0: sy0, y1: sy1 },
       door: { px: 0, py: 160, pw: 256, ph: Math.round((256 * (dy1 - dy0)) / (dx1 - dx0)), x0: dx0, x1: dx1, y0: dy0, y1: dy1 },
@@ -329,17 +339,18 @@ export class CarDecor {
       front.px = split(dx1);
       front.pw = Math.max(1, SIZE - front.px);
       front.x0 = dx1;
-      if (dx0 > sx0) add(sideQuad(sx0, dx0, sy0, sy1, s * zs, s, rear, mirror), nodes.body);
-      if (dx1 < sx1) add(sideQuad(dx1, sx1, sy0, sy1, s * zs, s, front, mirror), nodes.body);
+      if (dx0 > sx0) add(sidePanel(carId, sx0, dx0, sy0, sy1, s * zs, s, rear, mirror), nodes.body);
+      if (dx1 < sx1) add(sidePanel(carId, dx1, sx1, sy0, sy1, s * zs, s, front, mirror), nodes.body);
     }
     // Doors: local frame of the door node (pivot at the front edge).
     for (const [name, s] of [['doorR', 1], ['doorL', -1]] as const) {
       const dz = s * D.doorOffsetM;
-      add(sideQuad(dx0 - doorPivotX, dx1 - doorPivotX, dy0 - (yb + 0.12), dy1 - (yb + 0.12), dz, s, door, s < 0), nodes[name]);
+      add(sidePanel(carId, dx0, dx1, dy0, dy1, dz, s, door, s < 0, doorPivotX, yb + 0.12), nodes[name]);
     }
     // Hood top.
-    const hy = 0.005 - sil.noseDrop * 0.15 + 0.02 + D.hoodLiftM;
-    add(topQuad(hood.x0, hood.x1, hood.y0, hood.y1, hy, hood), nodes.hood);
+    const slope = (deckY(carId, sil.cabinFront + lay.hoodLen) - yBelt) / lay.hoodLen;
+    const hy = (x: number): number => slope * x + 0.018 + D.hoodLiftM;
+    add(topQuad(hood.x0, hood.x1, hood.y0, hood.y1, hy(hood.x0), hy(hood.x1), hood), nodes.hood);
   }
 
   /** Redraw the atlas for a look (called on construction and on every change). */

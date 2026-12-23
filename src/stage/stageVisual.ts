@@ -8,12 +8,15 @@ import { Rng } from '../core/rng';
 import type { Biome, Surface } from '../types';
 import { BIOME_TREES, treeVisible, type TreeKind } from './decoration';
 import type { StagePhysics } from './stagePhysics';
+import { buildRoadside } from './roadside';
+import { RoadsideVisual } from './roadsideVisual';
 import { hIndex } from './terrain';
 
 const L = CONFIG.stageLook;
 
 export interface StageVisual {
   group: THREE.Group;
+  roadside: RoadsideVisual;
   dispose(): void;
 }
 
@@ -336,10 +339,13 @@ export function buildStageVisual(scene: THREE.Scene, st: StagePhysics, treeDensi
     group.add(m);
   });
 
+  const roadside = new RoadsideVisual(group, buildRoadside(st), biome, treeDensity);
   scene.add(group);
   return {
     group,
+    roadside,
     dispose() {
+      roadside.dispose();
       scene.remove(group);
       group.traverse((o) => {
         if (o instanceof THREE.InstancedMesh) o.dispose();

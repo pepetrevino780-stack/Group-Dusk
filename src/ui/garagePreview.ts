@@ -46,8 +46,8 @@ export class GaragePreview {
   constructor() {
     this.bg = gradientTexture();
     this.scene.background = this.bg;
-    const hemi = new THREE.HemisphereLight(0xffd6b0, 0x2b1055, 1.4);
-    const sun = new THREE.DirectionalLight(0xffc48a, 2.6);
+    const hemi = new THREE.HemisphereLight(0xffd6b0, 0x4a2a6a, 2);
+    const sun = new THREE.DirectionalLight(0xffd2a0, 3.4);
     sun.position.set(-4, 6, 3);
     sun.castShadow = true;
     sun.shadow.mapSize.set(1024, 1024);

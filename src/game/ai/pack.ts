@@ -1,0 +1,79 @@
+// Racing in a pack: which side to pass on, when to follow, and keeping cars side by side apart.
+// Pure numbers (no Three / Rapier), deterministic, no allocation per tick.
+import { CONFIG } from '../../config';
+
+const K = CONFIG.pack;
+
+/** One car as the pack sees it. */
+export interface PackCar {
+  /** Distance along the stage, unwrapped (m). */
+  u: number;
+  /** Offset from the centre line (m, + = right). */
+  lat: number;
+  speed: number;
+}
+
+export interface PackMove {
+  /** Wanted sideways shift from the car's own racing line (m, + = right). */
+  shift: number;
+  /** Speed limit while stuck behind someone (m/s). */
+  cap: number;
+}
+
+/** Decide for cars[me]. lineOff: racing line offset here; half: half the road width; curv: the
+ *  tightest curvature just ahead (1/m, + = left). Nobody dives past in a tight corner, and side by
+ *  side the car on the outside gives way. */
+export function packMove(cars: readonly PackCar[], me: number, lineOff: number, half: number, out: PackMove, curv = 0): PackMove {
+  out.shift = 0;
+  out.cap = Infinity;
+  const a = cars[me];
+  if (!a) return out;
+  const room = Math.max(0, half - K.edgeM);
+  let gap = Infinity;
+  let ahead: PackCar | null = null;
+  let push = 0;
+  const tight = Math.min(1, Math.abs(curv) / K.tightCurv);
+  const outside = Math.sign(curv);
+  for (let i = 0; i < cars.length; i++) {
+    const b = cars[i];
+    if (!b || i === me) continue;
+    const du = b.u - a.u;
+    const dl = b.lat - a.lat;
+    if (Math.abs(du) < K.besideM) {
+      // Side by side: give each other space.
+      if (Math.abs(dl) < K.clearM) push -= (dl === 0 ? (i < me ? -1 : 1) : Math.sign(dl)) * (K.clearM - Math.abs(dl)) * K.pushK;
+      if (tight > 0.3 && Math.abs(dl) < K.clearM * 1.2 && Math.sign(-dl) === outside) out.cap = Math.min(out.cap, Math.max(K.minCap, b.speed * K.yieldMul));
+      continue;
+    }
+    const reach = K.lookM + Math.max(0, a.speed - b.speed) * K.lookS;
+    if (du > 0 && du < reach && du < gap && Math.abs(b.lat - lineOff) < K.clearM) {
+      gap = du;
+      ahead = b;
+    }
+  }
+  if (ahead) {
+    const left = ahead.lat - K.clearM;
+    const right = ahead.lat + K.clearM;
+    const canL = left >= -room;
+    const canR = right <= room;
+    if (tight < K.noPassTight && (canL || canR)) {
+      const goL = canL && (!canR || Math.abs(left - a.lat) < Math.abs(right - a.lat));
+      out.shift = (goL ? left : right) - lineOff;
+    }
+    // Not clear of its bumper yet: do not drive into it.
+    if (gap < K.followM && Math.abs(ahead.lat - a.lat) < K.bodyM) out.cap = Math.min(out.cap, Math.max(K.minCap, ahead.speed * (gap < K.followM * 0.6 ? K.easeOff : 1)));
+  }
+  let shift = out.shift + push;
+  if (Math.sign(shift) === outside) shift *= 1 - K.outsideHold * tight;
+  const lat = Math.max(-room, Math.min(room, lineOff + shift));
+  out.shift = lat - lineOff;
+  return out;
+}
+
+/** Keeps the pack together: cars far in front ease off, cars far behind push a little. */
+export function rubberBand(aheadM: number): number {
+  const m = Math.abs(aheadM) - K.rubberFreeM;
+  if (m <= 0) return 1;
+  const f = Math.min(1, m / K.rubberFullM);
+  return aheadM > 0 ? 1 - f * K.rubberSlow : 1 + f * K.rubberFast;
+}

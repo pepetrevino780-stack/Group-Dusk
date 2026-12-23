@@ -13,6 +13,8 @@ uniform float uScale;
 void main() {
   vColor = aColor;
   vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+  // Clouds right in front of the lens would hide the road: fade them out.
+  vColor.a *= mix(1.0, smoothstep(2.0, 9.0, -mvPosition.z), step(0.3, aSize));
   gl_PointSize = aSize * uScale / max(0.1, -mvPosition.z);
   gl_Position = projectionMatrix * mvPosition;
   #include <fog_vertex>

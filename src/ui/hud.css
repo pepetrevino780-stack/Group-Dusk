@@ -49,6 +49,12 @@
 .hud .legacy { position: absolute; top: calc(max(10px, env(safe-area-inset-top)) + 4px); right: 84px; font-size: 0.7em; opacity: 0.8; }
 .hud .respawn { position: absolute; left: 50%; top: 30%; transform: translateX(-50%); padding: 6px 14px; display: none; }
 .hud .respawn.on { display: block; }
+.hud .call { position: absolute; left: 50%; top: 39%; transform: translate(-50%, -50%); font-size: 2.6em; letter-spacing: 0.04em; color: var(--ahead); text-shadow: 4px 4px 0 #1a1030; opacity: 0; white-space: nowrap; }
+.hud .call.bad { color: var(--behind); font-size: 1.8em; }
+.hud .call.on { animation: callout 1.3s ease-out forwards; }
+@keyframes callout { 0% { opacity: 0; transform: translate(-50%, -20%) scale(0.7); } 12% { opacity: 1; transform: translate(-50%, -50%) scale(1.12); } 22% { transform: translate(-50%, -50%) scale(1); } 75% { opacity: 1; } 100% { opacity: 0; transform: translate(-50%, -90%) scale(1); } }
+.hud .draft { position: absolute; left: 50%; bottom: 16%; transform: translateX(-50%) skewX(-10deg); font-size: 1.1em; letter-spacing: 0.18em; color: #2de2e6; text-shadow: 3px 3px 0 #1a1030; opacity: 0; transition: opacity 0.2s; }
+.hud .draft.on { opacity: 1; }
 /* Mobile layout (section 23). Top right, from the edge: PAUSE, CAMERA (touch pad), speed. */
 .hud.compact { font-size: calc(12px * var(--hud-scale)); }
 .hud.compact .head { position: relative; display: flex; justify-content: center; }

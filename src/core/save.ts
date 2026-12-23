@@ -144,6 +144,7 @@ function migrateSettings(x: unknown, isMobile: boolean, lowEnd: boolean): Settin
     quality: oneOf(o.quality, ['low', 'high'] as const, d.quality),
     units: oneOf(o.units, ['kmh', 'mph'] as const, d.units),
     reduceMotion: bool(o.reduceMotion, d.reduceMotion),
+    rivals: bool(o.rivals, d.rivals),
     volume: num(o.volume, d.volume, 0, 1),
     camera: oneOf(o.camera, CAMERA_MODES, d.camera),
     autoAccel: bool(o.autoAccel, d.autoAccel),

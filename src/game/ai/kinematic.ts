@@ -74,7 +74,7 @@ export class KinematicRunner {
   }
 
   /** One fixed step. speedMul: biorhythm / hidden assist. */
-  step(dt: number, speedMul: number): void {
+  step(dt: number, speedMul: number, cap = Infinity): void {
     const L = this.line;
     const look = this.lapLs + this.v * this.o.brakeLookS;
     const lookLs = L.closed ? look % L.lengthM : Math.min(look, L.lengthM);
@@ -83,7 +83,7 @@ export class KinematicRunner {
       const here = this.lapLs;
       for (const z of this.o.slowZones) if (here >= z.from && here <= z.to) target *= z.mul;
     }
-    target = Math.max(A.minSpeed, target);
+    target = Math.min(cap, Math.max(A.minSpeed, target));
     const dv = target - this.v;
     this.v += dv > 0 ? Math.min(dv, this.o.accel * dt) : Math.max(dv, -this.o.decel * dt);
     this.ls += this.v * dt;

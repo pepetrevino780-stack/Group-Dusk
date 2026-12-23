@@ -22,6 +22,7 @@ import * as menus from './menus';
 import { contractText } from '../game/contracts';
 import type { ReplayCam } from '../game/replay';
 
+const ORDINAL = ['1ST', '2ND', '3RD'];
 const MEDAL_LABEL: Record<string, string> = { none: 'NO MEDAL', bronze: 'BRONZE', silver: 'SILVER', gold: 'GOLD', author: 'AUTHOR' };
 const TYRE_LABEL: Record<TyreType, string> = { gravel: 'GRAVEL', tarmac: 'TARMAC', snow: 'SNOW' };
 const PART_LABEL: Record<DamagePart, string> = { hood: 'Hood', doorL: 'Left door', doorR: 'Right door', bumperF: 'Front bumper', bumperR: 'Rear bumper' };
@@ -65,7 +66,7 @@ export function preStage(app: App, plan: DrivePlan): Screen {
         if (cr) {
           const vs = h('div', 'vs', '', panel);
           h('b', '', 'VS ', vs);
-          h('span', '', cr.rivals.map((r) => `${r.name} (${app.carName(r.carId)})`).join(' + '), vs);
+          h('span', '', `${cr.rivals.map((r) => `${r.name} (${app.carName(r.carId)})`).join(' + ')}${cr.gridCars > cr.rivals.length + 1 ? ` + ${cr.gridCars - 1 - cr.rivals.length} more` : ''}`, vs);
           if (plan.challenge.easier) h('div', 'muted', 'Easier attempt: your rivals drive a little slower.', panel);
         }
       } else if (plan.mode === 'career' || plan.mode === 'timeAttack' || plan.mode === 'dailyRecord') {
@@ -266,17 +267,24 @@ export function finishScreen(app: App, plan: DrivePlan, r: RaceResult, a: Applie
           }
         });
       }
-      // Rivals
+      // Rivals: the full classification, fastest first
       if (r.rivals.length > 0) {
+        const place = 1 + r.rivals.filter((v) => v.finishMs >= 0 && v.finishMs < r.timeMs).length;
+        if (plan.mode === 'career') h('div', 'fnote', `${ORDINAL[place - 1] ?? `${place}TH`} OF ${r.rivals.length + 1} ON THE ROAD`, p);
         const t = h('table', 'rivals', '', p);
-        const tr0 = h('tr', 'you', '', t);
-        h('td', '', 'YOU', tr0);
-        h('td', '', formatTime(r.timeMs), tr0);
-        for (const rv of r.rivals) {
+        const order = [...r.rivals].sort((a2, b2) => (a2.finishMs < 0 ? Infinity : a2.finishMs) - (b2.finishMs < 0 ? Infinity : b2.finishMs));
+        const you = (): void => {
+          const tr0 = h('tr', 'you', '', t);
+          h('td', '', `${place}. YOU`, tr0);
+          h('td', '', formatTime(r.timeMs), tr0);
+        };
+        order.forEach((rv, i) => {
+          if (i === place - 1) you();
           const tr = h('tr', '', '', t);
-          h('td', '', `${rv.name.toUpperCase()} · ${app.carName(rv.carId)}`, tr);
+          h('td', '', `${i >= place - 1 ? i + 2 : i + 1}. ${rv.name.toUpperCase()} · ${app.carName(rv.carId)}`, tr);
           h('td', '', rv.finishMs >= 0 ? formatTime(rv.finishMs) : 'BEHIND', tr);
-        }
+        });
+        if (place > order.length) you();
       }
       // Daily rally
       if (plan.mode === 'dailyRally' && a) {

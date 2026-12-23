@@ -2,6 +2,7 @@
 // Camera updates use real (render) dt, never the physics step.
 import * as THREE from 'three';
 import { COLLISION, CONFIG } from '../config';
+import { bumpNoise } from '../car/bodyMotion';
 import { RAPIER } from '../core/physics';
 import type { CameraMode } from '../types';
 
@@ -13,6 +14,7 @@ const _right = new THREE.Vector3();
 const _target = new THREE.Vector3();
 const _look = new THREE.Vector3();
 const _pivot = new THREE.Vector3();
+const _lookW = new THREE.Vector3();
 const _dir = new THREE.Vector3();
 const _eye = new THREE.Vector3();
 const _q = new THREE.Quaternion();
@@ -30,6 +32,20 @@ export interface CameraTarget {
   /** seat_eye node for the in-car view */
   eye: THREE.Object3D;
   speed: number; // m/s
+  /** World velocity (m/s), if known: the view leans toward where the car is going. */
+  vel?: THREE.Vector3;
+  /** Forward acceleration (m/s^2, smoothed here) and turn rate (rad/s, + = left). */
+  accel?: number;
+  yawRate?: number;
+  /** 0..1: how rough the ground is. */
+  rough?: number;
+}
+
+/** 0 when slow .. 1 at full speed feel. */
+export function speedLevel(speed: number): number {
+  const F = CONFIG.speedFx;
+  const x = Math.max(0, Math.min(1, (speed - F.fromMs) / (F.fullMs - F.fromMs)));
+  return x * x * (3 - 2 * x) * 0.5 + x * 0.5;
 }
 
 export class CameraRig {
@@ -40,6 +56,11 @@ export class CameraRig {
   trauma = 0;
   private world: RAPIER.World | null = null;
   private readonly pos = new THREE.Vector3();
+  /** Chase camera position relative to the car (smoothed), so speed never leaves it behind. */
+  private readonly offset = new THREE.Vector3();
+  private carY = 0;
+  private pull = 0;
+  private roll = 0;
   private readonly lookAt = new THREE.Vector3();
   private readonly lastFlatFwd = new THREE.Vector3(1, 0, 0);
   private fov: number = C.fovMin;
@@ -87,23 +108,43 @@ export class CameraRig {
 
     let targetFov: number = C.fovMin;
     if (this.mode === 'chase') {
-      _target.copy(obj.position).addScaledVector(_flatFwd, -C.chaseDist).addScaledVector(WORLD_UP, C.chaseHeight);
-      _look.copy(obj.position).addScaledVector(_flatFwd, C.lookAhead).addScaledVector(WORLD_UP, C.lookHeight);
+      const level = this.reduceMotion ? 0 : speedLevel(t.speed);
+      if (t.vel && t.speed > 5) {
+        // Blend in the direction of travel, so a drift shows the side of the car.
+        _dir.set(t.vel.x, 0, t.vel.z).normalize();
+        if (_dir.dot(_flatFwd) > 0) _flatFwd.lerp(_dir, C.velLook).normalize();
+      }
+      const want = Math.max(-C.accelPullMax, Math.min(C.accelPullMax, (t.accel ?? 0) * C.accelPull));
+      this.pull = damp(this.pull, this.reduceMotion ? 0 : want, 3, dt);
+      const dist = C.chaseDist + (C.chaseDistFast - C.chaseDist) * level + this.pull;
+      const height = C.chaseHeight + (C.chaseHeightFast - C.chaseHeight) * level;
+      _target.copy(_flatFwd).multiplyScalar(-dist).addScaledVector(WORLD_UP, height);
+      _look.copy(_flatFwd).multiplyScalar(C.lookAhead).addScaledVector(WORLD_UP, C.lookHeight);
       if (!this.initialised) {
-        this.pos.copy(_target);
+        this.offset.copy(_target);
         this.lookAt.copy(_look);
+        this.carY = obj.position.y;
+        this.pull = 0;
         this.initialised = true;
       } else {
-        this.pos.lerp(_target, 1 - Math.exp(-C.posK * dt));
+        this.offset.lerp(_target, 1 - Math.exp(-C.posK * dt));
         this.lookAt.lerp(_look, 1 - Math.exp(-C.lookK * dt));
+        // Follow the height a little late: the car visibly rides its suspension and jumps.
+        this.carY = damp(this.carY, obj.position.y, C.heightK, dt);
       }
+      this.pos.set(obj.position.x, this.carY, obj.position.z).add(this.offset);
+      _lookW.set(obj.position.x, this.carY, obj.position.z).add(this.lookAt);
+      this.pos.y -= this.trauma * this.trauma * C.landingDip * (this.reduceMotion ? 0 : 1);
       // Keep the camera out of hills/walls: ray from the car to the camera.
       this.resolveCollision(obj.position);
       const kick = this.reduceMotion ? 0 : Math.min(1, Math.max(0, t.speed / C.fovSpeedRef));
-      targetFov = C.fovMin + (C.fovMax - C.fovMin) * kick;
+      targetFov = C.fovMin + (C.fovMax - C.fovMin) * kick * Math.sqrt(kick);
       this.camera.position.copy(this.pos);
       this.camera.up.copy(WORLD_UP);
-      this.camera.lookAt(this.lookAt);
+      this.camera.lookAt(_lookW);
+      const lean = Math.max(-C.turnRollMax, Math.min(C.turnRollMax, (t.yawRate ?? 0) * C.turnRoll));
+      this.roll = damp(this.roll, this.reduceMotion ? 0 : lean, 4, dt);
+      this.camera.rotateZ(this.roll);
     } else if (this.mode === 'incar') {
       // Head sway spring driven by lateral acceleration (max swayMax).
       t.eye.getWorldPosition(_eye);
@@ -119,15 +160,33 @@ export class CameraRig {
       _m.lookAt(_eye, _look.copy(_eye).add(_fwd), _up);
       this.camera.quaternion.setFromRotationMatrix(_m);
       this.camera.up.copy(_up);
-      targetFov = C.incarFov;
+      targetFov = C.incarFov + (this.reduceMotion ? 0 : speedLevel(t.speed) * C.innerFovAdd);
       this.initialised = false;
     } else {
       _eye.copy(obj.position).addScaledVector(_fwd, C.bumperOffset.x).addScaledVector(_up, C.bumperOffset.y);
       this.camera.position.copy(_eye);
       _m.lookAt(_eye, _look.copy(_eye).add(_fwd), _up);
       this.camera.quaternion.setFromRotationMatrix(_m);
-      targetFov = C.bumperFov;
+      targetFov = C.bumperFov + (this.reduceMotion ? 0 : speedLevel(t.speed) * C.innerFovAdd);
       this.initialised = false;
+    }
+
+    // Speed shake: a fast, fine buzz that grows with speed and with rough ground.
+    if (!this.reduceMotion) {
+      const S = CONFIG.speedFx.shake;
+      const lv = speedLevel(t.speed);
+      const rough = (t.rough ?? 0) * Math.min(1, t.speed / 20);
+      const inside = this.mode === 'chase' ? 1 : 0.55;
+      const ap = (S.pos * lv * lv + S.roughPos * rough) * inside;
+      const ar = (S.rot * lv * lv + S.roughRot * rough) * inside;
+      if (ap > 1e-4) {
+        const f = this.time * S.hz;
+        this.camera.position.y += (bumpNoise(f) + 0.5 * bumpNoise(f * 2.3 + 40)) * ap;
+        this.camera.position.addScaledVector(_right, bumpNoise(f * 0.8 + 90) * ap * 0.7);
+        this.camera.rotateX((bumpNoise(f * 1.1 + 7) + 0.5 * bumpNoise(f * 2.7 + 11)) * ar);
+        this.camera.rotateY(bumpNoise(f * 0.9 + 23) * ar * 0.7);
+        this.camera.rotateZ(bumpNoise(f * 0.7 + 61) * ar * 1.2);
+      }
     }
 
     // Trauma shake (visual only).

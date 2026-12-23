@@ -15,6 +15,8 @@ import { makePose, type StagePhysics } from '../../stage/stagePhysics';
 import { terrainHeightAt } from '../../stage/terrain';
 import { ticksToMs } from '../medals';
 import type { CarSetup, InputState } from '../../types';
+import { DustFx } from '../../fx/dust';
+import { rubberBand } from './pack';
 import { behindAssist, biorhythm, type Rival } from '../challenge';
 import type { AutoDriver, CarKinematics } from './driver';
 import type { KinematicRunner } from './kinematic';
@@ -41,6 +43,10 @@ export interface OpponentOptions {
   seed: number;
   /** Ghost rival: kinematic only, translucent, no contact. */
   ghost: boolean;
+  /** Part of a pack: eases off when far ahead, pushes when far behind. */
+  rubber?: boolean;
+  /** Dust density (0 = no dust). */
+  dust?: number;
   /** Grid slot (start pose). */
   grid: Pose;
 }
@@ -67,6 +73,9 @@ export class Opponent {
   finishTick = -1;
   private readonly finishU: number;
   private stuckTicks = 0;
+  /** Progress check: distance and tick at the last look. */
+  private markU = 0;
+  private markTick = 0;
   private assist = 0;
   // Interpolated kinematic pose
   private readonly prevPos = new THREE.Vector3();
@@ -74,6 +83,10 @@ export class Opponent {
   private readonly prevQuat = new THREE.Quaternion();
   private readonly currQuat = new THREE.Quaternion();
   private kinSteer = 0;
+  /** Pack racing: current sideways shift and speed limit (set by setPack each tick). */
+  private shift = 0;
+  private cap = Infinity;
+  private readonly dust: DustFx | null = null;
   private readonly pose: Pose = makePose();
 
   constructor(o: OpponentOptions) {
@@ -96,9 +109,14 @@ export class Opponent {
       this.mode = 'kinematic';
     } else {
       this.vehicle = new Vehicle({ world: o.pw.world, surfaces: o.pw.surfaces, setup: o.setup, spawn: o.grid, isAI: true, stageGripMul: d.params.gripMul ?? 1 });
-      this.visual = new CarVisual(o.setup.carId, o.setup.look);
+      this.visual = new CarVisual(o.setup.carId, o.setup.look, true);
       o.scene.add(this.visual.root);
       this.ghostVisual = null;
+      if (o.dust) {
+        this.dust = new DustFx(o.scene, o.dust);
+        this.dust.alpha = CONFIG.particles.dustAlpha * 0.6;
+        this.dust.biome = d.params.def.biome;
+      }
       this.mode = 'full';
     }
     this.reset();
@@ -121,11 +139,56 @@ export class Opponent {
     return this.mode === 'full' && this.vehicle ? this.vehicle.speed : this.kin.v;
   }
 
+  /** Offset from the centre line (m, + = right). */
+  get lateral(): number {
+    if (this.mode === 'full') return this.progress.hit.lateral;
+    return this.lineOffset + this.shift;
+  }
+
+  /** Racing line offset where the car is now. */
+  get lineOffset(): number {
+    return this.plan.line.offset[this.progress.sample] ?? 0;
+  }
+
+  get halfRoad(): number {
+    return (this.o.stage.data.width[this.progress.sample] ?? 6) / 2;
+  }
+
+  /** Tightest curvature over the next moments (1/m, + = left). */
+  get curvAhead(): number {
+    const c = this.plan.line.curvature;
+    const n = this.o.stage.data.count;
+    const len = Math.round((8 + this.speed * CONFIG.pack.curvLookS) / CONFIG.stage.sampleM);
+    let best = 0;
+    for (let k = 0; k <= len; k += 3) {
+      const i = this.progress.sample + k;
+      const v = c[this.o.stage.data.closed ? i % n : Math.min(n - 1, i)] ?? 0;
+      if (Math.abs(v) > Math.abs(best)) best = v;
+    }
+    return best;
+  }
+
+  get sample(): number {
+    return this.progress.sample;
+  }
+
+  /** Pack decision for this tick (session): the shift is approached at a limited rate. */
+  setPack(shift: number, cap: number): void {
+    const max = CONFIG.pack.shiftRate * STEP;
+    this.shift += Math.max(-max, Math.min(max, shift - this.shift));
+    this.cap = cap;
+  }
+
   reset(): void {
+    this.shift = 0;
+    this.cap = Infinity;
+    this.dust?.clear();
+    this.visual?.motion.reset();
     const g = this.o.grid;
     const d = this.o.stage.data;
     this.finishTick = -1;
     this.stuckTicks = 0;
+    this.markTick = 0;
     this.assist = 0;
     this.progress.reset(d.spawnIndex);
     this.progress.update(g.pos.x, g.pos.z);
@@ -166,7 +229,8 @@ export class Opponent {
       this.assist = behindAssist(this.o.tier, aheadS);
     }
     const grip = biorhythm(this.o.gripUse * (1 + this.assist), tS);
-    const speedMul = Math.sqrt(grip / this.o.gripUse);
+    let speedMul = Math.sqrt(grip / this.o.gripUse);
+    if (this.o.rubber) speedMul *= rubberBand(ahead);
     // Bubble with hysteresis.
     if (this.vehicle && !this.finished) {
       const dist = this.position.distanceTo(playerPos);
@@ -187,6 +251,8 @@ export class Opponent {
       k.speed = v.speed;
       k.slip = Math.max(v.wheelSlip[2] ?? 0, v.wheelSlip[3] ?? 0);
       this.driver.speedMul = speedMul;
+      this.driver.lateral = this.shift;
+      this.driver.speedCap = this.cap;
       this.driver.update(k, STEP, this.input);
       if (!running) {
         this.input.throttle = 0;
@@ -200,7 +266,7 @@ export class Opponent {
       v.fixedUpdate(this.input, STEP);
     } else if (running) {
       if (!this.finished || this.kin.v > 0.1) {
-        this.kin.step(STEP, this.finished ? 0 : speedMul);
+        this.kin.step(STEP, this.finished ? 0 : speedMul, this.cap);
         if (this.finished) this.kin.v = Math.max(0, this.kin.v - CONFIG.race.finishBrake * 9.81 * STEP);
       }
       this.kinematicPose();
@@ -213,6 +279,7 @@ export class Opponent {
     if (this.mode === 'full' && this.vehicle) {
       const v = this.vehicle;
       v.captureCurrent();
+      this.visual?.tickMotion(v, STEP);
       this.progress.update(v.currPos.x, v.currPos.z);
       let ds = this.progress.s - this.lastS;
       if (d.closed) {
@@ -223,9 +290,16 @@ export class Opponent {
       this.u += ds;
       if (running && !this.finished) {
         this.stuckTicks = Math.abs(v.speed) < CONFIG.race.aiStuckSpeed ? this.stuckTicks + 1 : 0;
+        // Wedged against a tree: moving a little, getting nowhere.
+        let wedged = false;
+        if (this.markTick === 0 || raceTicks - this.markTick >= CONFIG.pack.stuckS / STEP) {
+          wedged = this.markTick > 0 && this.u - this.markU < CONFIG.pack.stuckM;
+          this.markU = this.u;
+          this.markTick = raceTicks;
+        }
         const ground = terrainHeightAt(this.o.stage.terrain, v.currPos.x, v.currPos.z);
         const fell = v.currPos.y < ground - CONFIG.race.fallThroughM;
-        if (fell || this.progress.edge > CONFIG.race.offTrackM || v.events.autoRight || this.stuckTicks >= Math.round(CONFIG.race.aiStuckS / STEP)) {
+        if (fell || wedged || this.progress.edge > CONFIG.race.offTrackM || v.events.autoRight || this.stuckTicks >= Math.round(CONFIG.race.aiStuckS / STEP)) {
           this.respawnOnLine();
         }
       }
@@ -253,6 +327,7 @@ export class Opponent {
     this.linePose(i, 0, this.pose);
     v.respawn(this.pose);
     this.stuckTicks = 0;
+    this.markTick = 0; // the progress check starts over
     this.driver.relocate(v.currPos.x, v.currPos.z);
     this.progress.update(v.currPos.x, v.currPos.z);
   }
@@ -292,7 +367,7 @@ export class Opponent {
     _r.set(d.right[k] ?? 0, d.right[k + 1] ?? 0, d.right[k + 2] ?? 1);
     _m.makeBasis(_t, _u, _r);
     _q.setFromRotationMatrix(_m);
-    const off = this.plan.line.offset[Math.max(0, Math.min(d.count - 1, i))] ?? 0;
+    const off = (this.plan.line.offset[Math.max(0, Math.min(d.count - 1, i))] ?? 0) + this.shift;
     const lift = CONFIG.challenge.rideHeightM + extraLift;
     out.pos.x = (d.pos[k] ?? 0) + _r.x * off + _u.x * lift;
     out.pos.y = (d.pos[k + 1] ?? 0) + _r.y * off + _u.y * lift;
@@ -322,8 +397,10 @@ export class Opponent {
     this.kinSteer = Math.max(-1, Math.min(1, -(this.plan.line.curvature[i] ?? 0) * CONFIG.challenge.kinSteerK));
   }
 
-  render(alpha: number): void {
+  render(alpha: number, dt = 0): void {
+    if (this.vehicle) this.dust?.update(dt, this.vehicle, this.mode === 'full');
     if (this.mode === 'full' && this.vehicle && this.visual) {
+      this.visual.setBrake(this.input.brake > 0.05 || this.input.handbrake);
       this.visual.updateFromVehicle(this.vehicle, alpha);
       return;
     }
@@ -332,17 +409,20 @@ export class Opponent {
     if (this.ghostVisual) {
       this.ghostVisual.setPose(_t.x, _t.y, _t.z, _q.x, _q.y, _q.z, _q.w, this.kinSteer);
     } else if (this.visual) {
-      this.visual.setPose(_t, _q);
+      this.visual.setBrake(false);
+      this.visual.setRollingPose(_t, _q, this.kinSteer);
     }
   }
 
   /** Replay view hides rivals (the replay shows only the player's run). */
   setVisible(on: boolean): void {
+    if (!on) this.dust?.clear();
     if (this.visual) this.visual.root.visible = on;
     if (this.ghostVisual) this.ghostVisual.root.visible = on;
   }
 
   dispose(): void {
+    this.dust?.dispose();
     this.visual?.dispose();
     this.ghostVisual?.dispose();
     this.vehicle?.dispose();

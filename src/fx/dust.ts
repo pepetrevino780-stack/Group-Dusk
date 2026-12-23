@@ -11,6 +11,8 @@ const _c = new THREE.Color();
 export class DustFx {
   readonly particles: Particles;
   biome: Biome = 'forest';
+  /** Opacity (rivals ahead raise a thinner cloud, so the road stays readable). */
+  alpha: number = P.dustAlpha;
   private readonly acc = new Float32Array(4);
   private readonly colors: Record<Surface, THREE.Color>;
   private readonly desertGravel = new THREE.Color(P.colors.desertGravel);
@@ -26,12 +28,12 @@ export class DustFx {
   }
 
   /** dt = scaled visual dt (slow-mo slows dust too). */
-  update(dt: number, v: Vehicle): void {
+  update(dt: number, v: Vehicle, emit = true): void {
     const speed = Math.abs(v.speed);
     const rand = this.particles.rand;
     const lin = v.vel;
     for (let i = 0; i < 4; i++) {
-      if (!v.wheelContact[i]) {
+      if (!emit || !v.wheelContact[i]) {
         this.acc[i] = 0;
         continue;
       }
@@ -64,7 +66,7 @@ export class DustFx {
           P.dustLife * (0.6 + rand() * 0.6),
           P.dustSize * (0.7 + rand() * 0.6),
           _c,
-          P.dustAlpha * (surface === 'tarmac' ? 0.6 : 1),
+          this.alpha * (surface === 'tarmac' ? 0.6 : 1),
           P.dustGrow,
         );
       }

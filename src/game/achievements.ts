@@ -99,7 +99,7 @@ export const ACHIEVEMENTS: readonly AchievementDef[] = [
 
   // --- cars, upgrades, looks, coins
   def('car_2', 'Second Set of Keys', 'Own two cars.', 100, (c) => c.save.ownedCars.length >= 2),
-  def('car_all', 'Full Garage', 'Own all six cars.', 1000, (c) => CAR_IDS.every((id) => c.save.ownedCars.includes(id)), { rare: true }),
+  def('car_all', 'Full Garage', 'Own every car.', 1000, (c) => CAR_IDS.every((id) => c.save.ownedCars.includes(id)), { rare: true }),
   def('upgrade_1', 'Spanner Work', 'Buy an upgrade.', 50, (c) => maxPart(c.save) >= 1),
   def('upgrade_max', 'Maxed Out', 'Take one part to level 5.', 200, (c) => maxPart(c.save) >= 5),
   def('upgrade_full', 'Fully Built', 'All six parts at level 5 on one car.', 750, (c) => setups(c.save).some((st) => PART_IDS.every((p) => st.upgrades[p] >= 5)), {

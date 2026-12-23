@@ -1,6 +1,6 @@
 // Shared types (CLAUDE.md section 5). Keep this file free of runtime imports.
 
-export type CarId = 'comet' | 'lucciola' | 'ferro' | 'blitz' | 'zero' | 'kaze';
+export type CarId = 'comet' | 'vagn' | 'lucciola' | 'mule' | 'ferro' | 'blitz' | 'zero' | 'kaze';
 export type PartId = 'engine' | 'turbo' | 'suspension' | 'tyres' | 'brakes' | 'chassis';
 export type Surface = 'gravel' | 'tarmac' | 'snow';
 export type TyreType = Surface;
@@ -70,7 +70,7 @@ export interface PaceNote {
   extras: PaceExtra[];
 }
 
-export const CAR_IDS: readonly CarId[] = ['comet', 'lucciola', 'ferro', 'blitz', 'zero', 'kaze'];
+export const CAR_IDS: readonly CarId[] = ['comet', 'vagn', 'lucciola', 'mule', 'ferro', 'blitz', 'zero', 'kaze'];
 export const PART_IDS: readonly PartId[] = ['engine', 'turbo', 'suspension', 'tyres', 'brakes', 'chassis'];
 export const SURFACES: readonly Surface[] = ['gravel', 'tarmac', 'snow'];
 export const DAMAGE_PARTS: readonly DamagePart[] = ['hood', 'doorL', 'doorR', 'bumperF', 'bumperR'];

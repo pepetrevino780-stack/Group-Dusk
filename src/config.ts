@@ -77,12 +77,26 @@ export const CONFIG = {
       comOffsetY: -0.1, comShiftX: 0, dims: { hx: 1.95, hy: 0.3, hz: 0.8 }, track: 0.78,
       personality: 'Forgiving, throttle slides. Starter.',
     },
+    vagn: {
+      name: 'Boreal Vagn', layout: 'FR', drive: 'AWD', massKg: 1150, engineForce: 3000, vmax: 48,
+      turbo: false, supercharged: false, lagS: 0, lagMin: 1, wheelX: 1.3, unlockGolds: 3, eraMul: 1.25,
+      baseGrip: 1.56, gripFront: 0.98, gripRear: 0.95, driftMaxDeg: 20, rotation: 0.85, throttleRearLoss: 0.16, gravelMul: 1.02, brakeForce: 10200, handbrakeForce: 5600,
+      comOffsetY: -0.1, comShiftX: 0, dims: { hx: 2.05, hy: 0.3, hz: 0.81 }, track: 0.79,
+      personality: 'Family wagon gone feral. Calm and planted.',
+    },
     lucciola: {
       name: 'Vesper Lucciola', layout: 'MR', drive: 'RWD', massKg: 950, engineForce: 3000, vmax: 50,
       turbo: false, supercharged: false, lagS: 0, lagMin: 1, wheelX: 1.1, unlockGolds: 6, eraMul: 1.5,
       baseGrip: 1.52, gripFront: 1.04, gripRear: 0.84, driftMaxDeg: 36, rotation: 1.3, throttleRearLoss: 0.32, gravelMul: 1.0, brakeForce: 9800, handbrakeForce: 5000,
       comOffsetY: -0.14, comShiftX: -0.2, dims: { hx: 1.8, hy: 0.3, hz: 0.8 }, track: 0.78,
       personality: 'Twitchy, snap oversteer',
+    },
+    mule: {
+      name: 'Calloway Mule', layout: 'FR', drive: 'RWD', massKg: 1200, engineForce: 3700, vmax: 50,
+      turbo: false, supercharged: false, lagS: 0, lagMin: 1, wheelX: 1.3, unlockGolds: 9, eraMul: 1.5,
+      baseGrip: 1.55, gripFront: 1.0, gripRear: 0.86, driftMaxDeg: 34, rotation: 1.05, throttleRearLoss: 0.3, gravelMul: 1.04, brakeForce: 11000, handbrakeForce: 5600,
+      comOffsetY: -0.13, comShiftX: 0, dims: { hx: 2.05, hy: 0.32, hz: 0.83 }, track: 0.81,
+      personality: 'Pickup. Big torque, bigger slides.',
     },
     ferro: {
       name: 'Vesper Ferro', layout: 'MR', drive: 'RWD', massKg: 1000, engineForce: 3300, vmax: 53,
@@ -244,14 +258,24 @@ export const CONFIG = {
     maxAlpha: 0.55,
   },
   camera: {
-    chaseDist: 6,
-    chaseHeight: 2.2,
+    chaseDist: 6.6,
+    chaseHeight: 2.25,
+    // At speed the camera drops, closes in and widens: the road rushes past nearer the lens.
+    chaseDistFast: 5.3,
+    chaseHeightFast: 1.65,
+    accelPull: 0.07, // m further back per m/s^2 of acceleration (closer when braking)
+    accelPullMax: 0.9,
+    heightK: 9,
+    velLook: 0.4, // share of the look direction taken from where the car is really going (drifts)
+    turnRoll: 0.035, // rad of lean per rad/s of turning
+    turnRollMax: 0.045,
+    landingDip: 0.35, // m per unit of trauma
     fovMin: 60,
-    fovMax: 80,
+    fovMax: 84,
     fovSpeedRef: 40, // m/s at which FOV reaches fovMax
     posK: 6, // pos.lerp(target, 1 - exp(-posK * dt))
     lookK: 10,
-    fovDamp: 3,
+    fovDamp: 4,
     fovEpsilon: 0.01,
     lookAhead: 2.5, // m in front of the car to look at
     lookHeight: 0.9,
@@ -259,9 +283,10 @@ export const CONFIG = {
     swayMax: 0.05,
     swayK: 0.012, // m per (m/s^2) lateral acceleration
     swaySpring: 18,
-    bumperOffset: { x: 2.05, y: 0.25 },
+    bumperOffset: { x: 2.2, y: 0.25 },
     incarFov: 72,
     bumperFov: 74,
+    innerFovAdd: 12, // in-car / bumper views widen this much at full speed
     swayDamping: 8,
     teleportDistSq: 25,
   },
@@ -284,7 +309,7 @@ export const CONFIG = {
     defaultVolume: 0.8,
     rampS: 0.04, // setTargetAtTime time constant for continuous params
     engine: {
-      baseHz: { comet: 46, lucciola: 58, ferro: 40, blitz: 44, zero: 52, kaze: 48 },
+      baseHz: { comet: 46, vagn: 42, lucciola: 58, mule: 34, ferro: 40, blitz: 44, zero: 52, kaze: 48 },
       rateMin: 0.6, // playbackRate = rateMin + rateRange * rpmNorm (section 22)
       rateRange: 1.4,
       gainIdle: 0.16,
@@ -304,6 +329,9 @@ export const CONFIG = {
       snow: { type: 'highpass', freq: 1700, q: 0.5, gain: 0.16 },
       speedForFull: 30,
     },
+    wind: { freq: 380, freqPerMs: 26, q: 0.6, gain: 0.34, fromMs: 12, fullMs: 48 },
+    rival: { gain: 0.16, hearM: 45 },
+    crowd: { freq: 1100, q: 1.2, gain: 0.16 },
     skid: { freqBase: 420, freqPerMs: 22, q: 3, gain: 0.3, slipForFull: 8, minSlip: 2 },
     landing: { impactForFull: 14000, gain: 0.9 },
     crash: { minIntervalS: 0.1, minN: 120_000, mediumN: 500_000, heavyN: 1_200_000 }, // contact force (see damage.k)
@@ -596,6 +624,68 @@ export const CONFIG = {
     /** Author time = simulated profile time x this (calibrated against the autopilot). */
     authorFromSimMul: 1.0,
   },
+  /** Overtaking and spacing in a pack (game/ai/pack.ts). */
+  pack: {
+    edgeM: 1.1, // keep the car centre this far inside the road edge
+    clearM: 2.15, // side-by-side distance between car centres
+    bodyM: 1.75,
+    besideM: 4.6,
+    pushK: 0.8,
+    lookM: 9, // start moving over this far behind a car (+ closing speed x lookS)
+    lookS: 1.6,
+    followM: 8,
+    easeOff: 0.92,
+    minCap: 5,
+    shiftRate: 1.9, // m/s sideways
+    tightCurv: 0.018, // 1/m: a full "tight corner"
+    noPassTight: 0.6,
+    yieldMul: 0.93, // outside car slows to this share of the other's speed
+    outsideHold: 0.75, // how much a tight corner cancels a move to the outside
+    curvLookS: 1.6,
+    stuckS: 3, // less than stuckM of progress in this time: put back on the road
+    stuckM: 7,
+    rubberFreeM: 25,
+    rubberFullM: 110,
+    rubberSlow: 0.12,
+    rubberFast: 0.07,
+  },
+  /** Grids (game/field.ts). */
+  field: {
+    career: { high: 5, low: 3 }, // rivals on a Career stage, by quality
+    careerPace: [0.7, 0.88], // slowest .. fastest rival, grip use of the player's car
+    careerPacePerTier: 0.025,
+    challengeCars: [4, 5, 6, 6, 8], // cars on the grid per tier, player included
+    challengeLowMax: 5,
+    fillerPace: [0.84, 0.95], // of the tier's own pace
+    maxGripUse: 0.985,
+    rowM: 7,
+  },
+  /** Slipstream: tuck in behind a rival for a tow. */
+  draft: { minM: 3.5, maxM: 22, widthM: 1.7, minSpeed: 17, rise: 1.6, fall: 2.5, dragCut: 0.85, engineAdd: 0.14, vmaxAdd: 0.05 },
+  /** Sense of speed. */
+  speedFx: {
+    fromMs: 13, // effects start here...
+    fullMs: 42, // ...and are full here
+    streaks: { count: 150, boxM: 44, boxHighM: 16, widthM: 0.012, stretchS: 0.075, alpha: 0.4, damp: 4, color: 0xffe2c4 },
+    blur: { samples: 8, clearRadius: 0.42, length: 0.13, darken: 0.12, centreY: 0.55, max: 0.95 },
+    shake: { pos: 0.022, rot: 0.0042, roughPos: 0.03, roughRot: 0.0045, hz: 13 },
+    stones: { max: 260, perSlip: 3.2, perMetre: 0.16, size: 0.07, up: 3.4, spread: 2.2, back: 0.45, life: 0.8, color: { gravel: 0x6b4a3a, tarmac: 0x6b4a3a, snow: 0xf2eeff } },
+    flame: { max: 40, size: 0.5, life: 0.13, minRpm: 0.72, chance: 0.6 },
+    passM: 5.5, // a rival passing this close whooshes
+    passMinRel: 3,
+  },
+  /** Roadside dressing (stage/roadside.ts): visual only. */
+  roadside: {
+    posts: { everyM: 13.5, edgeM: 0.75, heightM: 0.95, hitM: 1.15, binSamples: 10, fallS: 0.75, slideM: 5, hopM: 1.3 },
+    tufts: { chance: 0.62, nearM: 0.5, farM: 5, scale: [0.6, 1.35] },
+    people: { group: [7, 13], nearM: 5, farM: 9.5, spreadSamples: 11, gapM: 45, maxSeverity: 2, cheerM: 45 },
+    coats: [0xe8604c, 0x2de2e6, 0xffd166, 0xf7f3ea, 0x6a4bd8, 0xff5a8a, 0x3f7d4e, 0xff9a2e],
+    look: {
+      forest: { tuftA: 0x6a7a3a, tuftB: 0xc58a4a },
+      desert: { tuftA: 0xb06a50, tuftB: 0xe0a070 },
+      snow: { tuftA: 0xd8d4f4, tuftB: 0x8a86b0 },
+    },
+  },
   challenge: {
     tiers: 5,
     racesPerTier: 4,
@@ -621,6 +711,7 @@ export const CONFIG = {
     rideHeightM: 0.636, // chassis origin above the road surface at rest (measured: all 6 cars 0.635-0.636)
     wakeLiftM: 0.08, // extra lift when a kinematic car wakes into full physics
     kinSteerK: 9, // kinematic wheels: visual steer = line curvature x this
+    teleportM: 5, // a longer move in one frame is a jump, not rolling
     gapMinSpeed: 8, // m/s: HUD gap seconds = distance / max(this, speed)
     gridBackM: 9, // second grid row this far behind the first
     gridSideFrac: 0.25, // grid slots at +-25% of the road width
@@ -723,8 +814,8 @@ export const CONFIG = {
   },
   quality: {
     // farM / fogFarM: view distance (fog fully covers the cut); treeShadows: trees in the shadow pass.
-    low: { pixelRatioCap: 1, shadowMap: 512, antialias: false, maxFullAI: 2, treeDensity: 0.5, farM: 700, fogFarM: 620, treeShadows: false },
-    high: { pixelRatioCap: 2, shadowMap: 1024, antialias: true, maxFullAI: 4, treeDensity: 1, farM: 1400, fogFarM: 900, treeShadows: true },
+    low: { pixelRatioCap: 1, shadowMap: 512, antialias: false, maxFullAI: 4, treeDensity: 0.5, farM: 700, fogFarM: 620, treeShadows: false },
+    high: { pixelRatioCap: 2, shadowMap: 1024, antialias: true, maxFullAI: 7, treeDensity: 1, farM: 1400, fogFarM: 900, treeShadows: true },
   },
   render: {
     near: 0.1,
@@ -739,9 +830,9 @@ export const CONFIG = {
   /** Dusk palettes per biome (CLAUDE.md section 21): forest orange->purple, desert red->pink,
    *  snow blue->magenta (darkest). */
   sky: {
-    forest: { top: 0x24104f, mid: 0x7b2869, horizon: 0xff8a3d, ground: 0x2a1640, sun: 0xffd27a, sunLight: 0xffb070, hemiSky: 0xffc89a, hemiGround: 0x3a1d5c, fog: 0xc0566a, sunIntensity: 2.4, hemiIntensity: 0.85, exposure: 1.0 },
-    desert: { top: 0x3a0a2a, mid: 0xa4204d, horizon: 0xff8aa2, ground: 0x3a1430, sun: 0xffe08a, sunLight: 0xffa080, hemiSky: 0xffb0a0, hemiGround: 0x4a1a3a, fog: 0xd0607a, sunIntensity: 2.6, hemiIntensity: 0.8, exposure: 1.0 },
-    snow: { top: 0x070a2a, mid: 0x2a2470, horizon: 0xb04cc0, ground: 0x1a1640, sun: 0xffc0e0, sunLight: 0xd8a0ff, hemiSky: 0xa0a8ff, hemiGround: 0x2a2050, fog: 0x6a3a90, sunIntensity: 1.8, hemiIntensity: 0.9, exposure: 0.95 },
+    forest: { top: 0x24104f, mid: 0x7b2869, horizon: 0xff8a3d, ground: 0x2a1640, sun: 0xffd27a, sunLight: 0xffb070, hemiSky: 0xffc89a, hemiGround: 0x3a1d5c, fog: 0xc0566a, sunIntensity: 2.6, hemiIntensity: 1.35, exposure: 1.0 },
+    desert: { top: 0x3a0a2a, mid: 0xa4204d, horizon: 0xff8aa2, ground: 0x3a1430, sun: 0xffe08a, sunLight: 0xffa080, hemiSky: 0xffb0a0, hemiGround: 0x4a1a3a, fog: 0xd0607a, sunIntensity: 2.7, hemiIntensity: 1.1, exposure: 1.0 },
+    snow: { top: 0x070a2a, mid: 0x2a2470, horizon: 0xb04cc0, ground: 0x1a1640, sun: 0xffc0e0, sunLight: 0xd8a0ff, hemiSky: 0xa0a8ff, hemiGround: 0x2a2050, fog: 0x6a3a90, sunIntensity: 1.9, hemiIntensity: 1.1, exposure: 0.95 },
     night: { skyDark: 0.55, horizonDark: 0.4, lightDark: 0.35, exposureDark: 0.15 }, // x StageParams.night
     sunElevationDeg: 7,
     sunSizeDeg: 9,
@@ -750,26 +841,68 @@ export const CONFIG = {
   },
   decor: {
     // Livery / decal quads (car/carDecor.ts), chassis metres
+    archGapM: 0.012, // decals stop just above the wheel openings
     sideBottomM: 0.1, // above the body floor
-    sideTopGapM: 0.13, // below the beltline (minus the nose drop)
+    sideTopGapM: 0.07, // below the beltline (minus the nose drop)
     sideTailM: 0.3, // skip the sloped tail
     sideNoseM: 0.45, // skip the sloped nose
     sideOffsetM: 0.026, // out from the body side (above the stripes)
     doorOffsetM: 0.024, // out from the door panel centre
-    hoodHalfFrac: 0.42, // hood quad half width / car width
-    hoodLiftM: 0.015,
+    hoodHalfFrac: 0.4, // hood quad half width / car width
+    hoodLiftM: 0.006,
+  },
+  /** Visible suspension (car/bodyMotion.ts). Visual only. */
+  bodyMotion: {
+    springHz: 2.1,
+    damping: 0.32, // < 1: the body settles with a small bounce
+    maxAccel: 22, // m/s^2 used for pitch / roll
+    maxAccelUp: 200, // landings are one-tick spikes
+    pitchPerAccel: 0.0052, // rad per m/s^2 (8 m/s^2 of braking = 2.4 deg of dive)
+    pitchMax: 0.085,
+    rollPerAccel: 0.0058,
+    rollMax: 0.1,
+    heavePerAccel: 0.0022,
+    heaveMax: 0.075,
+    bumpFullSpeed: 14, // m/s
+    bumpPerM: 0.55, // bumps per metre
+    bump: { gravel: 0.02, tarmac: 0.004, snow: 0.011, offroad: 0.04 }, // wheel movement (m)
+    bumpToPitch: 0.4,
+    bumpToRoll: 0.45,
+    bumpToHeave: 0.8,
   },
   carModel: {
     bodyBottom: -0.42, // y of the body floor in chassis space (ground is ~-0.63)
-    beltline: 0.18,
-    roof: 0.62,
+    beltline: 0.24,
+    // Body surface (car/bodyShape.ts): nose / tail caps, wheel openings, side crease.
+    noseLen: 0.35,
+    tailLen: 0.25,
+    noseLip: 0.05,
+    tailLip: 0.05,
+    hoodSlope: 0.6, // share of noseDrop used up by the hood
+    archR: 0.425,
+    archY: -0.27, // wheel hub height at rest (measured suspension length ~0.28)
+    archSegs: 10,
+    shoulderM: 0.055, // chamfer between the side and the top
+    sillM: 0.09,
+    noseTaper: 0.9, // plan width of the nose tip / tail
+    tailTaper: 0.95,
+    glow: { front: 0.85, rear: 0.4, brake: 0.9, frontColor: 0xffdfa0, rearColor: 0xff2040, alpha: 0.42 },
+    tailGlow: 0.35,
+    brakeGlow: 1.6,
+    envIntensity: 0.9,
+    glassEnv: 2.4,
+    springColor: 0xffb04a,
+    springTopY: 0.12, // chassis-side spring mount
+    springInM: 0.21, // spring sits this far inside the wheel centre
+    armInZ: 0.28,
+    wheelTopMaxY: -0.17, // hub never rises above this (tyre would cut the hood)
     wheelWidth: 0.26,
     tyreColor: 0x1d1a24,
     trimColor: 0x231c2e,
     glassColor: 0x2a2140,
     headlightColor: 0xfff1c0,
-    taillightColor: 0xff3050,
-    seatEye: { x: -0.15, y: 0.45, z: -0.3 },
+    taillightColor: 0xd01028,
+    seatEye: { x: -0.3, y: 0.47, z: -0.3 },
   },
   testGround: {
     size: 400,

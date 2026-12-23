@@ -82,6 +82,9 @@ export class Hud {
   private readonly countdown: HTMLDivElement;
   private readonly legacy: HTMLDivElement;
   private readonly respawnMsg: HTMLDivElement;
+  private readonly call: HTMLDivElement;
+  private readonly draftMsg: HTMLDivElement;
+  private draftOn = false;
   private respawnUntil = 0;
   private stage: StageData | null = null;
   private notes: readonly PaceNote[] = [];
@@ -139,6 +142,8 @@ export class Hud {
     this.unit = new Text(el('small', '', sp, 'KM/H'));
     this.countdown = el('div', 'countdown', this.root);
     this.legacy = el('div', 'legacy', this.root);
+    this.call = el('div', 'call', this.root);
+    this.draftMsg = el('div', 'draft', this.root, 'SLIPSTREAM');
     this.respawnMsg = el('div', 'panel respawn', this.root, 'RESPAWNED AT LAST CHECKPOINT');
     const pause = el('button', 'gd-btn alt hud-pause', this.root, 'II');
     pause.type = 'button';
@@ -160,6 +165,22 @@ export class Hud {
     this.posText.set(`P${pos}`);
     this.posTotal.set(`/${total}`);
     this.gapText.set(gapLabel);
+  }
+
+  /** Big short message: a place gained or lost. */
+  callOut(text: string, good: boolean): void {
+    const c = this.call;
+    c.textContent = text;
+    c.classList.toggle('bad', !good);
+    c.classList.remove('on');
+    void c.offsetWidth; // restart the CSS animation
+    c.classList.add('on');
+  }
+
+  setDraft(on: boolean): void {
+    if (on === this.draftOn) return;
+    this.draftOn = on;
+    this.draftMsg.classList.toggle('on', on);
   }
 
   /** Rival positions drawn on the road-ahead strip (array is read at 10 Hz, not copied). */

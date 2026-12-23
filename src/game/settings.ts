@@ -5,6 +5,8 @@ export interface Settings {
   quality: 'low' | 'high';
   units: 'kmh' | 'mph';
   reduceMotion: boolean;
+  /** Rival cars on Career stages. */
+  rivals: boolean;
   volume: number; // 0..1
   camera: CameraMode;
   autoAccel: boolean;
@@ -25,6 +27,7 @@ export function defaultSettings(isMobile: boolean, lowEnd = false): Settings {
     quality: isMobile || lowEnd ? 'low' : 'high',
     units: 'kmh',
     reduceMotion: false,
+    rivals: true,
     volume: 0.8,
     camera: 'chase',
     autoAccel: isMobile,

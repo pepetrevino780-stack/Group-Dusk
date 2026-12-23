@@ -817,3 +817,27 @@ rays use membership CAR / filter WORLD.
 - **Achievement balance:** the reward coins (50–1000) are first guesses; check them against
   playtest economy data.
 
+
+## Racing update (2026-12-23, requested by the owner; overrides CLAUDE.md where they differ)
+- **8 cars** (spec: 6). New: Boreal Vagn (AWD wagon, 3 golds) and Calloway Mule (RWD pickup, 9
+  golds). All bodies are rebuilt in `car/bodyShape.ts` + `car/carModel.ts`: lofted shell, real wheel
+  openings, pillars, lamps. The owner's two reference models (box-built hatchback and rally coupe)
+  set the style; no geometry from them is used. The car of the day now rotates through 8.
+- **Visible suspension** (`car/bodyMotion.ts`): the body sits in a `sprung` group on springs (dive,
+  squat, lean, landing drop, road bumps); wheels, coils and arms move apart from it. Visual only:
+  physics, ghosts and `physics.version` are unchanged. Doors, hood and bumpers hang in `sprung`.
+- **Speed feel**: the chase camera used to smooth its WORLD position, so it trailed by v / posK
+  (5 m at 108 km/h) and the car shrank as it sped up. It now smooths the offset from the car, and
+  drops, closes in and widens with speed. Plus fine speed / gravel shake, air streaks, edge blur
+  (`render/speedBlur.ts`, high quality only), wind sound. All of it is off with "reduce motion".
+- **Rivals**: Career has 5 rivals (3 on low), Challenge grids are 4/5/6/6/8 cars; the player starts
+  last. Challenge ghost rivals (tiers 1-2) are replaced by real cars. Career medals still go by
+  time; "Rivals in Career" can be turned off in Settings. The PB ghost is not drawn when rivals are
+  on the road (splits still compare). Fillers (`game/field.ts`) have a mild rubber band; the named
+  Challenge rivals do not. `game/ai/pack.ts`: passing side, following, giving way in corners.
+  `npm run probe -- pack` runs full grids on every stage (off-road time per car 3.2 s without the
+  pack logic, 1.8 s with it).
+- **Slipstream**: `mods.draft` cuts drag and adds up to 14% shove behind a rival. Player only.
+- **Roadside** (`stage/roadside*.ts`): marker posts that fall over, grass, spectators. No colliders;
+  spectators step away from cars. Nothing here affects physics.
+- Medal times were NOT re-measured with traffic: needs human playtests.

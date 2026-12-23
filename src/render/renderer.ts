@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { CONFIG, type QualityPreset } from '../config';
 import type { Biome } from '../types';
+import { setCarEnvironment } from '../car/carModel';
 import { Sky } from './sky';
 
 export interface RenderContext {
@@ -67,6 +68,17 @@ export function createRenderContext(container: HTMLElement, quality: QualityPres
   scene.add(sun);
   scene.add(sun.target);
 
+  // One small dusk reflection map for car paint, glass and rims.
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const envSky = new Sky();
+  envSky.setPalette(CONFIG.sky.forest);
+  const envScene = new THREE.Scene();
+  envScene.add(envSky.mesh);
+  const env = pmrem.fromScene(envScene, 0.02, 1, CONFIG.render.far * 4);
+  setCarEnvironment(env.texture);
+  envSky.dispose();
+  pmrem.dispose();
+
   const ctx: RenderContext = {
     renderer,
     scene,
@@ -120,6 +132,8 @@ export function createRenderContext(container: HTMLElement, quality: QualityPres
       renderer.setSize(window.innerWidth, window.innerHeight);
     },
     dispose() {
+      setCarEnvironment(null);
+      env.dispose();
       sky.dispose();
       renderer.dispose();
     },

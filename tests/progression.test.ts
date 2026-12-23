@@ -174,11 +174,11 @@ describe('daily', () => {
     expect(dailyParamsFor('nope')).toBeNull();
   });
 
-  it('car of the day rotates through all 6 cars', () => {
+  it('car of the day rotates through every car', () => {
     const seen = new Set<CarId>();
-    for (let d = 1; d <= 6; d++) seen.add(dailyCar(`2026-12-0${d}`));
-    expect(seen.size).toBe(6);
-    expect(dailyCar('2026-12-07')).toBe(dailyCar('2026-12-01'));
+    for (let d = 1; d <= CAR_IDS.length; d++) seen.add(dailyCar(`2026-12-0${d}`));
+    expect(seen.size).toBe(CAR_IDS.length);
+    expect(dailyCar(`2026-12-0${CAR_IDS.length + 1}`)).toBe(dailyCar('2026-12-01'));
   });
 
   it('daily stages generate deterministically', () => {
@@ -225,11 +225,11 @@ describe('daily', () => {
 });
 
 describe('challenge', () => {
-  it('5 tiers x 4 races, formats ghost/ghost/duel/duel/heat, valid stages', () => {
+  it('5 tiers x 4 races, grids that grow to 8 cars, valid stages', () => {
     expect(TIERS).toHaveLength(5);
-    expect(TIERS.map((t) => t.format)).toEqual(['ghost', 'ghost', 'duel', 'duel', 'heat']);
+    expect(TIERS.map((t) => challengeRace(t.tier, 1)?.gridCars)).toEqual([4, 5, 6, 6, 8]);
     for (const t of TIERS) {
-      expect(t.rivals.length).toBe(t.format === 'heat' ? 2 : 1);
+      expect(t.rivals.length).toBe(t.tier === 5 ? 2 : 1);
       for (const s of t.stages) expect(() => getStage(s)).not.toThrow();
     }
     const r = challengeRace(5, 4)!;

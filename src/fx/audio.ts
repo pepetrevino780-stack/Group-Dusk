@@ -165,6 +165,24 @@ export class AudioEngine {
     this.tone([420, 300, 190][size] ?? 300, 0.2, gain * 0.4, 'square', 'sfx', 120);
   }
 
+  /** A car or gate rushing past. side: -1 left .. 1 right. */
+  whoosh(strength: number): void {
+    this.burst(700, 0.8, 0.34, 0.3 * strength, 'bandpass');
+    this.burst(260, 0.8, 0.28, 0.32 * strength);
+  }
+
+  /** Roadside marker knocked over. */
+  knock(): void {
+    this.burst(1500, 3, 0.07, 0.3, 'bandpass');
+    this.tone(210, 0.07, 0.16, 'square', 'sfx', 120);
+  }
+
+  /** Took a position / lost one. */
+  overtake(gained: boolean): void {
+    this.tone(gained ? 784 : 440, 0.09, 0.13, 'square', 'sfx');
+    this.tone(gained ? 1175 : 330, 0.14, 0.12, 'square', 'sfx', undefined, 0.08);
+  }
+
   clatter(): void {
     for (let i = 0; i < 4; i++) this.burst(2600 + i * 500, 4, 0.08, 0.25, 'bandpass', i * 0.07);
   }
@@ -215,6 +233,11 @@ export class CarSound {
   private readonly surfGains: Record<'gravel' | 'tarmac' | 'snow', GainNode>;
   private readonly skidFilter: BiquadFilterNode;
   private readonly skidGain: GainNode;
+  private readonly windFilter: BiquadFilterNode;
+  private readonly windGain: GainNode;
+  private readonly crowdGain: GainNode;
+  private readonly rivalOsc: OscillatorNode;
+  private readonly rivalGain: GainNode;
   private readonly baseHz: number;
   private readonly turbo: boolean;
   private readonly rand = mulberry32(0xbacf1e);
@@ -295,6 +318,36 @@ export class CarSound {
     skidSrc.connect(this.skidFilter).connect(this.skidGain).connect(out);
     this.nodes.push(skidSrc);
 
+    // Wind (grows with speed), cheering near crowds and the nearest rival's engine.
+    const loop = (f: BiquadFilterNode, g: GainNode): void => {
+      const src = ctx.createBufferSource();
+      src.buffer = engine.noise;
+      src.loop = true;
+      g.gain.value = 0;
+      src.connect(f).connect(g).connect(out);
+      this.nodes.push(src);
+    };
+    this.windFilter = ctx.createBiquadFilter();
+    this.windFilter.type = 'bandpass';
+    this.windFilter.Q.value = A.wind.q;
+    this.windGain = ctx.createGain();
+    loop(this.windFilter, this.windGain);
+    const cf = ctx.createBiquadFilter();
+    cf.type = 'bandpass';
+    cf.frequency.value = A.crowd.freq;
+    cf.Q.value = A.crowd.q;
+    this.crowdGain = ctx.createGain();
+    loop(cf, this.crowdGain);
+    this.rivalOsc = ctx.createOscillator();
+    this.rivalOsc.type = 'sawtooth';
+    const rf = ctx.createBiquadFilter();
+    rf.type = 'lowpass';
+    rf.frequency.value = 1100;
+    this.rivalGain = ctx.createGain();
+    this.rivalGain.gain.value = 0;
+    this.rivalOsc.connect(rf).connect(this.rivalGain).connect(out);
+    this.nodes.push(this.rivalOsc);
+
     const t = ctx.currentTime;
     for (const n of this.nodes) n.start(t);
   }
@@ -308,6 +361,18 @@ export class CarSound {
     g.cancelScheduledValues(t);
     g.setTargetAtTime(A.engine.shiftDipGain * A.engine.gainThrottle, t, 0.01);
     g.setTargetAtTime(A.engine.gainIdle + A.engine.gainThrottle, t + A.engine.shiftDipS, 0.02);
+  }
+
+  /** World around the car: crowd 0..1; nearest rival's distance (m) and speed (m/s). */
+  ambience(crowd: number, rivalDist: number, rivalSpeed: number, active: boolean): void {
+    const ctx = this.engine.ctx;
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    this.crowdGain.gain.setTargetAtTime(active ? crowd * crowd * A.crowd.gain : 0, t, 0.12);
+    const near = Math.max(0, 1 - rivalDist / A.rival.hearM);
+    this.rivalGain.gain.setTargetAtTime(active ? near * near * A.rival.gain : 0, t, 0.08);
+    // Fake gears: the note climbs and drops back as the speed rises.
+    this.rivalOsc.frequency.setTargetAtTime(62 + ((Math.abs(rivalSpeed) * 7) % 78), t, 0.05);
   }
 
   /** Per render frame. */
@@ -362,6 +427,11 @@ export class CarSound {
     this.surfGains.tarmac.gain.setTargetAtTime(tm * inv * A.surface.tarmac.gain, t, k);
     this.surfGains.snow.gain.setTargetAtTime(sn * inv * A.surface.snow.gain, t, k);
 
+    const wv = v.vel.length();
+    const wk = active ? Math.max(0, Math.min(1, (wv - A.wind.fromMs) / (A.wind.fullMs - A.wind.fromMs))) : 0;
+    this.windGain.gain.setTargetAtTime(wk * wk * A.wind.gain * (1 - 0.45 * v.mods.draft), t, 0.1);
+    this.windFilter.frequency.setTargetAtTime(A.wind.freq + A.wind.freqPerMs * wv, t, 0.1);
+
     let slip = 0;
     for (let i = 0; i < 4; i++) slip = Math.max(slip, v.wheelContact[i] ? (v.wheelSlip[i] ?? 0) : 0);
     const sk = active ? Math.max(0, Math.min(1, (slip - A.skid.minSlip) / A.skid.slipForFull)) : 0;
@@ -375,6 +445,7 @@ export class CarSound {
     const t = ctx.currentTime;
     this.engGain.gain.setTargetAtTime(0, t, 0.05);
     this.skidGain.gain.setTargetAtTime(0, t, 0.05);
+    for (const g of [this.windGain, this.crowdGain, this.rivalGain]) g.gain.setTargetAtTime(0, t, 0.05);
     this.whistleGain?.gain.setTargetAtTime(0, t, 0.05);
     for (const gg of Object.values(this.surfGains)) gg.gain.setTargetAtTime(0, t, 0.05);
   }
@@ -389,5 +460,6 @@ export class CarSound {
       }
     }
     this.engGain.disconnect();
+    for (const g of [this.windGain, this.crowdGain, this.rivalGain]) g.disconnect();
   }
 }

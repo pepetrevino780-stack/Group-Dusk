@@ -2,6 +2,7 @@
 // (section 13.10), pause, music, garage preview and the menu fly-by. main.ts boots the core
 // objects (section 4) and hands them over.
 import * as THREE from 'three';
+import { SpeedBlur } from '../render/speedBlur';
 import { CONFIG } from '../config';
 import type { FixedLoop } from '../core/loop';
 import type { InputManager } from '../core/input';
@@ -111,6 +112,7 @@ export class App {
   readonly mobile: boolean;
   /** On-screen driving buttons (mobile only). */
   readonly touchPad: TouchPad | null;
+  private readonly speedBlur = new SpeedBlur();
   session: RaceSession | null = null;
   plan: DrivePlan | null = null;
   stage: LoadedStage | null = null;
@@ -501,15 +503,31 @@ export class App {
     if (plan.challenge) {
       const cr = challengeRace(plan.challenge.tier, plan.challenge.race);
       if (cr) {
-        // Challenge AI is only needed here: a separate chunk, loaded on demand.
-        const [{ bestTyre }, ai] = await Promise.all([import('./ai/aiSetup'), import('./ai/opponent')]);
+        // The AI is a separate chunk, loaded on demand.
+        const [{ bestTyre }, ai, { buildField }] = await Promise.all([import('./ai/aiSetup'), import('./ai/opponent'), import('./field')]);
         opponentClass = ai.Opponent;
         const tyre = bestTyre(st.physics.data);
         const grip = cr.gripUse * (plan.challenge.easier ? 1 - CONFIG.challenge.easierGripDrop : 1);
         cr.rivals.forEach((rv, i) => {
-          opponents.push({ rival: rv, setup: { ...defaultSetup(rv.carId), tyre }, gripUse: grip, tier: cr.tier, seed: (cr.seed + i * 7919) >>> 0, ghost: cr.format === 'ghost' });
+          opponents.push({ rival: rv, setup: { ...defaultSetup(rv.carId), tyre }, gripUse: grip, tier: cr.tier, seed: (cr.seed + i * 7919) >>> 0, ghost: false });
         });
+        // The rest of the grid: a bit slower than the named rivals, and they stay in touch.
+        const cars = Math.min(cr.gridCars, this.settings.quality === 'low' ? CONFIG.field.challengeLowMax : cr.gridCars);
+        const lead = cr.rivals[0];
+        const [a, b] = CONFIG.field.fillerPace;
+        const field = buildField({ key: cr.id, count: Math.max(0, cars - 1 - cr.rivals.length), pace: [grip * a, grip * b], reference: lead?.carId ?? 'comet', tyre, taken: cr.rivals.map((r) => r.name) });
+        for (const f of field) opponents.push({ ...f, tier: cr.tier, ghost: false });
       }
+    }
+    // Career: a pack of rivals to chase. Medals still go by time.
+    const rivals = CONFIG.field.career[this.settings.quality];
+    if (plan.mode === 'career' && !plan.tutorial && this.settings.rivals && rivals > 0) {
+      const [{ bestTyre }, ai, { buildField }] = await Promise.all([import('./ai/aiSetup'), import('./ai/opponent'), import('./field')]);
+      opponentClass = ai.Opponent;
+      const [lo, hi] = CONFIG.field.careerPace;
+      const up = (plan.params.def.tier - 1) * CONFIG.field.careerPacePerTier;
+      const field = buildField({ key: plan.params.def.id, count: rivals, pace: [lo + up, hi + up], reference: plan.setup.carId, tyre: bestTyre(st.physics.data) });
+      for (const f of field) opponents.push({ ...f, tier: plan.params.def.tier, ghost: false });
     }
     const damageStart = plan.mode === 'dailyRally' ? (s.dailyRally?.damage ?? null) : null;
     this.plan = plan;
@@ -949,6 +967,7 @@ export class App {
       this.menuCamera(dt);
     }
     rc.renderer.render(rc.scene, rc.camera);
+    if (s && !this.replay && !this.photoOrbit && rc.quality === 'high') this.speedBlur.render(rc.renderer, s.speedFeel * CONFIG.speedFx.blur.max);
   }
 
   /** Main-menu backdrop: a slow fly-by along the loaded stage. */

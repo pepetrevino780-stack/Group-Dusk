@@ -45,6 +45,8 @@ export interface VehicleMods {
   topSpeedMul: number;
   engineMul: number;
   steerOffset: number; // rad, + = pulls right
+  /** Slipstream 0..1 (session): less drag, a little more shove. */
+  draft: number;
 }
 
 const H = CONFIG.handling;
@@ -99,7 +101,7 @@ export class Vehicle {
   readonly cabin: RAPIER.Collider;
   readonly vc: RAPIER.DynamicRayCastVehicleController;
   readonly massKg: number;
-  readonly mods: VehicleMods = { topSpeedMul: 1, engineMul: 1, steerOffset: 0 };
+  readonly mods: VehicleMods = { topSpeedMul: 1, engineMul: 1, steerOffset: 0, draft: 0 };
   /** Whole-stage grip multiplier (ice). */
   readonly stageGripMul: number;
   readonly events: VehicleEvents = { landingImpact: 0, airTimeOnLand: 0, tookOff: false, autoRight: false, shifted: false };
@@ -251,7 +253,7 @@ export class Vehicle {
     const speed = vc.currentVehicleSpeed();
     this.speed = speed;
     const absV = Math.abs(speed);
-    const vmax = c.vmax * this.mul.topSpeed * this.mods.topSpeedMul;
+    const vmax = c.vmax * this.mul.topSpeed * this.mods.topSpeedMul * (1 + CONFIG.draft.vmaxAdd * this.mods.draft);
     this.vmaxEff = vmax;
     this.throttle = input.throttle;
     this.brake = input.brake;
@@ -267,7 +269,7 @@ export class Vehicle {
     vc.setWheelSteering(1, wheelAngle);
 
     // 3. engine
-    const baseForce = c.engineForce * H.engineForceScale * this.mul.engine * this.mods.engineMul;
+    const baseForce = c.engineForce * H.engineForceScale * this.mul.engine * this.mods.engineMul * (1 + CONFIG.draft.engineAdd * this.mods.draft);
     let engine = input.throttle * baseForce * this.turboLag;
     if (speed >= vmax) engine = 0;
 
@@ -345,7 +347,7 @@ export class Vehicle {
     // Aerodynamic drag (Rapier vehicles have none).
     const linLen = _lin.length();
     if (linLen > 0.01) {
-      _tmp.copy(_lin).multiplyScalar(-H.dragK * linLen);
+      _tmp.copy(_lin).multiplyScalar(-H.dragK * (1 - CONFIG.draft.dragCut * this.mods.draft) * linLen);
       this.addForce(_tmp);
     }
 
