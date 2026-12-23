@@ -84,6 +84,8 @@ export class Hud {
   private readonly respawnMsg: HTMLDivElement;
   private readonly call: HTMLDivElement;
   private readonly draftMsg: HTMLDivElement;
+  private readonly limitMsg: HTMLDivElement;
+  private limitOn = false;
   private draftOn = false;
   private readonly nitroBox: HTMLDivElement;
   private readonly nitroFill: HTMLElement;
@@ -154,6 +156,7 @@ export class Hud {
     this.hintEl = el('div', 'panel hint', this.root);
     this.call = el('div', 'call', this.root);
     this.draftMsg = el('div', 'draft', this.root, 'SLIPSTREAM');
+    this.limitMsg = el('div', 'limit', this.root, 'TURN BACK TO THE ROAD');
     this.respawnMsg = el('div', 'panel respawn', this.root, 'RESPAWNED AT LAST CHECKPOINT');
     const pause = el('button', 'gd-btn alt hud-pause', this.root, 'II');
     pause.type = 'button';
@@ -202,6 +205,13 @@ export class Hud {
     this.hintEl.textContent = text;
     this.hintEl.classList.toggle('on', text !== '');
     this.hintUntil = this.clock + seconds;
+  }
+
+  /** Close to the track limits. */
+  setLimitWarning(on: boolean): void {
+    if (on === this.limitOn) return;
+    this.limitOn = on;
+    this.limitMsg.classList.toggle('on', on);
   }
 
   setDraft(on: boolean): void {
@@ -284,7 +294,8 @@ export class Hud {
     c.classList.add('on');
   }
 
-  showRespawn(): void {
+  showRespawn(outOfBounds = false): void {
+    this.respawnMsg.textContent = outOfBounds ? 'OUT OF BOUNDS · BACK TO LAST CHECKPOINT' : 'RESPAWNED AT LAST CHECKPOINT';
     this.respawnMsg.classList.add('on');
     this.respawnUntil = this.clock + 1.5;
   }

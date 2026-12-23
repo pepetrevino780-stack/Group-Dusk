@@ -55,6 +55,8 @@
 @keyframes callout { 0% { opacity: 0; transform: translate(-50%, -20%) scale(0.7); } 12% { opacity: 1; transform: translate(-50%, -50%) scale(1.12); } 22% { transform: translate(-50%, -50%) scale(1); } 75% { opacity: 1; } 100% { opacity: 0; transform: translate(-50%, -90%) scale(1); } }
 .hud .draft { position: absolute; left: 50%; bottom: 16%; transform: translateX(-50%) skewX(-10deg); font-size: 1.1em; letter-spacing: 0.18em; color: #2de2e6; text-shadow: 3px 3px 0 #1a1030; opacity: 0; transition: opacity 0.2s; }
 .hud .draft.on { opacity: 1; }
+.hud .limit { position: absolute; left: 50%; top: 30%; transform: translateX(-50%); padding: 6px 16px; background: #ff2f45; color: #fff4e0; border: 3px solid #fff4e0; font-size: 1.15em; letter-spacing: 0.08em; white-space: nowrap; display: none; }
+.hud .limit.on { display: block; }
 .hud .nitro { position: absolute; right: max(14px, env(safe-area-inset-right)); bottom: calc(max(14px, env(safe-area-inset-bottom)) + 172px); width: 190px; box-sizing: border-box; padding: 4px 8px; display: flex; align-items: center; gap: 8px; font-size: 0.8em; letter-spacing: 0.08em; border-color: #4aa8ff; }
 .hud .nitro .bar { flex: 1; height: 12px; background: #0a0618; overflow: hidden; }
 .hud .nitro i { display: block; height: 100%; width: 100%; background: linear-gradient(90deg, #8a4aff, #4aa8ff 60%, #bff0ff); }

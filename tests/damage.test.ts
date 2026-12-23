@@ -150,6 +150,12 @@ describe('damage', () => {
     }
     expect(dmg.frontDamage).toBeGreaterThan(D.frontPullAbove);
     expect(car.mods.steerOffset).toBe(D.steerPullRad); // pulls right (toward the damage)
+    // Easy handling: the same wreck drives straight.
+    car.easy = true;
+    dmg.beginTick();
+    dmg.collect(f, 0.95, 0, 0.31);
+    dmg.processHits();
+    expect(car.mods.steerOffset).toBe(0);
     for (let i = 0; i < 40; i++) {
       dmg.beginTick();
       dmg.collect(D.damageThresholdN + 1000 / D.k, 0, -1, 0);

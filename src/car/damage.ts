@@ -290,7 +290,8 @@ export class CarDamage {
   private applyMods(): void {
     const m = this.vehicle.mods;
     m.topSpeedMul = this.parts.hood.state === 'detached' ? D.hoodDetachedTopSpeedMul : 1;
-    m.steerOffset = this.frontDamage > D.frontPullAbove ? D.steerPullRad * (this.pullSide < 0 ? -1 : 1) : 0;
+    // Bent steering turns the car ~50 deg in 4 s hands-off: only in Sport handling.
+    m.steerOffset = !this.vehicle.easy && this.frontDamage > D.frontPullAbove ? D.steerPullRad * (this.pullSide < 0 ? -1 : 1) : 0;
     m.engineMul = 1 - D.engineMaxLoss * this.engineDamage;
   }
 

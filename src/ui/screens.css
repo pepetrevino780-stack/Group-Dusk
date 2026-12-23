@@ -143,6 +143,7 @@ table.contracts tr.miss { opacity: 0.7; }
 .gd-btn.swatch { width: 48px; min-width: 48px; height: 48px; padding: 0; background: var(--sw, #888); border-color: #1a1030; font-size: 14px; }
 .gd-btn.swatch.sel, .gd-btn.alt.swatch.sel { background: var(--sw, #888); border-color: var(--ui-ink); box-shadow: 0 0 0 3px var(--ui-cyan); }
 .gd-btn.swatch.sel::after { content: '✓'; color: var(--ui-ink); text-shadow: 0 0 3px #1a1030, 0 0 2px #1a1030; font-size: 20px; }
+.num-box { width: 2.6em; height: 52px; box-sizing: border-box; background: #0a0618; color: #fff4e0; border: 3px solid #ffb040; -webkit-user-select: text; user-select: text; }
 .num { font-family: 'DSEG7', monospace; font-size: 1.6em; min-width: 2.2em; text-align: center; }
 .items { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; }
 .items > p { grid-column: 1 / -1; }

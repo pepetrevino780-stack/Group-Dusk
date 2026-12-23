@@ -9,6 +9,8 @@ import type { Biome, Surface } from '../types';
 import { BIOME_TREES, treeVisible, type TreeKind } from './decoration';
 import type { StagePhysics } from './stagePhysics';
 import { buildRoadside } from './roadside';
+import { buildBoundary } from './boundary';
+import { BoundaryVisual } from './boundaryVisual';
 import { RoadsideVisual } from './roadsideVisual';
 import { hIndex } from './terrain';
 
@@ -340,12 +342,14 @@ export function buildStageVisual(scene: THREE.Scene, st: StagePhysics, treeDensi
   });
 
   const roadside = new RoadsideVisual(group, buildRoadside(st), biome, treeDensity);
+  const boundary = new BoundaryVisual(group, buildBoundary(st));
   scene.add(group);
   return {
     group,
     roadside,
     dispose() {
       roadside.dispose();
+      boundary.dispose();
       scene.remove(group);
       group.traverse((o) => {
         if (o instanceof THREE.InstancedMesh) o.dispose();

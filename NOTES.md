@@ -858,3 +858,12 @@ rays use membership CAR / filter WORLD.
   leaves / sand / snow in the air. Rivals' clouds are thinner and vanish near the camera.
 - Reverse goes to 49-69 km/h by car.
 - Medal times were NOT re-measured: nitro and grip make them easier. Needs human playtests.
+
+### Track limits (2026-12-23, requested by the owner)
+- Red and white tape runs 11 m beyond the road edge on every stage (`CONFIG.boundary`,
+  `stage/boundary.ts` pure, `stage/boundaryVisual.ts`). Past 12 m the player goes back to the last
+  checkpoint (reason `offTrack`); from 6 m the HUD says "TURN BACK TO THE ROAD". The limit is
+  measured to the nearest road of any part of the stage, so there is never a reset without a line.
+- Rivals keep the old 40 m limit (`race.offTrackM`), as does the player after the finish.
+- Bent steering after heavy front damage (`damage.steerPullRad`) only applies in Sport handling.
+- Garage: changing an option keeps the scroll position; the race number can be typed.

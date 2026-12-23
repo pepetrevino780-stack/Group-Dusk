@@ -568,7 +568,7 @@ export class RaceSession {
     if (e.respawned) {
       this.damage.snapHanging();
       this.deps.rig.snap();
-      this.hud.showRespawn();
+      this.hud.showRespawn(this.race.lastRespawnReason === 'offTrack');
       this.coDriver.reset(this.race.progress.s - 1);
       if (this.race.lastRespawnReason === 'autoRight' && this.opts.autoRightPenaltyS > 0 && !this.finished) {
         if (!this.hooks.onWreck()) this.applyPenalty();
@@ -839,6 +839,7 @@ export class RaceSession {
     const scale = this.timeFx.update(dt);
     const v = this.vehicle;
     this.visual.updateFromVehicle(v, alpha);
+    this.hud.setLimitWarning(this.race.running && this.race.limitEdge > CONFIG.boundary.warnM);
     this.visual.setBrake((this.gated.brake > 0.05 && v.speed > -0.5) || this.gated.handbrake);
     this.damageVisual.update(alpha);
     for (let i = 0; i < this.opponents.length; i++) {

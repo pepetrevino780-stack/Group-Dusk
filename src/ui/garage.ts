@@ -38,6 +38,20 @@ function rating(st: CarSetup): string {
   return `CLASS ${performanceClass(r)} · ${r}`;
 }
 
+/** Rebuild the open page after a change, keeping the scroll position and the focused button. */
+function refresh(app: App, next: Screen, keepFocus = true): void {
+  const page = (): HTMLElement | null => document.querySelector<HTMLElement>('.gd-screen .gd-page');
+  const controls = (el: HTMLElement | null): HTMLElement[] => Array.from(el?.querySelectorAll<HTMLElement>('button, input') ?? []);
+  const old = page();
+  const top = old?.scrollTop ?? 0;
+  const at = controls(old).findIndex((c) => c === document.activeElement);
+  app.router.show(next);
+  const now = page();
+  const f = keepFocus && at >= 0 ? controls(now)[at] : undefined;
+  if (f && !(f as HTMLButtonElement).disabled) f.focus({ preventScroll: true });
+  if (now) now.scrollTop = top;
+}
+
 /** Store a look for a car and refresh the preview. */
 function setLook(app: App, carId: CarId, look: CarLook): void {
   const st = app.save.data.setups[carId];
@@ -126,7 +140,7 @@ function carsTab(app: App, body: HTMLElement): void {
       if (owned && s.selectedCar !== id) {
         s.selectedCar = id;
         app.save.save();
-        app.router.show(garage(app, 'cars'));
+        refresh(app, garage(app, 'cars'), false);
       }
     }, { alt: id !== s.selectedCar, cls: id === s.selectedCar ? 'card wide current' : 'card wide' });
     b.addEventListener('focus', () => showInfo(id));
@@ -143,7 +157,7 @@ function carsTab(app: App, body: HTMLElement): void {
       app.audio.uiPurchase();
       app.coinsChanged();
       app.save.saveNow();
-      app.router.show(garage(app, 'cars'));
+      refresh(app, garage(app, 'cars'), false);
     }, { alt: short > 0, disabled: short > 0, cls: 'small-btn', title: short > 0 ? `${short} more coins needed` : `Buy the ${getCarDef(id).name}` });
     buy.addEventListener('focus', () => showInfo(id));
     button(row, app.adsOn ? '▶ TRY (AD)' : 'TRY IT', async () => {
@@ -178,7 +192,7 @@ function upgradesTab(app: App, body: HTMLElement): void {
       app.audio.uiPurchase();
       app.coinsChanged();
       app.save.saveNow();
-      app.router.show(garage(app, 'upgrades'));
+      refresh(app, garage(app, 'upgrades'));
     }, { alt: true, disabled: cost === null || s.coins < cost, cls: 'small-btn' });
   }
   h('h3', '', 'CHASSIS UPGRADE GOES TO', body);
@@ -187,7 +201,7 @@ function upgradesTab(app: App, body: HTMLElement): void {
     const b = button(ch, c === 'armour' ? 'ARMOUR (LESS DAMAGE)' : 'LIGHT (LESS MASS)', () => {
       st.chassisChoice = c;
       app.save.save();
-      app.router.show(garage(app, 'upgrades'));
+      refresh(app, garage(app, 'upgrades'));
     }, { alt: st.chassisChoice !== c });
     if (st.chassisChoice === c) b.classList.add('sel');
   }
@@ -208,9 +222,9 @@ function paintTab(app: App, body: HTMLElement): void {
   const s = app.save.data;
   const id = s.selectedCar;
   const look = app.setupFor(id).look;
-  const redraw = (): void => app.router.show(garage(app, 'paint'));
+  const redraw = (): void => refresh(app, garage(app, 'paint'));
   const set = (patch: Partial<CarLook>): void => {
-    setLook(app, id, { ...look, ...patch });
+    setLook(app, id, { ...app.setupFor(id).look, ...patch });
     redraw();
   };
   const paints = CATALOGUE.filter((i) => i.category === 'paint').map((i) => ({ hex: i.value, owned: isOwned(s.shop, i.id), name: i.name }));
@@ -256,9 +270,39 @@ function paintTab(app: App, body: HTMLElement): void {
   }
   h('h3', '', 'RACE NUMBER', body);
   const num = h('div', 'gd-row', '', body);
-  button(num, '−', () => set({ raceNumber: (look.raceNumber + 99) % 100 }), { alt: true, cls: 'opt' });
-  h('span', 'num', String(look.raceNumber), num);
-  button(num, '+', () => set({ raceNumber: (look.raceNumber + 1) % 100 }), { alt: true, cls: 'opt' });
+  // Changed in place: no page rebuild while clicking or typing.
+  const box = h('input', 'num num-box', '', num);
+  box.type = 'text';
+  box.inputMode = 'numeric';
+  box.maxLength = 2;
+  box.autocomplete = 'off';
+  box.setAttribute('aria-label', 'Race number, 0 to 99');
+  let shown = look.raceNumber;
+  box.value = String(shown);
+  const setNumber = (n: number): void => {
+    if (n === shown) return;
+    shown = n;
+    setLook(app, id, { ...app.setupFor(id).look, raceNumber: n });
+  };
+  const step = (by: number): void => {
+    setNumber((shown + by + 100) % 100);
+    box.value = String(shown);
+  };
+  const minus = button(num, '−', () => step(-1), { alt: true, cls: 'opt', title: 'Lower number' });
+  num.insertBefore(minus, box);
+  button(num, '+', () => step(1), { alt: true, cls: 'opt', title: 'Higher number' });
+  h('span', 'small', 'CLICK THE NUMBER TO TYPE', num);
+  box.addEventListener('focus', () => box.select());
+  box.addEventListener('input', () => {
+    box.value = box.value.replace(/\D/g, '');
+    if (box.value !== '') setNumber(Number(box.value));
+  });
+  box.addEventListener('blur', () => (box.value = String(shown)));
+  box.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') box.blur();
+    // The menu uses W A S D, P and the arrows; keep typing keys here (up / down still move on).
+    if (e.key !== 'Escape' && e.key !== 'ArrowUp' && e.key !== 'ArrowDown') e.stopPropagation();
+  });
   pick('livery', 'LIVERY', look.liveryId, (v) => set({ liveryId: v }), true);
   button(body, 'GET MORE IN THE SHOP', () => app.router.show(shop(app, 'catalogue')), { alt: true });
 }
@@ -357,7 +401,7 @@ export function shop(app: App, tab: ShopTab): Screen {
       app.banners.acquire(); // banner screens: garage, upgrades, shop (section 13.10)
       tabs(panel, [['featured', 'FEATURED'], ['catalogue', 'CATALOGUE'], ['earned', 'EARNED']], tab, (t) => app.router.show(shop(app, t)));
       const body = h('div', 'tab-body items', '', panel);
-      const redraw = (): void => app.router.show(shop(app, tab));
+      const redraw = (): void => refresh(app, shop(app, tab));
       if (tab === 'featured') {
         h('p', 'muted small', `New picks every day (UTC). ${Math.round(CONFIG.shop.featuredDiscount * 100)}% off, and one can be yours free once a day.`, body);
         for (const it of featuredItems(app.day)) itemTile(app, body, it, redraw, true);

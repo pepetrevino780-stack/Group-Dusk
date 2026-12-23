@@ -638,7 +638,7 @@ export const CONFIG = {
     finishBrake: 0.5, // brake applied automatically after the finish line
     finishStopSpeed: 1.5, // below this (m/s) the handbrake holds the car instead (no reversing)
     fallThroughM: 3, // safety net: respawn if the chassis is this far under the terrain
-    offTrackM: 40, // respawn at the last gate when this far beyond the road edge
+    offTrackM: 40, // rivals, and the player after the finish: respawn when this far beyond the road edge
     aiStuckS: 2.5, // AI only: respawn after this long nearly stopped (section 13.6)
     aiStuckSpeed: 1.0,
   },
@@ -769,6 +769,24 @@ export const CONFIG = {
     flame: { max: 260, nitroRate: 55, size: 0.5, life: 0.13, minRpm: 0.72, chance: 0.6, jet: { lengthM: 2.3, radiusM: 0.2 } },
     passM: 5.5, // a rival passing this close whooshes
     passMinRel: 3,
+  },
+  /** Track limits (stage/boundary.ts): cross the tape and you go back to the last checkpoint. */
+  boundary: {
+    edgeM: 11, // the line runs this far beyond the road edge
+    resetM: 12, // the player goes back once the car's centre is this far out (fully across)
+    warnM: 6, // "turn back" from here on
+    searchM: 40,
+    foldM: 0.3,
+    stepM: 2,
+    joinM: 9, // wider gaps are left open
+    chunkM: 160, // one draw call per this much line
+    tapeY: [0.62, 0.98], // striped tape: bottom, top (m above ground)
+    lineHalfM: 0.22, // painted line on the ground
+    stripeM: 1.5,
+    postEveryM: 8,
+    postH: 1.1,
+    colorA: 0xff2f45,
+    colorB: 0xfff4e0,
   },
   /** Roadside dressing (stage/roadside.ts): visual only. */
   roadside: {

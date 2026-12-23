@@ -3,7 +3,9 @@
 import { CONFIG } from '../config';
 import type { Vehicle, Pose } from '../car/vehicle';
 import { GateTracker, type GateResult } from '../stage/checkpoints';
+import { trackLimitEdge } from '../stage/boundary';
 import { ProgressTracker } from '../stage/progress';
+import { makeRoadHit } from '../stage/roadIndex';
 import { makePose, type StagePhysics } from '../stage/stagePhysics';
 import { terrainHeightAt } from '../stage/terrain';
 import { ticksToMs } from './medals';
@@ -41,6 +43,9 @@ export class RaceState {
   /** Total fall-through safety-net respawns (should stay 0; logged by tests). */
   fallCount = 0;
   lastRespawnReason: RespawnReason = 'manual';
+  /** Metres past the edge of the nearest road (track limits). */
+  limitEdge = 0;
+  private readonly limitHit = makeRoadHit();
   private readonly hits = new Int32Array(MAX_HITS);
   private hitCount = 0;
 
@@ -78,6 +83,7 @@ export class RaceState {
     this.hitCount = 0;
     this.fallCount = 0;
     this.stuckTicks = 0;
+    this.limitEdge = 0;
     copyPose(this.stage.spawn, this.respawnPose);
     this.progress.reset(this.stage.data.spawnIndex);
     this.clearEvents();
@@ -145,7 +151,8 @@ export class RaceState {
     const ground = terrainHeightAt(this.stage.terrain, p.x, p.z);
     const fell = p.y < ground - CONFIG.race.fallThroughM;
     const lost = p.y < this.stage.terrain.minH - CONFIG.stage.killBelowM;
-    const offTrack = this.progress.edge > CONFIG.race.offTrackM;
+    this.limitEdge = trackLimitEdge(this.progress, this.stage.index, p.x, p.z, this.limitHit);
+    const offTrack = this.phase === 'running' ? this.limitEdge > CONFIG.boundary.resetM : this.progress.edge > CONFIG.race.offTrackM;
     if (this.stuckTicksMax > 0 && this.phase === 'running') {
       this.stuckTicks = Math.abs(v.speed) < CONFIG.race.aiStuckSpeed ? this.stuckTicks + 1 : 0;
     }
@@ -164,6 +171,7 @@ export class RaceState {
     v.respawn(this.respawnPose);
     this.stuckTicks = 0;
     this.progress.update(v.currPos.x, v.currPos.z);
+    this.limitEdge = this.progress.edge;
     this.events.respawned = true;
   }
 }
