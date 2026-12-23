@@ -87,6 +87,10 @@ export class Hud {
   private readonly limitMsg: HTMLDivElement;
   private limitOn = false;
   private draftOn = false;
+  private readonly catchMsg: HTMLDivElement;
+  private catchOn = false;
+  private readonly dmgBox: HTMLDivElement;
+  private readonly dmgFx: HTMLDivElement;
   private readonly nitroBox: HTMLDivElement;
   private readonly nitroFill: HTMLElement;
   private nitroStep = -1;
@@ -156,6 +160,24 @@ export class Hud {
     this.hintEl = el('div', 'panel hint', this.root);
     this.call = el('div', 'call', this.root);
     this.draftMsg = el('div', 'draft', this.root, 'SLIPSTREAM');
+    this.catchMsg = el('div', 'catch', this.root, '▲ CATCH-UP BOOST');
+    this.dmgBox = el('div', 'panel dmg', this.root);
+    // Top view, nose up: our own simple outline.
+    this.dmgBox.insertAdjacentHTML(
+      'afterbegin',
+      `<svg viewBox="0 0 64 112" aria-hidden="true">
+        <rect x="7" y="22" width="7" height="18" rx="2" class="tyre"/><rect x="50" y="22" width="7" height="18" rx="2" class="tyre"/>
+        <rect x="7" y="76" width="7" height="18" rx="2" class="tyre"/><rect x="50" y="76" width="7" height="18" rx="2" class="tyre"/>
+        <path d="M14 12H50V101H14Z" class="body"/>
+        <path data-p="bumperF" d="M14 3Q32 -1 50 3L51 10H13Z"/>
+        <path data-p="hood" d="M16 13H48L46 40H18Z"/>
+        <path d="M18 43H46L43 53H21Z" class="glass"/><rect x="21" y="55" width="22" height="24" class="roof"/><path d="M21 81H43L46 90H18Z" class="glass"/>
+        <path data-p="doorL" d="M12 44L18 46V78L12 80Z"/><path data-p="doorR" d="M52 44L46 46V78L52 80Z"/>
+        <path data-p="bumperR" d="M13 102H51L50 109Q32 112 14 109Z"/>
+        <path data-p="engine" d="M26 19H38V23H42V31H38V34H26V31H22V23H26Z"/>
+      </svg>`,
+    );
+    this.dmgFx = el('div', 'fx', this.dmgBox, 'NO DAMAGE');
     this.limitMsg = el('div', 'limit', this.root, 'TURN BACK TO THE ROAD');
     this.respawnMsg = el('div', 'panel respawn', this.root, 'RESPAWNED AT LAST CHECKPOINT');
     const pause = el('button', 'gd-btn alt hud-pause', this.root, 'II');
@@ -205,6 +227,23 @@ export class Hud {
     this.hintEl.textContent = text;
     this.hintEl.classList.toggle('on', text !== '');
     this.hintUntil = this.clock + seconds;
+  }
+
+  /** Part levels 0 (fine) .. 4 (nearly gone), 5 = torn off; engine damage 0..1; effect lines. */
+  setDamage(parts: Readonly<Record<string, number>>, engine: number, effects: readonly string[]): void {
+    for (const p of Array.from(this.dmgBox.querySelectorAll<SVGElement>('[data-p]'))) {
+      const id = p.dataset['p'] ?? '';
+      p.setAttribute('class', `d${id === 'engine' ? Math.min(4, Math.ceil(engine * 5 - 0.25)) : (parts[id] ?? 0)}`);
+    }
+    this.dmgFx.replaceChildren();
+    for (const t of effects) el('div', '', this.dmgFx, t);
+    this.dmgBox.classList.toggle('hurt', engine > 0.05 || Object.values(parts).some((v) => v > 0));
+  }
+
+  setCatchUp(on: boolean): void {
+    if (on === this.catchOn) return;
+    this.catchOn = on;
+    this.catchMsg.classList.toggle('on', on);
   }
 
   /** Close to the track limits. */

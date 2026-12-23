@@ -2,7 +2,8 @@
 // races fill the grid behind the named rival. Same stage = same field, every attempt.
 import { CONFIG } from '../config';
 import { Rng, hashString } from '../core/rng';
-import { CAR_IDS, type CarId, type CarLook, type TyreType } from '../types';
+import { KIT_PARTS, KIT_SLOTS } from '../car/kit';
+import { CAR_IDS, type CarId, type CarKit, type CarLook, type TyreType } from '../types';
 import { defaultSetup } from '../car/setup';
 import type { Rival } from './challenge';
 import type { CarSetup } from '../types';
@@ -20,7 +21,7 @@ const PAINT: ReadonlyArray<readonly [string, string]> = [
   ['#f7f3ea', '#1f3a6b'], ['#ff5a8a', '#fff4e0'], ['#30384f', '#ffb04a'], ['#4aa3df', '#fff4e0'], ['#a33a2a', '#ffd166'],
 ];
 const LIVERIES = [null, 'livery-stripes', 'livery-band', 'livery-split', 'livery-hoops', 'livery-sunset'] as const;
-const RIMS = ['rim-classic', 'rim-star', 'rim-mesh', 'rim-dish', 'rim-twin'] as const;
+const RIMS = ['rim-classic', 'rim-star', 'rim-mesh', 'rim-dish', 'rim-twin', 'rim-tri', 'rim-wire'] as const;
 
 export interface FieldEntry {
   rival: Rival;
@@ -44,6 +45,17 @@ export interface FieldOptions {
   cars?: readonly CarId[];
   /** Names already taken. */
   taken?: readonly string[];
+}
+
+/** A few bolt-on parts, so two rivals in the same car do not look the same. */
+function rivalKit(seed: number): CarKit {
+  const rng = new Rng((seed ^ 0x51ed27) >>> 0);
+  const kit: CarKit = {};
+  for (const { id } of KIT_SLOTS) {
+    const opts = KIT_PARTS.filter((p) => p.slot === id && p.price > 0);
+    if (rng.chance(0.4)) kit[id] = rng.pick(opts).opt;
+  }
+  return kit;
 }
 
 /** Rival cars, fastest first (they start in this order). */
@@ -74,6 +86,7 @@ export function buildField(o: FieldOptions): FieldEntry[] {
       rimId: rng.pick(RIMS),
       rimColor: rng.chance(0.3) ? '#ffd166' : '#d9d9d9',
       raceNumber: rng.int(2, 99),
+      kit: rivalKit(base + i * 131),
     };
     out.push({
       rival: {

@@ -243,6 +243,9 @@ export class App {
     update();
   }
 
+  /** Called when the coin displays refresh (finish screen goal). */
+  onWallet: (() => void) | null = null;
+
   /** Register a coin display; refreshed by coinsChanged(). */
   wallet(el: HTMLElement): void {
     for (const e of this.walletEls) if (!e.isConnected) this.walletEls.delete(e);
@@ -263,6 +266,7 @@ export class App {
   private refreshWallets(): void {
     for (const el of this.walletEls) if (!el.isConnected) this.walletEls.delete(el);
     for (const el of this.walletEls) el.textContent = `◆ ${this.save.data.coins.toLocaleString('en-US')}`;
+    this.onWallet?.();
   }
 
   /** True while a stage is running and not paused (no achievement toasts, no ads). */
@@ -307,7 +311,22 @@ export class App {
 
   // ---------------------------------------------------------------- navigation
 
+  /** Nitro is ready to be fitted: every way out of a race leads to the garage first. */
+  get nitroDue(): boolean {
+    const s = this.save.data;
+    return !s.nitro && s.races >= CONFIG.nitro.unlockRaces;
+  }
+
+  showNitro(): void {
+    this.music.play('menu');
+    void menus.openNitro(this);
+  }
+
   showMain(): void {
+    if (this.nitroDue) {
+      this.showNitro();
+      return;
+    }
     this.leaveDriveView();
     this.music.play('menu');
     this.checkAchievements('menu'); // before the menu is built (it shows the count)
@@ -551,6 +570,7 @@ export class App {
         recordGhosts: (plan.mode === 'career' || plan.mode === 'timeAttack') && !plan.testDrive,
         opponents,
         raceLine,
+        nitro: s.nitro || plan.testDrive,
         damageStart,
         autoRightPenaltyS: plan.mode === 'challenge' ? CONFIG.challenge.autoRightPenaltyS : 0,
         opponentClass,
@@ -610,6 +630,10 @@ export class App {
   restart(): void {
     const s = this.session;
     if (!s) return;
+    if (s.finished && this.nitroDue) {
+      this.leaveRace(true);
+      return;
+    }
     this.endCinematic();
     this.finishModal = null;
     this.router.closeModal();
@@ -635,7 +659,8 @@ export class App {
     this.menuCamInit = false;
     if (this.stage) this.rc.setBiome(this.stage.params.def.biome, this.stage.params.night ?? 0);
     this.music.play('menu');
-    (plan?.back ?? (() => this.showMain()))();
+    if (this.nitroDue) this.showNitro();
+    else (plan?.back ?? (() => this.showMain()))();
     if (fromFinish) void this.midgame();
   }
 
@@ -667,6 +692,7 @@ export class App {
     const def: StageDef = plan.params.def;
     let applied: AppliedResult | null = null;
     if (!plan.testDrive) {
+      s.races++;
       switch (plan.mode) {
         case 'career':
         case 'timeAttack':

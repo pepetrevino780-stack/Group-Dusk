@@ -5,7 +5,8 @@ import type { CarId, DamagePart } from '../types';
 import { getCarDef } from './carDefs';
 
 export type LampStyle = 'rect' | 'round' | 'quad' | 'slim';
-export type Trait = 'rack' | 'louvres' | 'snorkel' | 'bullbar' | 'bed' | 'vents' | 'grille' | 'splitter' | 'spare';
+export type Trait = 'rack' | 'louvres' | 'snorkel' | 'bullbar' | 'bed' | 'vents' | 'grille' | 'splitter' | 'spare'
+  | 'aero' | 'skirtColour' | 'skirtBlade' | 'diffuser' | 'flaps' | 'ducts' | 'lightBar' | 'roofScoop';
 
 /** Shape parameters per car (silhouette only; physics dims come from CONFIG.cars). */
 export interface Silhouette {
@@ -16,8 +17,8 @@ export interface Silhouette {
   roof: number; // roof height (chassis space)
   noseDrop: number; // how much the nose slopes down
   tailUp: number;
-  wing: 0 | 1 | 2; // none / lip / big wing
-  flares: 'round' | 'box'; // rolled arches or bolted-on box arches
+  wing: 0 | 1 | 2 | 3; // none / lip / big wing / two decks
+  flares: 'round' | 'box' | 'wide'; // rolled arches or bolted-on box arches
   lamps: LampStyle;
   lightPod: 0 | 2 | 4; // extra round lamps on the nose
   scoop: boolean;
@@ -26,7 +27,7 @@ export interface Silhouette {
 
 // Eight original shapes in the style of the reference pack: chunky 80s boxes, round lamps, wings.
 export const SIL: Record<CarId, Silhouette> = {
-  comet: { cabinFront: 0.35, cabinRear: -1.55, wsRun: 0.5, rearRun: 0.42, roof: 0.72, noseDrop: 0.08, tailUp: 0, wing: 1, flares: 'round', lamps: 'round', lightPod: 2, scoop: false, traits: ['grille'] },
+  comet: { cabinFront: 0.35, cabinRear: -1.55, wsRun: 0.5, rearRun: 0.42, roof: 0.72, noseDrop: 0.08, tailUp: 0, wing: 0, flares: 'round', lamps: 'round', lightPod: 0, scoop: false, traits: ['grille'] },
   vagn: { cabinFront: 0.4, cabinRear: -1.92, wsRun: 0.45, rearRun: 0.12, roof: 0.76, noseDrop: 0.05, tailUp: 0, wing: 0, flares: 'round', lamps: 'rect', lightPod: 4, scoop: false, traits: ['rack', 'grille', 'spare'] },
   lucciola: { cabinFront: 0.72, cabinRear: -0.75, wsRun: 0.68, rearRun: 0.22, roof: 0.6, noseDrop: 0.15, tailUp: 0.03, wing: 1, flares: 'box', lamps: 'slim', lightPod: 0, scoop: false, traits: ['louvres', 'vents'] },
   mule: { cabinFront: 0.55, cabinRear: -0.62, wsRun: 0.4, rearRun: 0.1, roof: 0.86, noseDrop: 0.03, tailUp: 0, wing: 0, flares: 'box', lamps: 'round', lightPod: 4, scoop: true, traits: ['bed', 'snorkel', 'bullbar', 'grille', 'spare'] },

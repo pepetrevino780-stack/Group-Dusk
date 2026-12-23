@@ -29,7 +29,7 @@ it('stuck trace', async () => {
       const st = rig.stage;
       const px = lastX, pz = lastZ;
       const near: string[] = [];
-      for (const b of [...st.rocks, ...st.bales, ...st.posts]) { const d = Math.hypot(b.x - px, b.z - pz); if (d < 6) near.push(`box d${d.toFixed(1)} h${(b.hx*2).toFixed(1)}x${(b.hz*2).toFixed(1)} y${b.y.toFixed(1)}`); }
+      for (const b of [...st.rocks, ...st.bales]) { const d = Math.hypot(b.x - px, b.z - pz); if (d < 6) near.push(`box d${d.toFixed(1)} h${(b.hx*2).toFixed(1)}x${(b.hz*2).toFixed(1)} y${b.y.toFixed(1)}`); }
       const T = st.trees; for (let i = 0; i < T.count; i++) { const d = Math.hypot((T.pos[i*3] ?? 0) - px, (T.pos[i*3+2] ?? 0) - pz); if (d < 6) near.push(`tree d${d.toFixed(1)} edge${(T.edgeDist[i] ?? 0).toFixed(1)}`); }
       console.log('  near', near.join(' | '));
       hist.length = 0;

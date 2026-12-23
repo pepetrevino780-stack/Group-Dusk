@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { CONFIG } from '../config';
 import type { CarId, CarLook } from '../types';
+import { kitKey } from '../car/kit';
 import { CarVisual } from '../car/carVisual';
 import { getCarDef } from '../car/carDefs';
 
@@ -69,13 +70,16 @@ export class GaragePreview {
     this.scene.add(this.ring);
   }
 
+  private kit = '';
+
   /** Show a car (rebuilt when the model changes, otherwise just its look). */
   setCar(carId: CarId, look: CarLook): void {
-    if (this.car && this.car.carId === carId) {
+    if (this.car && this.car.carId === carId && this.kit === kitKey(look.kit)) {
       this.car.applyLook(look);
       return;
     }
     this.car?.dispose();
+    this.kit = kitKey(look.kit);
     this.car = new CarVisual(carId, look);
     const w = getCarDef(carId).wheels[0];
     const groundY = w ? w.pos.y - w.restLength - w.radius : -0.6;

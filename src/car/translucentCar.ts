@@ -20,7 +20,7 @@ export class TranslucentCar {
 
   constructor(setup: CarSetup, name = 'ghost') {
     const look = setup.look;
-    this.built = buildCarModel(setup.carId, look.rimId, look.rimScale);
+    this.built = buildCarModel(setup.carId, look.rimId, look.rimScale, look.kit);
     this.colorMat = new THREE.MeshStandardMaterial({
       color: look.primary,
       emissive: new THREE.Color(look.secondary),

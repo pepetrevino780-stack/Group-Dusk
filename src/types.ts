@@ -39,6 +39,10 @@ export interface CarSetup {
   look: CarLook;
 }
 
+export type KitSlot = 'flares' | 'front' | 'skirts' | 'rear' | 'wing' | 'hood' | 'lights' | 'roof';
+/** Bolt-on body parts (car/kit.ts); a missing slot is stock. */
+export type CarKit = Partial<Record<KitSlot, string>>;
+
 export interface CarLook {
   primary: string; // '#rrggbb'
   secondary: string; // '#rrggbb'
@@ -50,6 +54,7 @@ export interface CarLook {
   decalIds: string[];
   raceNumber: number; // 0..99
   liveryId: string | null;
+  kit?: CarKit;
 }
 
 export interface StageDef {

@@ -16,7 +16,7 @@ import { terrainHeightAt } from '../../stage/terrain';
 import { ticksToMs } from '../medals';
 import type { CarSetup, InputState } from '../../types';
 import { DustFx } from '../../fx/dust';
-import { rubberBand } from './pack';
+import { catchUp, rubberBand } from './pack';
 import { behindAssist, biorhythm, type Rival } from '../challenge';
 import type { AutoDriver, CarKinematics } from './driver';
 import type { KinematicRunner } from './kinematic';
@@ -45,6 +45,8 @@ export interface OpponentOptions {
   ghost: boolean;
   /** Part of a pack: eases off when far ahead, pushes when far behind. */
   rubber?: boolean;
+  /** May use nitro (default yes). */
+  nitro?: boolean;
   /** Dust density (0 = no dust). */
   dust?: number;
   /** Grid slot (start pose). */
@@ -219,7 +221,7 @@ export class Opponent {
    * Before world.step. raceTicks: the race timer; running: after GO; player: the player's
    * position and progress (bubble + hidden assist); fullSlots: may this car use full physics.
    */
-  fixedUpdate(running: boolean, raceTicks: number, playerPos: THREE.Vector3, playerU: number, fullSlot: boolean): void {
+  fixedUpdate(running: boolean, raceTicks: number, playerPos: THREE.Vector3, playerU: number, fullSlot: boolean, leaderU = playerU): void {
     const tS = raceTicks * STEP;
     // Speed multiplier: biorhythm (+ the hidden tier 1-2 assist when far ahead). v ~ sqrt(mu).
     const ahead = this.u - playerU;
@@ -230,6 +232,10 @@ export class Opponent {
     const grip = biorhythm(this.o.gripUse * (1 + this.assist), tS);
     let speedMul = Math.sqrt(grip / this.o.gripUse);
     if (this.o.rubber) speedMul *= rubberBand(ahead);
+    // Behind the leader: the same engine help the player gets.
+    const help = running && !this.finished && !this.ghost ? catchUp(leaderU - this.u) : 0;
+    if (this.vehicle) this.vehicle.mods.catchUp = help;
+    if (this.mode !== 'full') speedMul *= 1 + CONFIG.catchUp.vmaxAdd * 0.5 * help;
     // Bubble with hysteresis.
     if (this.vehicle && !this.finished) {
       const dist = this.position.distanceTo(playerPos);
@@ -254,7 +260,7 @@ export class Opponent {
       this.driver.speedCap = this.cap;
       this.driver.update(k, STEP, this.input);
       // Nitro on the straights: off the line, and to stay in the fight.
-      this.input.boost = running && !this.finished && this.input.throttle > 0.9 && this.cap === Infinity && v.nitro > (v.boosting ? 0.35 : 0.7) && ahead < 15 && Math.abs(this.curvAhead) < 0.006;
+      this.input.boost = this.o.nitro !== false && running && !this.finished && this.input.throttle > 0.9 && this.cap === Infinity && v.nitro > (v.boosting ? 0.35 : 0.7) && ahead < 15 && Math.abs(this.curvAhead) < 0.006;
       if (!running) {
         this.input.throttle = 0;
         this.input.brake = 0;

@@ -9,7 +9,7 @@ import type { Screen } from './router';
 import { button, h, medalIcon } from './dom';
 import { formatTime } from '../game/medals';
 import { BIOMES, CAREER_IDS, LOOP_IDS, careerStages, findStage, getStage } from '../stage/stages';
-import { medalPoints, stageUnlocked, unlockText } from '../game/progression';
+import { carPrice, nextCar, medalPoints, stageUnlocked, unlockText } from '../game/progression';
 import { applyChallenge, progressView } from '../game/results';
 import { TIERS, challengeRace, offerHelp, raceId, raceUnlocked, ladderComplete } from '../game/challenge';
 import { dailyCar, dailyParamsFor, dailyRallyBestKey, dailyRecordId, dailyTyre, rallyFinished } from '../game/daily';
@@ -27,6 +27,16 @@ export async function openGarage(app: App, tab: 'cars' | 'upgrades' | 'paint'): 
 export async function openShop(app: App, tab: 'featured' | 'catalogue' | 'earned'): Promise<void> {
   const m = await loadChunk(app, () => import('./garage'));
   if (m) app.router.show(m.shop(app, tab));
+}
+/** The forced stop where nitro is bought. If the chunk cannot load, nitro is fitted anyway. */
+export async function openNitro(app: App): Promise<void> {
+  const m = await loadChunk(app, () => import('./garage'));
+  if (m) app.router.show(m.nitroShop(app));
+  else {
+    app.save.data.nitro = true;
+    app.save.save();
+    app.showMain();
+  }
 }
 async function loadChunk<T>(app: App, load: () => Promise<T>): Promise<T | null> {
   try {
@@ -72,7 +82,13 @@ export function mainMenu(app: App): Screen {
     enter(root) {
       const s = app.save.data;
       const top = h('div', 'gd-topbar', '', root);
-      button(top, `★ ${unlockedCount(s)}/${ACHIEVEMENTS.length}`, () => app.router.show(achievements(app)), { alt: true, cls: 'back', title: 'Achievements' }).setAttribute('aria-label', 'Achievements');
+      const got = unlockedCount(s);
+      const ab = button(top, '', () => app.router.show(achievements(app)), { alt: true, cls: 'back ach-bar', title: 'Achievements' });
+      ab.setAttribute('aria-label', `Achievements: ${got} of ${ACHIEVEMENTS.length}`);
+      h('span', '', `★ ACHIEVEMENTS  ${got}/${ACHIEVEMENTS.length}`, ab);
+      h('i', '', '', h('div', 'bar', '', ab)).style.width = `${(100 * got) / ACHIEVEMENTS.length}%`;
+      const nextUp = ACHIEVEMENTS.find((a) => !a.hidden && !s.achievements.includes(a.id));
+      if (nextUp) h('small', '', `NEXT: ${nextUp.desc}  ◆ ${nextUp.reward}`, ab);
       h('div', 'spacer', '', top);
       const wallet = h('div', 'wallet', '', top);
       app.wallet(wallet);
@@ -90,7 +106,8 @@ export function mainMenu(app: App): Screen {
       button(col, 'DAILY', () => app.router.show(daily(app)), { alt: true });
       button(col, 'CHALLENGE', () => app.router.show(challengeLadder(app)), { alt: true });
       button(col, 'TIME ATTACK', () => app.router.show(timeAttack(app)), { alt: true });
-      button(col, 'GARAGE', () => void openGarage(app, 'cars'), { alt: true });
+      const goal = nextCar(s.ownedCars);
+      button(col, goal && s.coins >= carPrice(goal) ? 'GARAGE · NEW CAR READY' : 'GARAGE', () => void openGarage(app, 'cars'), { alt: true });
       button(col, 'SHOP', () => void openShop(app, 'featured'), { alt: true });
       button(col, 'SETTINGS', () => app.router.show(settings(app, () => app.showMain(), false)), { alt: true });
       h('div', 'muted small', `${medalPoints(s.medals)} medals · ${s.ownedCars.length}/${CAR_IDS.length} cars`, col);
@@ -111,6 +128,7 @@ export function achievements(app: App): Screen {
       const got = new Set(s.achievements);
       const sum = h('div', 'ach-summary', '', panel);
       h('b', '', `${unlockedCount(s)} / ${ACHIEVEMENTS.length} unlocked`, sum);
+      h('i', '', '', h('div', 'bar', '', sum)).style.width = `${(100 * unlockedCount(s)) / ACHIEVEMENTS.length}%`;
       h('span', 'muted small', 'Hidden ones show as ??? until you find them.', sum);
       const list = h('div', 'ach-list', '', panel);
       // Unlocked first, then the rest in list order.

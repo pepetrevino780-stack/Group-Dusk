@@ -1,7 +1,7 @@
 // Phase 6 pure modules: economy, shop, daily, challenge, unlocks, ad policy, SaveData v2.
 import { describe, expect, it } from 'vitest';
 import { CONFIG } from '../src/config';
-import { addCoins, nextUpgradeCost, performanceClass, performanceRating, stageReward, trySpend, upgradeCost } from '../src/game/economy';
+import { addCoins, nextUpgradeCost, performanceClass, performanceRating, stageReward, trySpend, upgradeCost, nitroPrice } from '../src/game/economy';
 import { stockLevels, upgradeMultipliers } from '../src/car/upgrades';
 import { CAR_IDS, PART_IDS, type CarId, type Medal, type UpgradeLevels } from '../src/types';
 import { CATALOGUE, addAdProgress, adsRequiredFor, buyWithCoins, canClaimFree, claimFree, featuredItems, isOwned, priceToday, sanitizeLook, shopItem } from '../src/game/shop';
@@ -101,7 +101,7 @@ describe('shop', () => {
     expect(adsRequiredFor(800)).toBe(2);
     expect(adsRequiredFor(1500)).toBe(3);
     for (const it of CATALOGUE) {
-      expect(['paint', 'finish', 'rim', 'decal', 'livery']).toContain(it.category);
+      expect(['paint', 'finish', 'rim', 'decal', 'livery', 'body']).toContain(it.category);
       expect(it.priceCoins).toBeLessThanOrEqual(1500);
     }
     expect(new Set(CATALOGUE.map((i) => i.id)).size).toBe(CATALOGUE.length);
@@ -299,7 +299,7 @@ describe('unlocks', () => {
     const prices = CAR_IDS.map(carPrice);
     expect(prices[0]).toBe(0);
     for (let i = 1; i < prices.length; i++) expect(prices[i]!).toBeGreaterThan(prices[i - 1]!);
-    expect(newlyAffordable(['comet'], 800, 1700)).toEqual(['vagn', 'lucciola']);
+    expect(newlyAffordable(['comet'], 700, 1700)).toEqual(['vagn', 'lucciola']);
     expect(newlyAffordable(['comet', 'vagn'], 800, 1700)).toEqual(['lucciola']);
   });
 
@@ -408,7 +408,7 @@ describe('results', () => {
     const r1 = applyStageResult(s, def, def.medalTimesMs.silver - 1, []);
     expect(r1.medal).toBe('silver');
     expect(r1.improved).toBe(true);
-    expect(r1.coins).toBe(50 + 50);
+    expect(r1.coins).toBe(50 + 50 + CONFIG.economy.firstFinishCoins);
     const r2 = applyStageResult(s, def, def.medalTimesMs.silver + 100, []); // slower: no PB, no bonus
     expect(r2.improved).toBe(false);
     expect(r2.coins).toBe(50);
@@ -416,13 +416,45 @@ describe('results', () => {
     const r3 = applyStageResult(s, def, def.medalTimesMs.gold - 1, []);
     expect(r3.coins).toBe(50 + 50); // gold bonus 100 minus the silver bonus already paid
     expect(doubleCoins(s, r3)).toBe(100);
-    expect(s.coins).toBe(100 + 50 + 100 + 100);
+    expect(s.coins).toBe(100 + CONFIG.economy.firstFinishCoins + 50 + 100 + 100);
     // Podium in Career pays on top; a car that just became affordable is announced, not given.
     s.coins = carPrice('vagn') - 100;
     const r4 = applyStageResult(s, def, def.medalTimesMs.gold + 5000, [], 1);
     expect(r4.coins).toBe(50 + (CONFIG.economy.placeCoins[0] ?? 0));
     expect(r4.newCars).toEqual(['vagn']);
     expect(s.ownedCars).toEqual(['comet']);
+  });
+
+  it('the first new car comes after 2-4 races', () => {
+    const races = ['forest-01', 'forest-02', 'desert-01', 'forest-03'];
+    const need = (medal: 'bronze' | 'silver' | 'gold', place: number, achievements: number): number => {
+      const s = defaultSave();
+      s.coins += achievements;
+      for (let k = 0; k < races.length; k++) {
+        const def = getStage(races[k] ?? '').def;
+        applyStageResult(s, def, def.medalTimesMs[medal] - 1, [], place);
+        if (k === 1) s.coins -= nitroPrice(s.coins); // the forced nitro stop
+        if (s.coins >= carPrice('vagn')) return k + 1;
+      }
+      return 99;
+    };
+    // Achievement coins of the very first races = one finish + Pinewood, + silver, + gold.
+    expect(need('bronze', 6, 100)).toBeLessThanOrEqual(4);
+    expect(need('silver', 2, 175)).toBe(3);
+    expect(need('gold', 1, 325)).toBe(2);
+  });
+
+  it('nitro: locked on a new save, always affordable, kept in the save', () => {
+    const s = defaultSave();
+    expect(s.nitro).toBe(false);
+    expect(nitroPrice(40)).toBe(40);
+    expect(nitroPrice(5000)).toBe(CONFIG.nitro.price);
+    s.nitro = true;
+    s.races = 7;
+    const back = parseSave(serializeSave(s));
+    expect(back.nitro).toBe(true);
+    expect(back.races).toBe(7);
+    expect(parseSave(JSON.stringify({ v: 2, bestMs: { 'forest-01': 40000, 'forest-02': 60000 } })).races).toBe(2);
   });
 
   it('loops keep the best lap', () => {

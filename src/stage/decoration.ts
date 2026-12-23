@@ -1,5 +1,5 @@
 // Decoration placement (CLAUDE.md section 10 step 5): Poisson-disk trees in a corridor along the
-// road, straw-bale barriers, gate posts. Pure data, deterministic from the stage seed.
+// road, straw-bale barriers. Pure data, deterministic from the stage seed.
 import { CONFIG } from '../config';
 import { Rng } from '../core/rng';
 import type { Biome } from '../types';
@@ -222,29 +222,6 @@ export function placeRocks(data: StageData, index: RoadIndex): Box[] {
       const hy = rng.range(R.heightM[0], R.heightM[1]) / 2;
       const yaw = Math.atan2(-(data.tan[i * 3 + 2] ?? 0), data.tan[i * 3] ?? 1) + rng.signed() * R.yawJitter;
       out.push({ x, y: ground + hy - R.sinkM, z, yaw, hx: R.lenM / 2, hy, hz });
-    }
-  }
-  return out;
-}
-
-/** Gate posts (left, right) for every gate plus the start line. */
-export function placeGatePosts(data: StageData, index: RoadIndex, samples: readonly number[]): Box[] {
-  const G = CONFIG.gates;
-  const out: Box[] = [];
-  const hit = makeRoadHit();
-  for (const i of samples) {
-    const w = data.width[i] ?? 0;
-    const rx = data.right[i * 3] ?? 0;
-    const rz = data.right[i * 3 + 2] ?? 1;
-    const rl = Math.hypot(rx, rz) || 1;
-    const yaw = Math.atan2(-(data.tan[i * 3 + 2] ?? 0), data.tan[i * 3] ?? 1);
-    for (const side of [-1, 1]) {
-      const off = side * (w / 2 + G.postOffsetM);
-      const x = (data.pos[i * 3] ?? 0) + (rx / rl) * off;
-      const z = (data.pos[i * 3 + 2] ?? 0) + (rz / rl) * off;
-      index.nearest(x, z, 50, hit);
-      const ground = hit.planeY - CONFIG.stage.roadAboveTerrainM - 0.3;
-      out.push({ x, y: ground + G.postH / 2, z, yaw, hx: G.postHalf, hy: G.postH / 2, hz: G.postHalf });
     }
   }
   return out;

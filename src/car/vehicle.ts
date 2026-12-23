@@ -47,6 +47,8 @@ export interface VehicleMods {
   steerOffset: number; // rad, + = pulls right
   /** Slipstream 0..1 (session): less drag, a little more shove. */
   draft: number;
+  /** Catch-up help 0..1 while behind the leader. */
+  catchUp: number;
 }
 
 const H = CONFIG.handling;
@@ -103,7 +105,7 @@ export class Vehicle {
   readonly cabin: RAPIER.Collider;
   readonly vc: RAPIER.DynamicRayCastVehicleController;
   readonly massKg: number;
-  readonly mods: VehicleMods = { topSpeedMul: 1, engineMul: 1, steerOffset: 0, draft: 0 };
+  readonly mods: VehicleMods = { topSpeedMul: 1, engineMul: 1, steerOffset: 0, draft: 0, catchUp: 0 };
   /** Whole-stage grip multiplier (ice). */
   readonly stageGripMul: number;
   readonly events: VehicleEvents = { landingImpact: 0, airTimeOnLand: 0, tookOff: false, autoRight: false, shifted: false };
@@ -264,7 +266,7 @@ export class Vehicle {
     const speed = vc.currentVehicleSpeed();
     this.speed = speed;
     const absV = Math.abs(speed);
-    const vmax = c.vmax * this.mul.topSpeed * this.mods.topSpeedMul * (1 + CONFIG.draft.vmaxAdd * c.perk.draft * this.mods.draft) * this.updateNitro(input, dt);
+    const vmax = c.vmax * this.mul.topSpeed * this.mods.topSpeedMul * (1 + CONFIG.draft.vmaxAdd * c.perk.draft * this.mods.draft) * (1 + CONFIG.catchUp.vmaxAdd * this.mods.catchUp) * this.updateNitro(input, dt);
     this.vmaxEff = vmax;
     this.throttle = input.throttle;
     this.brake = input.brake;
@@ -283,7 +285,7 @@ export class Vehicle {
     const perk = c.perk;
     const boostMul = this.boosting ? 1 + (CONFIG.nitro.engineMul - 1) * perk.nitroPower : 1;
     const launch = absV < perk.launchBelow ? perk.launch : 1;
-    const baseForce = boostMul * launch * c.engineForce * H.engineForceScale * this.mul.engine * this.mods.engineMul * (1 + CONFIG.draft.engineAdd * c.perk.draft * this.mods.draft);
+    const baseForce = boostMul * launch * c.engineForce * H.engineForceScale * this.mul.engine * this.mods.engineMul * (1 + CONFIG.draft.engineAdd * c.perk.draft * this.mods.draft) * (1 + CONFIG.catchUp.engineAdd * this.mods.catchUp);
     let engine = (this.boosting ? 1 : input.throttle) * baseForce * this.turboLag;
     if (speed >= vmax) engine = 0;
 
@@ -497,7 +499,7 @@ export class Vehicle {
     else {
       const slide = Math.abs(this.slideAngle) > (N.driftDeg * Math.PI) / 180 && this.speed > 8;
       const rate = slide ? N.driftRefill * p.driftNitro : this.mods.draft > 0.3 ? N.driftRefill : 1;
-      this.nitro = Math.min(1, this.nitro + (rate * dt) / N.refillS);
+      this.nitro = Math.min(1, this.nitro + (rate * (1 + (CONFIG.catchUp.nitroRefill - 1) * this.mods.catchUp) * dt) / N.refillS);
     }
     return this.boosting ? N.vmaxMul : 1;
   }

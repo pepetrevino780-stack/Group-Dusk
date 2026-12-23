@@ -49,7 +49,7 @@ it('pack', async () => {
           o.setPack(out.shift, out.cap);
         }
         o.savePrev();
-        o.fixedUpdate(true, t, o.position, o.u, true);
+        o.fixedUpdate(true, t, o.position, o.u, true, Math.max(...opp.map((q) => (q.finished ? 0 : q.u))));
       });
       pw.world.step(pw.eventQueue);
       opp.forEach((o, i) => {

@@ -867,3 +867,23 @@ rays use membership CAR / filter WORLD.
 - Rivals keep the old 40 m limit (`race.offTrackM`), as does the player after the finish.
 - Bent steering after heavy front damage (`damage.steerPullRad`) only applies in Sport handling.
 - Garage: changing an option keeps the scroll position; the race number can be typed.
+
+### Body shop, damage view, catch-up, coins (2026-12-23, requested by the owner)
+- **Body kit** (`car/kit.ts`): 8 slots of bolt-on parts, sold as shop items (category `body`), saved in
+  `CarLook.kit`. Looks only, no colliders. The Comet is now plain (no spots, no lip) so there is
+  something to build on. Garage: first press previews, second press buys. Rivals wear random parts.
+- **Damage view** (HUD, bottom left; top left on phones): part colours + what the damage costs.
+- **Catch-up** (`CONFIG.catchUp`, `mods.catchUp`): any car behind the leader, player or rival, gets up
+  to +30% engine, +10% top speed and faster nitro refill. No car is ever moved. Rivals in front slow
+  down less than before (`pack.rubberSlow` 5%, was 12%). Career times are helped by it too.
+- **Coins**: first finish of a stage pays 120 x tier; the first new car (800) comes after 2-4 races
+  (tested). The finish screen shows the next car and how far away it is.
+- Main menu and Achievements page have a progress bar.
+
+### Light gates and earned nitro (2026-12-23, requested by the owner)
+- **Checkpoints are light only** (`stage/gateVisual.ts`): the gate posts and banners are gone, and so
+  are their colliders (`tests/gates.test.ts`). Next gate glows, passed gates flash green.
+- **Nitro is bought**: after `nitro.unlockRaces` (2) finishes the finish screen, R and the menu all
+  lead to `nitroShop` (garage chunk); it cannot be skipped and never costs more than the player has.
+  Before that the player has no nitro and rivals do not use it either. Engine boost cut 1.75 -> 1.6.
+- First finish of a stage now pays 160 x tier, so the first new car still comes after 2-4 races.

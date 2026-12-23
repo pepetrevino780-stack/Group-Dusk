@@ -68,10 +68,12 @@ export const CONFIG = {
   },
   /** Nitro: a tank that empties while held and refills by itself, faster in slides and tows. */
   nitro: {
+    unlockRaces: 2, // after this many finishes the garage sells it (and the game takes you there)
+    price: 150,
     tankS: 2.6, // seconds of full boost
     refillS: 15,
     driftRefill: 2.4, // refill rate while sliding / slipstreaming
-    engineMul: 1.75,
+    engineMul: 1.6,
     vmaxMul: 1.16,
     minToStart: 0.08,
     driftDeg: 9,
@@ -114,7 +116,7 @@ export const CONFIG = {
       turbo: false, supercharged: false, lagS: 0, lagMin: 1, wheelX: 1.3, eraMul: 1.25,
       baseGrip: 1.56, gripFront: 0.98, gripRear: 0.95, driftMaxDeg: 20, rotation: 0.85, throttleRearLoss: 0.16, gravelMul: 1.02, brakeForce: 10200, handbrakeForce: 5600,
       comOffsetY: -0.1, comShiftX: 0, dims: { hx: 2.05, hy: 0.3, hz: 0.81 }, track: 0.79,
-      price: 900,
+      price: 800,
       perk: { name: 'Tank', text: 'Takes half the crash damage.', armour: 2, driftNitro: 1, nitroTank: 1, nitroPower: 1, launch: 1, launchBelow: 0, offroad: 1, draft: 1 },
       personality: 'Family wagon gone feral. Calm and planted.',
     },
@@ -588,12 +590,10 @@ export const CONFIG = {
     max: 10,
     sensorHalfX: 1.2,
     sensorHalfY: 4,
-    sensorMarginM: 10, // beyond the road edge each side (posts stand inside this)
+    sensorMarginM: 10, // beyond the road edge each side (the whole width inside the track limits)
     respawnLift: 1.0, // stored gate pose above the road (the vehicle adds handling.respawnLift)
-    postOffsetM: 3.2, // gate posts this far beyond the road edge (room to run wide)
-    postHalf: 0.18,
-    postH: 4.6,
-    bannerH: 0.9,
+    /** See-through light gates (stage/gateVisual.ts): no colliders at all. */
+    ghost: { edgeM: 1.4, heightM: 4.4, next: 0x2de2e6, start: 0xffb04a, finish: 0xffe27a, passed: 0x39ff9a, faint: 0.3, flashS: 0.6, nearFade: [2, 9], farFade: [240, 420] },
   },
   /** Stage colours per biome (two-tone low-poly, dusk-lit). Visual only. */
   stageLook: {
@@ -607,7 +607,6 @@ export const CONFIG = {
     },
     shoulderShade: 0.62, // vertex colour at the outer shoulder edge
     roadTexPx: [64, 256],
-    gate: { post: 0x2b1055, bannerA: 0xff8a3d, bannerB: 0x7b2869, finishA: 0xffffff, finishB: 0x15101f },
     bale: 0xe0b85a,
   },
   tutorial: {
@@ -678,6 +677,7 @@ export const CONFIG = {
   /** Coins, prices, rating (section 13.4). */
   economy: {
     finishCoins: 50,
+    firstFinishCoins: 160, // once per stage (x tierMul): the first new car comes after 2-4 races
     medalBonus: { none: 0, bronze: 25, silver: 50, gold: 100, author: 150 },
     placeCoins: [80, 50, 30], // Career, racing the pack: 1st, 2nd, 3rd (x tierMul)
     tierMul: [1, 2, 3],
@@ -743,17 +743,19 @@ export const CONFIG = {
     stuckM: 7,
     rubberFreeM: 25,
     rubberFullM: 110,
-    rubberSlow: 0.12,
+    rubberSlow: 0.05,
     rubberFast: 0.07,
   },
+  /** Catch-up: whoever is behind the leader (player or rival) gets more engine, nobody is moved. */
+  catchUp: { freeM: 15, fullM: 130, rise: 0.7, fall: 1.4, engineAdd: 0.3, vmaxAdd: 0.1, nitroRefill: 1.8 },
   /** Grids (game/field.ts). */
   field: {
     career: { high: 5, low: 3 }, // rivals on a Career stage, by quality
-    careerPace: [0.76, 0.95], // slowest .. fastest rival, grip use of the player's car
-    careerPacePerTier: 0.025,
+    careerPace: [0.79, 0.95], // slowest .. fastest rival, grip use of the player's car
+    careerPacePerTier: 0.015,
     challengeCars: [4, 5, 6, 6, 8], // cars on the grid per tier, player included
     challengeLowMax: 5,
-    fillerPace: [0.84, 0.95], // of the tier's own pace
+    fillerPace: [0.85, 0.95], // of the tier's own pace
     maxGripUse: 0.985,
     rowM: 7,
   },

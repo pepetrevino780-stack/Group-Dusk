@@ -186,7 +186,7 @@ describe('damage', () => {
     expect(rig.pw.world.impulseJoints.len()).toBe(joints0);
     expect(rig.system.debris.count).toBe(0);
     expect(dmg.list.every((p) => p.state === 'ok' && p.health === 100 && !p.body)).toBe(true);
-    expect(car.mods).toEqual({ topSpeedMul: 1, engineMul: 1, steerOffset: 0, draft: 0 });
+    expect(car.mods).toEqual({ topSpeedMul: 1, engineMul: 1, steerOffset: 0, draft: 0, catchUp: 0 });
     rig.dispose();
   });
 

@@ -81,6 +81,13 @@ export function carPrice(id: CarId): number {
   return CONFIG.cars[id].price;
 }
 
+/** The cheapest car still to buy (null: all owned). */
+export function nextCar(owned: readonly CarId[]): CarId | null {
+  let best: CarId | null = null;
+  for (const id of CAR_IDS) if (!owned.includes(id) && (best === null || carPrice(id) < carPrice(best))) best = id;
+  return best;
+}
+
 /** Cars you can afford now but could not before (finish screen). */
 export function newlyAffordable(owned: readonly CarId[], before: number, now: number): CarId[] {
   return CAR_IDS.filter((id) => !owned.includes(id) && carPrice(id) > before && carPrice(id) <= now);

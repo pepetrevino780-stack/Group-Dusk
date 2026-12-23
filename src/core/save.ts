@@ -1,6 +1,7 @@
 // Versioned SaveData (CLAUDE.md section 16). Pure: no Three.js / DOM imports.
 // migrate() validates every field: bad or missing values fall back to defaults; corrupt JSON
 // never crashes the game.
+import { cleanKit } from '../car/kit';
 import { CONFIG } from '../config';
 import { defaultLook, defaultSetup } from '../car/setup';
 import { defaultSettings, type Settings } from '../game/settings';
@@ -34,6 +35,10 @@ export interface SaveData {
   dailyRally: DailyRallyState | null;
   /** One-time UI hints already shown ('medalGrid', ...). */
   hints: string[];
+  /** Nitro bottle bought (offered after CONFIG.nitro.unlockRaces finishes). */
+  nitro: boolean;
+  /** Races finished, any mode but test drives. */
+  races: number;
 }
 
 export const SAVE_VERSION = 2;
@@ -62,6 +67,8 @@ export function defaultSave(isMobile = false, lowEnd = false): SaveData {
     lapBestMs: {},
     dailyRally: null,
     hints: [],
+    nitro: false,
+    races: 0,
   };
 }
 
@@ -107,7 +114,9 @@ function migrateLook(x: unknown, carId: CarId): CarLook {
   const d = defaultLook(carId);
   const o = obj(x);
   if (!o) return d;
+  const kit = cleanKit(o.kit);
   return {
+    ...(Object.keys(kit).length > 0 ? { kit } : {}),
     primary: typeof o.primary === 'string' && HEX.test(o.primary) ? o.primary : d.primary,
     secondary: typeof o.secondary === 'string' && HEX.test(o.secondary) ? o.secondary : d.secondary,
     finish: oneOf(o.finish, ['gloss', 'matte', 'metallic', 'pearl', 'chrome'] as const, d.finish),
@@ -241,6 +250,9 @@ export function migrate(raw: unknown, isMobile = false, lowEnd = false): SaveDat
     lapBestMs: record(o.lapBestMs, posNum),
     dailyRally: migrateRally(o.dailyRally, ownedCars),
     hints: strArray(o.hints, 32).slice(0, 64),
+    nitro: bool(o.nitro, false),
+    // Older saves have no counter: every stage with a time is one race.
+    races: int(o.races, Object.keys(record(o.bestMs, posNum)).length, 0, Number.MAX_SAFE_INTEGER),
   };
 }
 

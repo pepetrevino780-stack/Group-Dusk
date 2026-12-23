@@ -1,5 +1,6 @@
 // Shop catalogue + purchase rules (CLAUDE.md section 13.9). Pure: no Three.js / DOM.
 // Everything sold here is cosmetic: it only ever changes CarLook, never performance.
+import { KIT_PARTS } from '../car/kit';
 import { CONFIG } from '../config';
 import { Rng, hashString } from '../core/rng';
 import type { CarLook } from '../types';
@@ -7,7 +8,7 @@ import { trySpend } from './economy';
 
 const S = CONFIG.shop;
 
-export type ShopCategory = 'paint' | 'finish' | 'rim' | 'decal' | 'livery';
+export type ShopCategory = 'paint' | 'finish' | 'rim' | 'decal' | 'livery' | 'body';
 
 export interface ShopItem {
   id: string;
@@ -17,7 +18,7 @@ export interface ShopItem {
   priceCoins: number;
   /** Rewarded ads that unlock it instead of coins (1 <= 400, 2 <= 800, 3 <= 1500). */
   adsRequired: number;
-  /** paint: '#rrggbb'; finish: CarLook finish; rim/decal/livery: the look id. */
+  /** paint: '#rrggbb'; finish: CarLook finish; rim/decal/livery: the look id; body: 'slot:option'. */
   value: string;
   /** Earned items cannot be bought: they are rewards (shown in the "Earned" tab). */
   earnedBy?: string;
@@ -70,6 +71,8 @@ export const CATALOGUE: readonly ShopItem[] = [
   item('rim-twin', 'Twin 8', 'rim', 600, 'rim-twin'),
   item('rim-mesh', 'Mesh 10', 'rim', 700, 'rim-mesh'),
   item('rim-fan', 'Turbofan', 'rim', 0, 'rim-fan', 'Win Challenge tier 1'),
+  item('rim-tri', 'Tri Blade', 'rim', 400, 'rim-tri'),
+  item('rim-wire', 'Wire 20', 'rim', 550, 'rim-wire'),
   item('decal-star', 'Star', 'decal', 200, 'decal-star'),
   item('decal-bolt', 'Bolt', 'decal', 250, 'decal-bolt'),
   item('decal-sun', 'Dusk Sun', 'decal', 300, 'decal-sun'),
@@ -84,6 +87,7 @@ export const CATALOGUE: readonly ShopItem[] = [
   item('livery-hoops', 'Hoops', 'livery', 1200, 'livery-hoops'),
   item('livery-sunset', 'Sunset Fade', 'livery', 1500, 'livery-sunset'),
   item('livery-dusk', 'Group Dusk', 'livery', 0, 'livery-dusk', 'Win Challenge tier 4'),
+  ...KIT_PARTS.map((p) => item(`body-${p.slot}-${p.opt}`, p.name, 'body', p.price, `${p.slot}:${p.opt}`)),
 ];
 
 const BY_ID = new Map(CATALOGUE.map((i) => [i.id, i]));

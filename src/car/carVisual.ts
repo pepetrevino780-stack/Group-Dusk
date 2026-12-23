@@ -48,7 +48,7 @@ export class CarVisual {
   constructor(carId: CarId, look: CarLook, merged = false) {
     this.carId = carId;
     this.look = look;
-    this.built = buildCarModel(carId, look.rimId, look.rimScale);
+    this.built = buildCarModel(carId, look.rimId, look.rimScale, look.kit);
     this.root = this.built.root;
     const n = this.built.nodes;
     this.wheelNodes = [n.wheel_FL, n.wheel_FR, n.wheel_RL, n.wheel_RR];

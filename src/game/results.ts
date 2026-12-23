@@ -99,6 +99,7 @@ export function applyStageResult(s: SaveData, def: StageDef, timeMs: number, lap
   }
   const reward = stageReward(def.tier, r.prevMedal, r.medal);
   pay(s, r, 'Finish', reward.finish);
+  if (prev === undefined) pay(s, r, 'New stage', CONFIG.economy.firstFinishCoins * (CONFIG.economy.tierMul[def.tier - 1] ?? 1));
   pay(s, r, 'Medal bonus', reward.medalBonus);
   // Beating the pack pays too, every time.
   const E = CONFIG.economy;

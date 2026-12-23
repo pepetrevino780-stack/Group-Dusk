@@ -11,7 +11,7 @@ import { formatDelta, formatTime } from '../game/medals';
 import { challengeRace, TIERS } from '../game/challenge';
 import { dailyRallyBestKey, isDamaged, repair, repairAvailable } from '../game/daily';
 import { nextStageId } from '../stage/stages';
-import { stageUnlockedById } from '../game/progression';
+import { carPrice, nextCar, stageUnlockedById } from '../game/progression';
 import { progressView } from '../game/results';
 import { performanceClass, performanceRating } from '../game/economy';
 import { upgradeMultipliers } from '../car/upgrades';
@@ -316,10 +316,24 @@ export function finishScreen(app: App, plan: DrivePlan, r: RaceResult, a: Applie
         coinsEl.textContent = `${a.coinLines.map((l) => `${l.label} +${l.coins}`).join('  ·  ')}  =  ◆ ${a.coins * (doubled ? CONFIG.economy.rewardedCoinMul : 1)}`;
       };
       showCoins();
+      // What the coins are for: how close the next car is.
+      const goal = nextCar(s.ownedCars);
+      const goalEl = a && goal && !plan.testDrive ? h('div', 'fgoal', '', p) : null;
+      const showGoal = (): void => {
+        if (!goalEl || !goal) return;
+        const price = carPrice(goal);
+        const left = price - s.coins;
+        goalEl.classList.toggle('ready', left <= 0);
+        goalEl.replaceChildren();
+        h('span', '', left <= 0 ? `${app.carName(goal).toUpperCase()} IS READY TO BUY` : `NEXT CAR: ${app.carName(goal).toUpperCase()} · ◆ ${left.toLocaleString('en-US')} TO GO`, goalEl);
+        h('i', '', '', h('div', 'bar', '', goalEl)).style.width = `${Math.round(Math.min(1, s.coins / price) * 100)}%`;
+      };
+      showGoal();
+      app.onWallet = showGoal; // achievement coins arrive just after this screen opens
       if (plan.params.tutorial && plan.tutorial) h('div', 'ftip', 'Press R / ↻ to retry instantly and beat your time', p);
       const btns = h('div', 'fbtns', '', p);
       let primary: HTMLButtonElement | null = null;
-      const canRetry = plan.mode !== 'dailyRally';
+      const canRetry = plan.mode !== 'dailyRally' && !app.nitroDue;
       if (canRetry) primary = button(btns, app.mobile ? 'RETRY' : 'RETRY  [R]', () => app.restart());
       const next = nextAction(app, plan, r, a);
       if (next) {
@@ -339,6 +353,7 @@ export function finishScreen(app: App, plan: DrivePlan, r: RaceResult, a: Applie
             dbl.disabled = true;
             dbl.textContent = 'COINS DOUBLED';
             showCoins();
+            showGoal();
           }
         }, { alt: true });
         if (doubled) {
@@ -347,10 +362,12 @@ export function finishScreen(app: App, plan: DrivePlan, r: RaceResult, a: Applie
           dbl.textContent = 'COINS DOUBLED';
         }
       }
-      button(btns, 'MENU', () => app.leaveRace(true), { alt: true });
+      if (!app.nitroDue) button(btns, 'MENU', () => app.leaveRace(true), { alt: true });
       if (primary) primary.dataset['autofocus'] = '';
     },
-    exit() {},
+    exit() {
+      app.onWallet = null;
+    },
     back() {
       app.leaveRace(true);
     },
@@ -460,6 +477,7 @@ export function photoMode(app: App): Screen {
 
 function nextAction(app: App, plan: DrivePlan, r: RaceResult, a: AppliedResult | null): { label: string; go: () => void; primary: boolean } | null {
   const s = app.save.data;
+  if (app.nitroDue) return { label: 'NITRO UNLOCKED! GO GET IT', primary: true, go: () => app.leaveRace(false) };
   if (plan.testDrive) return null;
   if (plan.tutorial) {
     // Section 20: after the tutorial, show the medal grid once (with an arrow at forest-02).

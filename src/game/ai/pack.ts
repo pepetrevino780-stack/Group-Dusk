@@ -70,6 +70,12 @@ export function packMove(cars: readonly PackCar[], me: number, lineOff: number, 
   return out;
 }
 
+/** Catch-up boost 0..1 for a car this far behind the leader. */
+export function catchUp(behindM: number): number {
+  const C = CONFIG.catchUp;
+  return Math.max(0, Math.min(1, (behindM - C.freeM) / (C.fullM - C.freeM)));
+}
+
 /** Keeps the pack together: cars far in front ease off, cars far behind push a little. */
 export function rubberBand(aheadM: number): number {
   const m = Math.abs(aheadM) - K.rubberFreeM;
