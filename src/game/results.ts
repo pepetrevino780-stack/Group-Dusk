@@ -10,6 +10,7 @@ import { completeRallyStage, dailyRallyBestKey, rallyFinished, type CarDamageSna
 import { recordResult } from './challenge';
 import { grantEarned } from './shop';
 import { contractBonus, contractMet, type Contract } from './contracts';
+import { driftCoins } from './driftScore';
 import { cleanRun, leadCoins, type RunStats } from './runStats';
 
 export type GameMode = 'career' | 'timeAttack' | 'dailyRecord' | 'dailyRally' | 'challenge';
@@ -158,6 +159,8 @@ export function applyRunBonuses(s: SaveData, r: AppliedResult, run: RunStats, de
   const mul = E.tierMul[def.tier - 1] ?? 1;
   const before = s.coins;
   pay(s, r, `${Math.round(run.leadS)} s in 1st`, leadCoins(run.leadS) * mul);
+  const drift = driftCoins(run.driftPoints) * mul;
+  if (drift > 0) pay(s, r, `Drift ${run.driftPoints} pts`, drift);
   if (cleanRun(run)) pay(s, r, 'No crash', E.cleanCoins * mul);
   for (const id of newlyAffordable(s.ownedCars, before, s.coins)) if (!r.newCars.includes(id)) r.newCars.push(id);
 }

@@ -9,7 +9,7 @@ import { CATALOGUE, grantEarned, isOwned, type ShopItem, type ShopState } from '
 
 const R = CONFIG.rewards;
 
-export type GoalKind = 'races' | 'podium' | 'win' | 'lead' | 'clean' | 'gold' | 'jumps' | 'speed';
+export type GoalKind = 'races' | 'podium' | 'win' | 'lead' | 'clean' | 'gold' | 'jumps' | 'speed' | 'drift' | 'combo';
 
 export interface Goal {
   kind: GoalKind;
@@ -39,6 +39,8 @@ const POOL: ReadonlyArray<Omit<Goal, 'coins'> & { tier: 0 | 1 | 2 }> = [
   { kind: 'podium', target: 2, text: 'Finish in the top 3 twice', tier: 1 },
   { kind: 'lead', target: 20, text: 'Lead for 20 seconds in total', tier: 1 },
   { kind: 'speed', target: 1, text: 'Reach 150 km/h', tier: 1 },
+  { kind: 'drift', target: 10, text: 'Drift for 10 seconds in total', tier: 0 },
+  { kind: 'combo', target: 1, text: 'Chain 3 drifts in a row', tier: 1 },
   { kind: 'win', target: 1, text: 'Win a race', tier: 2 },
   { kind: 'gold', target: 1, text: 'Drive a gold medal time', tier: 2 },
   { kind: 'lead', target: 45, text: 'Lead for 45 seconds in total', tier: 2 },
@@ -83,6 +85,8 @@ export function countRace(s: { goals: GoalState; coins: number }, day: string, r
       : g.kind === 'podium' ? Number(real && r.place <= 3)
       : g.kind === 'win' ? Number(real && r.place === 1)
       : g.kind === 'lead' ? r.run.leadS
+      : g.kind === 'drift' ? Math.round(r.run.driftS * 10) / 10
+      : g.kind === 'combo' ? Number(r.run.driftCombo >= 3)
       : g.kind === 'speed' ? Number(r.run.topSpeedKmh >= 150)
       : Number(r.gold);
     st.progress[i] = Math.min(g.target, before + add);

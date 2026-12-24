@@ -2,6 +2,7 @@
 // cards, split delta (sign + arrow + colour, section 25), tacho arc with
 // gear and speed bottom right, countdown. DOM text is only written when the value changes.
 import './hud.css';
+import { DriftHud } from './driftHud';
 import { Minimap } from './minimap';
 import { CONFIG } from '../config';
 import type { PaceNote } from '../types';
@@ -66,6 +67,7 @@ export class Hud {
   private readonly splitValue: Text;
   private splitUntil = 0;
   readonly map: Minimap;
+  readonly drift: DriftHud;
   private readonly bonus: HTMLDivElement;
   private readonly bonusLead: Text;
   private readonly bonusCleanEl: HTMLSpanElement;
@@ -117,6 +119,7 @@ export class Hud {
     this.cpLabel = new Text(el('span', '', cp, 'CP'));
     this.cpValue = new Text(el('b', '', cp, '0/0'));
     this.map = new Minimap(this.root);
+    this.drift = new DriftHud(this.root);
     this.bonus = el('div', 'panel bonus', top);
     this.bonusLead = new Text(el('span', 'lead', this.bonus));
     this.bonusCleanEl = el('span', 'clean', this.bonus);

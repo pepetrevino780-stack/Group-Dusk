@@ -85,10 +85,12 @@ export function kitSilhouette(carId: CarId, kit: CarKit | undefined): Silhouette
   if (o('wing') !== 'stock') s.wing = ({ none: 0, lip: 1, big: 2, double: 3 } as const)[o('wing') as 'none'];
   if (o('hood') !== 'stock') {
     s.scoop = o('hood') === 'scoop';
+    traits.delete('ducts');
     if (o('hood') === 'ducts') traits.add('ducts');
   }
   if (o('lights') !== 'stock') {
     s.lightPod = o('lights') === 'pod2' ? 2 : o('lights') === 'pod4' ? 4 : 0;
+    traits.delete('lightBar');
     if (o('lights') === 'bar') traits.add('lightBar');
   }
   if (o('roof') !== 'stock') {

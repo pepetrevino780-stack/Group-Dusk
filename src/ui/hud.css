@@ -108,3 +108,18 @@
   .hud:not(.compact) .tacho { transform: scale(0.75); transform-origin: 100% 100%; }
   .hud:not(.compact) .nitro { width: 142px; bottom: calc(max(14px, env(safe-area-inset-bottom)) + 130px); }
 }
+.hud .drift-live { position: absolute; left: 0; top: 0; --c: #fff4e0; display: flex; flex-direction: column; align-items: center; gap: 4px; opacity: 0; transition: opacity 0.12s; will-change: transform; }
+.hud .drift-live.on { opacity: 1; }
+.hud .drift-live .rate { background: var(--c); color: #1a1030; font-size: 0.8em; letter-spacing: 0.08em; padding: 1px 8px; transform: skewX(-8deg); }
+.hud .drift-live .ring { --p: 0%; width: 3.5em; height: 3.5em; border-radius: 50%; display: grid; place-items: center; background: conic-gradient(var(--c) var(--p), #1a1030cc 0); box-shadow: 0 0 0 3px #1a1030; }
+.hud .drift-live .ring b { width: 2.05em; height: 2.05em; border-radius: 50%; display: grid; place-items: center; background: #1a1030; color: var(--c); font-size: 1.32em; font-variant-numeric: tabular-nums; }
+.hud .drift-live .pts { color: #fff; font-size: 1.02em; text-shadow: 2px 2px 0 #1a1030; font-variant-numeric: tabular-nums; }
+.hud .drift-live.bump .rate { animation: driftbump 0.25s ease-out; }
+@keyframes driftbump { 0% { transform: skewX(-8deg) scale(1.7); } 100% { transform: skewX(-8deg) scale(1); } }
+.hud .drift-stamp { position: absolute; transform: translate(-50%, -50%) rotate(-5deg); --c: #ffd166; display: flex; flex-direction: column; align-items: center; gap: 3px; opacity: 0; white-space: nowrap; pointer-events: none; }
+.hud .drift-stamp b { font-size: 1.9em; font-style: italic; color: var(--c); text-shadow: -2px -2px 0 #1a1030, 2px -2px 0 #1a1030, -2px 2px 0 #1a1030, 3px 3px 0 #1a1030; }
+.hud .drift-stamp span { background: #1a1030; color: #fff4e0; font-size: 0.86em; padding: 2px 9px; }
+.hud .drift-stamp.on { animation: driftstamp 1.35s ease-out forwards; }
+@keyframes driftstamp { 0% { opacity: 0; transform: translate(-50%, -50%) rotate(-14deg) scale(1.9); } 12% { opacity: 1; transform: translate(-50%, -50%) rotate(-5deg) scale(1); } 72% { opacity: 1; } 100% { opacity: 0; transform: translate(-50%, -120%) rotate(-3deg) scale(0.95); } }
+.hud .drift-chain { position: absolute; left: 50%; top: 15.5%; --p: 100%; transform: translateX(-50%) skewX(-8deg); padding: 3px 12px; font-size: 0.95em; letter-spacing: 0.08em; color: #1a1030; background: linear-gradient(90deg, #ffd166 var(--p), #7a6a48 0); opacity: 0; transition: opacity 0.2s; }
+.hud .drift-chain.on { opacity: 1; }

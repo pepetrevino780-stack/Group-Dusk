@@ -2,6 +2,7 @@
 // gates, splits, laps, finish) + PB / best-lap ghost record & playback + Challenge rivals + HUD +
 // tutorial + game-feel FX. Results are reported to the app (which updates the save); the session
 // itself only stores ghosts and the tutorial flag.
+import * as THREE from 'three';
 import { CONFIG } from '../config';
 import type { InputState, CarSetup, CarId, DamagePart } from '../types';
 import type { PhysicsWorld } from '../core/physics';
@@ -17,6 +18,8 @@ import { speedLevel, type CameraRig, type CameraTarget } from '../camera/cameras
 import { DustFx } from '../fx/dust';
 import { Skidmarks } from '../fx/skidmarks';
 import { CarFx } from '../fx/carFx';
+import { DriftFx } from '../fx/driftFx';
+import { DriftScore, driftRating } from './driftScore';
 import { Ambience } from '../fx/ambience';
 import { RaceLine, type LineSource } from '../stage/raceLine';
 import { WindStreaks } from '../fx/windStreaks';
@@ -173,6 +176,10 @@ export function gridPoses(d: StageData, n: number): Pose[] {
   return out;
 }
 
+const _screen = new THREE.Vector3();
+/** "How to drift" is shown at most this often per visit. */
+let driftHints = 3;
+
 export class RaceSession {
   readonly vehicle: Vehicle;
   readonly visual: CarVisual;
@@ -192,6 +199,8 @@ export class RaceSession {
   private readonly dust: DustFx;
   private readonly smoke: SmokeFx;
   private readonly carFx: CarFx;
+  private readonly driftFx: DriftFx;
+  private readonly drift = new DriftScore();
   private readonly streaks: WindStreaks;
   private readonly ambience2: Ambience;
   private readonly line: RaceLine | null = null;
@@ -272,6 +281,7 @@ export class RaceSession {
     this.dust.biome = stage.params.def.biome;
     this.smoke = new SmokeFx(rc.scene, density);
     this.carFx = new CarFx(rc.scene);
+    this.driftFx = new DriftFx(rc.scene, CONFIG.quality[deps.settings.quality].treeDensity);
     this.ambience2 = new Ambience(rc.scene, stage.params.def.biome, density);
     if (opts.raceLine) this.line = new RaceLine(rc.scene, d, opts.raceLine);
     this.streaks = new WindStreaks(rc.scene, density);
@@ -487,6 +497,7 @@ export class RaceSession {
       g.boost = false;
     }
     this.lastSteer = g.steer;
+    if (this.damage.events.maxForce > CONFIG.drift.score.crashN) v.breakDrift();
     v.fixedUpdate(g, step);
     this.damage.fixedUpdate();
     const ev = v.events;
@@ -580,6 +591,7 @@ export class RaceSession {
     rt.leading = this.hasRealRivals && this.leaderU <= this.playerU && !this.opponents.some((o) => !o.ghost && o.finished);
     rt.handbrake = this.gated.handbrake && this.race.running;
     if (!this.finished || e.finished) this.runStats.tick(rt);
+    this.scoreDrift(e.finished);
     if (e.gate >= 0) this.onGate(e.gate);
     if (e.finished) this.onPlayerFinish();
     if (e.respawned) {
@@ -595,6 +607,23 @@ export class RaceSession {
     this.onDamageEvents();
     this.skid.update(v);
     this.updateTutorial();
+  }
+
+  /** Points for held slides; the banner beside the car shows them. */
+  private scoreDrift(last: boolean): void {
+    const v = this.vehicle;
+    const d = this.drift;
+    if (!this.race.running && !last) return;
+    const off = v.wheelOffroad.filter((x) => x).length >= 3;
+    const r = d.tick(STEP, v.driftDir !== 0 && !last, (Math.abs(v.slideAngle) * 180) / Math.PI, Math.abs(v.speed), off, this.damage.events.maxForce > CONFIG.drift.score.crashN);
+    const st = this.runStats.stats;
+    st.driftPoints = d.total;
+    st.driftS = d.seconds;
+    st.driftCombo = d.bestCombo;
+    if (!r) return;
+    this.hud.drift.result(r);
+    if (r.kind === 'banked') this.deps.audio.overtake(true);
+    else if (r.kind === 'crash') this.deps.audio.overtake(false);
   }
 
   /** Smoothed acceleration, turn rate and road roughness for the camera; roadside posts. */
@@ -656,6 +685,10 @@ export class RaceSession {
 
   private onGate(gate: number): void {
     this.stage.visual.gates.pass(gate);
+    if (driftHints > 0 && this.drift.count === 0 && !this.tutorialActive && !this.finished && this.vehicle.easy) {
+      driftHints--;
+      this.hud.hint(this.deps.platform.isMobile() ? 'TURN + TAP HANDBRAKE TO DRIFT, KEEP THE GAS DOWN' : 'TURN + TAP SPACE TO DRIFT, KEEP THE GAS DOWN', 5);
+    }
     const race = this.race;
     const total = this.stage.physics.data.gates.length;
     this.hud.setCheckpoint(gate + 1, total, race.tracker.lap, this.stage.params.def.laps);
@@ -887,6 +920,18 @@ export class RaceSession {
     this.hud.setDraft(this.vehicle.mods.draft > 0.35 && !playerDone);
   }
 
+  /** Drift read-out next to the car. */
+  private showDrift(dt: number): void {
+    const d = this.drift;
+    const cam = this.deps.rc.camera;
+    const r = this.visual.root.position;
+    _screen.set(r.x, r.y + 1.1, r.z).project(cam);
+    const el = this.hud.root;
+    // On the outside of the slide, clear of the car
+    const side = this.vehicle.driftDir !== 0 ? -this.vehicle.driftDir : 0;
+    this.hud.drift.update(dt, d, ((_screen.x + 1) / 2) * el.clientWidth, ((1 - _screen.y) / 2) * el.clientHeight, side, driftRating(d.timeS));
+  }
+
   /** Returns the timeScale the loop should use next. */
   render(dt: number, alpha: number): number {
     const scale = this.timeFx.update(dt);
@@ -910,6 +955,7 @@ export class RaceSession {
     this.rankMap();
     this.dust.update(dt * scale, v);
     this.carFx.update(dt * scale, v, this.visual.built.sprung, this.visual.built.exhaust);
+    this.driftFx.update(dt * scale, v, this.drift);
     this.stage.visual.roadside.update(dt * scale, v.currPos);
     this.stage.visual.gates.update(dt * scale, this.race.tracker.next, this.race.phase !== 'countdown', this.finished);
     this.ambience2.update(dt * scale, this.deps.rc.camera.position);
@@ -949,6 +995,7 @@ export class RaceSession {
     hc.speed = v.speed;
     hc.gear = v.gear;
     hc.rpmNorm = v.rpmNorm;
+    this.showDrift(dt);
     this.hud.setTime(this.race.timeMs);
     this.hud.update(dt, hc, this.race.progress.s);
     const mv = this.mapView;
@@ -1064,6 +1111,9 @@ export class RaceSession {
     this.hud.setCheckpoint(0, this.stage.physics.data.gates.length, 0, this.stage.params.def.laps);
     this.hud.setLegacyGhost(this.ghost?.legacy ?? false);
     this.carFx.clear();
+    this.driftFx.clear();
+    this.drift.reset();
+    this.hud.drift.clear();
     this.visual.motion.reset();
     this.stage.visual.roadside.reset();
     this.stage.visual.gates.reset();
@@ -1130,6 +1180,7 @@ export class RaceSession {
     this.dust.dispose();
     this.smoke.dispose();
     this.carFx.dispose();
+    this.driftFx.dispose();
     this.ambience2.dispose();
     this.line?.dispose();
     this.streaks.dispose();

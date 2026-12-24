@@ -28,7 +28,16 @@ void main() {
   vec2 d = gl_PointCoord - 0.5;
   float r = dot(d, d) * 4.0;
   if (r > 1.0) discard;
+#ifdef CEL
+  // Three overlapping blobs make a lumpy outline; the lower side is a shade darker.
+  vec2 p = gl_PointCoord - 0.5;
+  float b = min(length(p - vec2(-0.13, 0.08)) - 0.3, min(length(p - vec2(0.15, 0.1)) - 0.27, length(p - vec2(0.02, -0.12)) - 0.32));
+  if (b > 0.0) discard;
+  float lit = min(length(p - vec2(-0.17, 0.01)) - 0.24, length(p - vec2(-0.02, -0.18)) - 0.25);
+  gl_FragColor = vec4(vColor.rgb * (lit < 0.0 ? 1.08 : 0.8), min(1.0, vColor.a * 1.5));
+#else
   gl_FragColor = vec4(vColor.rgb, vColor.a * (1.0 - r));
+#endif
   #include <fog_fragment>
 }`;
 
@@ -39,6 +48,8 @@ export interface ParticleOptions {
   gravity: number;
   /** Clouds closer to the camera than this fade out (m: gone .. full). */
   near?: readonly [number, number];
+  /** Cartoon puffs: crisp edge, lit from above in two tones. */
+  cel?: boolean;
 }
 
 export class Particles {
@@ -84,6 +95,7 @@ export class Particles {
     this.geo.setAttribute('aColor', this.colAttr);
     this.geo.setAttribute('aSize', this.sizeAttr);
     this.mat = new THREE.ShaderMaterial({
+      defines: o.cel ? { CEL: 1 } : {},
       vertexShader: vert,
       fragmentShader: frag,
       transparent: true,

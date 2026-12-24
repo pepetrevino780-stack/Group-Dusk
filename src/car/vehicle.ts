@@ -121,6 +121,14 @@ export class Vehicle {
   /** Nitro tank 0..1 and whether it is burning now. */
   nitro = 1;
   boosting = false;
+  /** Held drift: 0 = none, +1 / -1 = turning right / left. */
+  driftDir: -1 | 0 | 1 = 0;
+  driftS = 0;
+  /** Seconds left of the shove for a good exit. */
+  kickS = 0;
+  private driftV = 0;
+  private driftOutS = 0;
+  private driftLiftS = 0;
   private slideOkS = 0;
   /** Slide angle (rad): direction of travel vs nose. */
   slideAngle = 0;
@@ -266,7 +274,7 @@ export class Vehicle {
     const speed = vc.currentVehicleSpeed();
     this.speed = speed;
     const absV = Math.abs(speed);
-    const vmax = c.vmax * this.mul.topSpeed * this.mods.topSpeedMul * (1 + CONFIG.draft.vmaxAdd * c.perk.draft * this.mods.draft) * (1 + CONFIG.catchUp.vmaxAdd * this.mods.catchUp) * this.updateNitro(input, dt);
+    const vmax = c.vmax * this.mul.topSpeed * this.mods.topSpeedMul * (1 + CONFIG.draft.vmaxAdd * c.perk.draft * this.mods.draft) * (1 + CONFIG.catchUp.vmaxAdd * this.mods.catchUp) * this.updateNitro(input, dt) * (this.kickS > 0 ? CONFIG.drift.kickVmax : 1);
     this.vmaxEff = vmax;
     this.throttle = input.throttle;
     this.brake = input.brake;
@@ -285,7 +293,7 @@ export class Vehicle {
     const perk = c.perk;
     const boostMul = this.boosting ? 1 + (CONFIG.nitro.engineMul - 1) * perk.nitroPower : 1;
     const launch = absV < perk.launchBelow ? perk.launch : 1;
-    const baseForce = boostMul * launch * c.engineForce * H.engineForceScale * this.mul.engine * this.mods.engineMul * (1 + CONFIG.draft.engineAdd * c.perk.draft * this.mods.draft) * (1 + CONFIG.catchUp.engineAdd * this.mods.catchUp);
+    const baseForce = (this.kickS > 0 ? CONFIG.drift.kickEngine : 1) * boostMul * launch * c.engineForce * H.engineForceScale * this.mul.engine * this.mods.engineMul * (1 + CONFIG.draft.engineAdd * c.perk.draft * this.mods.draft) * (1 + CONFIG.catchUp.engineAdd * this.mods.catchUp);
     let engine = (this.boosting ? 1 : input.throttle) * baseForce * this.turboLag;
     if (speed >= vmax) engine = 0;
 
@@ -302,9 +310,11 @@ export class Vehicle {
     if (engine === 0 && brakeImpulse === 0) brakeImpulse = (H.rollingResistanceN * dt) / 4;
 
     // 5. handbrake + per-wheel forces and grip
-    const hb = input.handbrake;
     const E = CONFIG.easy;
     const easy = this.easy;
+    if (easy) this.updateDrift(input, dt);
+    const drifting = this.driftDir !== 0;
+    const hb = input.handbrake && !drifting;
     if (hb) this.slideOkS = E.driftHoldS;
     else this.slideOkS = Math.max(0, this.slideOkS - dt);
     const rearFix = easy ? Math.max(1, (c.gripFront * E.rearGripMin) / c.gripRear) : 1;
@@ -318,6 +328,7 @@ export class Vehicle {
       // Power oversteer: throttle on a rear-driven axle costs rear lateral grip.
       if (rear && w.driveShare > 0 && absV > H.throttleLossMinSpeed) grip *= 1 - c.throttleRearLoss * input.throttle * (easy ? E.throttleLossMul : 1);
       if (easy) grip *= E.grip * (rear ? rearFix : 1) * (this.wheelOffroad[i] ? E.offroadGrip : 1);
+      if (drifting) grip *= CONFIG.drift.grip;
       if (this.wheelOffroad[i]) grip *= c.perk.offroad;
       if (hb && rear) {
         f = 0;
@@ -402,10 +413,11 @@ export class Vehicle {
         const excess = Math.abs(beta) - (limit * Math.PI) / 180;
         if (excess > 0) tau += -Math.sign(beta) * excess * H.driftLimitK * this.massKg;
       }
+      if (drifting) tau = this.holdDrift(input, yawRate, ramp);
       _tmp.copy(_up).multiplyScalar(tau);
       this.addTorque(_tmp);
       // Help: the car goes where it points. Sideways speed is traded for forward speed.
-      if (easy && this.slideOkS <= 0) {
+      if (easy && !drifting && this.slideOkS <= 0) {
         const side = _lin.dot(_right);
         const f = side * this.massKg * E.alignPerS * ramp;
         _tmp.copy(_right).multiplyScalar(-f);
@@ -487,6 +499,62 @@ export class Vehicle {
       if (maxImp > 0 && Math.hypot(fi, si) >= maxImp * CONFIG.vehicleExtra.saturationRatio) slip += CONFIG.vehicleExtra.saturationSlipBonus;
       this.wheelSlip[i] = slip;
     }
+  }
+
+  /** Start, keep or end a held drift. */
+  private updateDrift(input: InputState, dt: number): void {
+    const D = CONFIG.drift;
+    this.kickS = Math.max(0, this.kickS - dt);
+    if (this.driftDir === 0) {
+      if (input.handbrake && this.speed > D.minSpeed && this.groundedCount >= 3 && Math.abs(input.steer) > D.minSteer) {
+        this.driftDir = input.steer > 0 ? 1 : -1;
+        this.driftS = this.driftOutS = this.driftLiftS = 0;
+        this.driftV = this.vel.length();
+      }
+      return;
+    }
+    this.driftS += dt;
+    const into = input.steer * this.driftDir;
+    const free = input.handbrake ? 0 : into < -0.3 ? dt / D.exitS : into < 0.1 ? dt / D.neutralS : -dt * 4;
+    this.driftOutS = Math.max(0, this.driftOutS + free);
+    this.driftLiftS = input.throttle > 0.2 || this.boosting || input.handbrake ? 0 : this.driftLiftS + dt;
+    if (this.speed < D.endSpeed || input.brake > 0.5 || this.driftOutS >= 1 || this.driftLiftS > D.liftS || this.airTime > 0.35) this.endDrift(input.throttle > 0.2);
+  }
+
+  /** Straighten up. A held drift pays with a shove forward. */
+  private endDrift(kick: boolean): void {
+    const D = CONFIG.drift;
+    if (kick) for (let i = 0; i < 3; i++) if (this.driftS >= (D.kickAfterS[i] ?? 9)) this.kickS = D.kickS[i] ?? 0;
+    this.driftDir = 0;
+    this.driftS = 0;
+    this.slideOkS = 0;
+  }
+
+  /** A crash ends the slide without a reward. */
+  breakDrift(): void {
+    if (this.driftDir !== 0) this.endDrift(false);
+  }
+
+  /** Forces of a held drift; returns the yaw torque. Uses _lin, _fwd, _right, _up of this tick. */
+  private holdDrift(input: InputState, yawRate: number, ramp: number): number {
+    const D = CONFIG.drift;
+    const dir = this.driftDir;
+    const k = (Math.max(-1, Math.min(1, input.steer * dir)) + 1) / 2;
+    const v = Math.max(4, _lin.length());
+    const lat = lerp(D.latMin, D.latMax, k * k * 0.4 + k * 0.6) * ramp;
+    // Toward the inside of the corner, square to the direction of travel.
+    _tmp.copy(_up).cross(_lin).normalize().multiplyScalar(-dir * lat * this.massKg);
+    // The gas holds the entry speed.
+    if (input.throttle > 0.2) {
+      const want = Math.max(0, Math.min(D.holdAcc, (this.driftV * D.keepSpeed - v) * 3));
+      _tmp.addScaledVector(_lin, (want * this.massKg) / v);
+    }
+    this.addForce(_tmp);
+    const beta = Math.atan2(_lin.dot(_right), Math.abs(_lin.dot(_fwd)));
+    const deg = lerp(D.angleMin, D.angleMax, k) + (input.handbrake ? D.angleHand : 0);
+    const target = -dir * ((deg * Math.PI) / 180) * Math.min(1, this.driftS / D.rampS);
+    const travel = (-dir * lat) / v;
+    return (travel - (beta - target) * D.angleGain - yawRate) * D.yawGain * this.massKg * ramp;
   }
 
   /** Burn / refill the nitro tank. Returns the top-speed factor. */
@@ -589,6 +657,9 @@ export class Vehicle {
     this.slideOkS = 0;
     this.slideAngle = 0;
     this.boosting = false;
+    this.driftDir = 0;
+    this.driftS = 0;
+    this.kickS = 0;
     this.wheelSlip.fill(0);
     this.captureCurrent();
     this.savePrev();

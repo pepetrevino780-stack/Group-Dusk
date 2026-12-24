@@ -81,6 +81,7 @@ export const CATALOGUE: readonly ShopItem[] = [
   item('decal-palm', 'Palm', 'decal', 400, 'decal-palm'),
   item('decal-wings', 'Wings', 'decal', 600, 'decal-wings'),
   item('decal-crown', 'Crown', 'decal', 0, 'decal-crown', 'Win Challenge tier 5'),
+  item('livery-plain', 'Plain Paint', 'livery', 0, 'livery-plain'),
   item('livery-stripes', 'Twin Stripes', 'livery', 800, 'livery-stripes'),
   item('livery-band', 'Side Band', 'livery', 600, 'livery-band'),
   item('livery-split', 'Split Tone', 'livery', 1000, 'livery-split'),

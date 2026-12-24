@@ -14,6 +14,8 @@ export const FACTORY_COLORS: Record<CarId, { primary: string; secondary: string 
   kaze: { primary: '#2a2438', secondary: '#ff6f91' },
 };
 
+const FACTORY_RIMS: Record<CarId, string> = { comet: '#f4f2ee', vagn: '#d9d9d9', lucciola: '#d9d9d9', mule: '#f4f2ee', ferro: '#c9a24a', blitz: '#f4f2ee', zero: '#f4f2ee', kaze: '#c9a24a' };
+
 export function defaultLook(carId: CarId): CarLook {
   const c = FACTORY_COLORS[carId];
   return {
@@ -21,7 +23,7 @@ export function defaultLook(carId: CarId): CarLook {
     secondary: c.secondary,
     finish: 'gloss',
     rimId: 'rim-classic',
-    rimColor: '#d9d9d9',
+    rimColor: FACTORY_RIMS[carId],
     rimScale: 1,
     tint: 1,
     decalIds: [],

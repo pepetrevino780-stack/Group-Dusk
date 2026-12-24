@@ -19,6 +19,10 @@ export interface RunStats {
   handbrakeUses: number;
   /** Seconds in 1st place against real rivals. */
   leadS: number;
+  /** Drifts: points, seconds, best chain. */
+  driftPoints: number;
+  driftS: number;
+  driftCombo: number;
   /** Part states, filled in at the finish. */
   hood: PartState;
   partsDetached: number;
@@ -47,6 +51,9 @@ export function newRunStats(): RunStats {
     autoRights: 0,
     handbrakeUses: 0,
     leadS: 0,
+    driftPoints: 0,
+    driftS: 0,
+    driftCombo: 0,
     hood: 'ok',
     partsDetached: 0,
     partsDamaged: 0,

@@ -912,3 +912,23 @@ rays use membership CAR / filter WORLD.
   reflection map (`render/renderer.ts`). The driver and seats (`interior`) hide in the in-car camera.
   Cost, same scenes before/after: +25-47% triangles, +8-10% draw calls, CPU frame time unchanged.
   GPU time on real phones is not measured.
+
+## Cars, third generation (24 Dec)
+
+- Every car has its own body in `car/bodySpec.ts` (profile, plan, flank folds, roof line, posts, arches,
+  lamp / tail / bumper kind): original shapes in the style of 80s and 90s rally cars, no real cars or
+  logos. `bodyShape.ts` turns it into surfaces (`deckY`, `sideZ`, `topY`, `hoodY`, `warpX` = lean and
+  bow of nose and tail), `carCabin.ts` builds the greenhouse, `carFaces.ts` noses, tails and bumpers as
+  strips along the outline, `parts.ts` bakes soft shading into the paint. Colliders are unchanged.
+- Liveries: 1024 px atlas, left and right drawn apart so text reads both ways; roof number, sun strip,
+  door plate, invented sponsors. No livery bought = the car's works colours; `livery-plain` is free.
+- Cost against the last version (same scenes): about 30% more triangles.
+
+## Drift
+
+- Easy handling only (`CONFIG.drift`). Handbrake + steering above 34 km/h starts a held slide
+  (`Vehicle.updateDrift` / `holdDrift`): steering sets angle (17-40 deg) and radius, the gas keeps the
+  entry speed. Opposite lock, hands off, lifting, braking or a jump ends it; 0.7 / 1.3 / 2.1 s earn a kick.
+- `game/driftScore.ts` (pure): rating, points, chain (only drifts of 0.7 s or more chain, so wiggling does
+  not pay), crash loses it, verge = scrappy. Coins capped per race. Two daily goals use it.
+- Physics version 3: older ghosts show as legacy. `npm run probe -- drift` measures every car.

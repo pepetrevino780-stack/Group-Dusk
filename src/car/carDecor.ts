@@ -1,4 +1,4 @@
-// Liveries, decals and the race number (section 13.9): one 512x512 canvas atlas per car instance,
+// Liveries, decals and the race number (section 13.9): one 1024x1024 canvas atlas per car instance,
 // drawn from the CarLook, mapped onto a few thin quads (body sides, doors, hood). Door / hood
 // quads are children of the door / hood nodes, so they hang and fly off with the panels.
 // Patterns are drawn in chassis coordinates, so side and door quads line up. Cosmetic only.
@@ -6,11 +6,15 @@ import * as THREE from 'three';
 import { CONFIG } from '../config';
 import type { CarId, CarLook } from '../types';
 import { getCarDef } from './carDefs';
-import { archTop, columns, crown, deckY, sideZ } from './bodyShape';
+import { archTop, deckY, folds, halfAt, hoodY, shellColumns, sideZ, warpX } from './bodyShape';
+import { BODY } from './bodySpec';
+import { kitSilhouette } from './kit';
+import { cabinShape } from './carCabin';
+import { paintShade } from './parts';
 import { SIL, carLayout } from './layout';
 import type { CarNodeName } from './carModel';
 
-const SIZE = 512;
+const SIZE = 1024;
 const D = CONFIG.decor;
 
 /** A canvas cell and the chassis-space rectangle it shows (x along the car, y up). */
@@ -23,57 +27,69 @@ interface Cell {
   x1: number;
   y0: number;
   y1: number;
+  /** Drawn the other way round (left side of the car). */
+  flip: boolean;
 }
 
 const INK = '#1a1030';
 const CREAM = '#fff4e0';
 
-const ROWS = 6;
+const ROWS = 4;
 
-/** Panel facing +Z (side = 1) or -Z (side = -1), cut around the wheel openings; UVs from an atlas
- *  cell. z = distance out from the body side; x, y are chassis coordinates; ox, oy, oz move the result into the parent's space. */
-function sidePanel(carId: CarId, x0: number, x1: number, y0: number, y1: number, z: number, side: number, c: Cell, mirror: boolean, ox = 0, oy = 0, oz = 0): THREE.BufferGeometry {
-  const xs = columns(carId, x0, x1);
+/** Panel on the car's right (side = 1) or left (-1), cut around the wheel arches; UVs from an atlas
+ *  cell. off = distance out from the body; ox, oy, oz: where the parent node sits. */
+function sidePanel(carId: CarId, x0: number, x1: number, y0: number, y1: number, off: number, side: number, c: Cell, ox = 0, oy = 0, oz = 0): THREE.BufferGeometry {
+  const xs = shellColumns(carId, x0, x1);
+  const wx = getCarDef(carId).cfg.wheelX;
   const pos: number[] = [];
   const uv: number[] = [];
+  const col: number[] = [];
   const idx: number[] = [];
+  const ys = folds(carId);
+  const n = ROWS + ys.length;
   xs.forEach((x, i) => {
-    const lo = Math.min(y1, Math.max(y0, archTop(carId, x) + D.archGapM));
+    const hi = Math.min(y1, deckY(carId, x) - BODY[carId].shoulder * 0.6);
+    const lo = Math.min(hi, Math.max(y0, archTop(carId, x) + D.archGapM));
     const f = (x - c.x0) / (c.x1 - c.x0);
-    const u = (c.px + (mirror ? 1 - f : f) * c.pw) / SIZE;
-    for (let j = 0; j <= ROWS; j++) {
-      const y = lo + ((y1 - lo) * j) / ROWS;
-      pos.push(x - ox, y - oy, side * (sideZ(carId, x, y) + z) - oz);
+    const u = (c.px + (c.flip ? 1 - f : f) * c.pw) / SIZE;
+    const rows = [...Array.from({ length: ROWS + 1 }, (_, j) => lo + ((hi - lo) * j) / ROWS), ...ys.map((y) => Math.min(hi, Math.max(lo, y)))].sort((a, b) => a - b);
+    for (const y of rows) {
+      const z = side * (sideZ(carId, x, y) + off);
+      pos.push(warpX(carId, x, y, z) - ox, y - oy, z - oz);
       uv.push(u, 1 - (c.py + ((c.y1 - y) / (c.y1 - c.y0)) * c.ph) / SIZE);
+      const k = paintShade(x, y, wx);
+      col.push(k, k, k);
     }
     if (i === 0) return;
-    for (let j = 0; j < ROWS; j++) {
-      const k = i * (ROWS + 1) + j;
-      const p = k - (ROWS + 1);
+    for (let j = 0; j < n; j++) {
+      const k = i * (n + 1) + j;
+      const p = k - (n + 1);
       if (side > 0) idx.push(p, k, k + 1, p, k + 1, p + 1);
       else idx.push(p, k + 1, k, p, p + 1, k + 1);
     }
   });
+  return finish(pos, uv, col, idx);
+}
+
+function finish(pos: number[], uv: number[], col: number[], idx: number[]): THREE.BufferGeometry {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
   g.setIndex(idx);
   g.computeVertexNormals();
   return g;
 }
 
-/** Panel facing up on the curved hood: x along the car, z across; y(x, z) = its height. */
-function topPanel(x0: number, x1: number, z0: number, z1: number, y: (x: number, z: number) => number, c: Cell): THREE.BufferGeometry {
+/** Panel on a curved top surface; at(u, v) = its points (u along the cell, v down it). */
+function topPanel(c: Cell, at: (u: number, v: number) => readonly [number, number, number]): THREE.BufferGeometry {
   const pos: number[] = [];
   const uv: number[] = [];
   const idx: number[] = [];
-  const n = 10;
+  const n = 11;
   for (let i = 0; i <= n; i++) {
     for (let j = 0; j <= n; j++) {
-      const x = x0 + ((x1 - x0) * i) / n;
-      const z = z0 + ((z1 - z0) * j) / n;
-      pos.push(x, y(x, z), z);
-      // u along +x (towards the nose), v along -z (left side of the car at the top of the cell).
+      pos.push(...at(i / n, j / n));
       uv.push((c.px + (c.pw * i) / n) / SIZE, 1 - (c.py + (c.ph * j) / n) / SIZE);
       if (i < n && j < n) {
         const k = i * (n + 1) + j;
@@ -81,12 +97,7 @@ function topPanel(x0: number, x1: number, z0: number, z1: number, y: (x: number,
       }
     }
   }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-  g.setIndex(idx);
-  g.computeVertexNormals();
-  return g;
+  return finish(pos, uv, new Array<number>(pos.length).fill(1), idx);
 }
 
 // ---------- glyphs (drawn centred at 0,0 in a unit box of size 1) ----------
@@ -196,76 +207,143 @@ function drawGlyph(ctx: CanvasRenderingContext2D, id: string, fill: string, ink:
   }
 }
 
-/** Livery pattern in chassis coordinates, painted into a cell. */
-function drawLivery(ctx: CanvasRenderingContext2D, c: Cell, liveryId: string | null, look: CarLook, L: number, yb: number, yBelt: number, top: boolean): void {
-  if (!liveryId) return;
+type Ctx = CanvasRenderingContext2D;
+
+/** Chassis -> canvas for one cell; the left side of the car reads the other way round. */
+interface Map2 { X: (x: number) => number; Y: (y: number) => number; k: number; dir: number }
+
+function mapOf(c: Cell): Map2 {
   const sx = c.pw / (c.x1 - c.x0);
   const sy = c.ph / (c.y1 - c.y0);
-  // chassis -> canvas: x grows to the right, y up (canvas y down).
-  const X = (x: number): number => c.px + (x - c.x0) * sx;
-  const Y = (y: number): number => c.py + (c.y1 - y) * sy;
-  const band = (ya: number, yb2: number, color: string): void => {
-    ctx.fillStyle = color;
-    ctx.fillRect(c.px, Y(yb2), c.pw, Y(ya) - Y(yb2));
+  return {
+    X: (x) => (c.flip ? c.px + (c.x1 - x) * sx : c.px + (x - c.x0) * sx),
+    Y: (y) => c.py + (c.y1 - y) * sy,
+    k: sy,
+    dir: c.flip ? -1 : 1,
   };
+}
+
+function shape(ctx: Ctx, m: Map2, pts: ReadonlyArray<readonly [number, number]>, fill: string): void {
+  ctx.fillStyle = fill;
+  ctx.beginPath();
+  pts.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(m.X(x), m.Y(y)) : ctx.lineTo(m.X(x), m.Y(y))));
+  ctx.closePath();
+  ctx.fill();
+}
+
+/** Ribbon that sweeps from low at the nose to high at the tail. */
+function ribbon(ctx: Ctx, m: Map2, x0: number, y0: number, x1: number, y1: number, w0: number, w1: number, fill: string): void {
+  const top: Array<readonly [number, number]> = [];
+  const low: Array<readonly [number, number]> = [];
+  for (let i = 0; i <= 28; i++) {
+    const t = i / 28;
+    const e = t * t * (3 - 2 * t);
+    const x = x0 + (x1 - x0) * t;
+    const y = y0 + (y1 - y0) * e;
+    const w = (w0 + (w1 - w0) * t) / 2;
+    top.push([x, y + w]);
+    low.push([x, y - w]);
+  }
+  shape(ctx, m, [...top, ...low.reverse()], fill);
+}
+
+/** Works colours: each car wears its own graphic until another livery is bought. */
+const WORKS: Record<CarId, 'ribbons' | 'slash' | 'rays' | 'steps'> = { comet: 'steps', vagn: 'steps', lucciola: 'rays', mule: 'slash', ferro: 'slash', blitz: 'slash', zero: 'ribbons', kaze: 'ribbons' };
+
+function mix(a: string, b: string, t: number): string {
+  return `#${new THREE.Color(a).lerp(new THREE.Color(b), t).getHexString()}`;
+}
+
+/** Livery on the flanks and doors, in chassis coordinates. */
+function drawSide(ctx: Ctx, c: Cell, look: CarLook, carId: CarId, L: number, yb: number, belt: number): void {
+  const m = mapOf(c);
+  const sec = look.secondary;
+  const deep = mix(sec, look.primary, 0.45);
   ctx.save();
   ctx.beginPath();
   ctx.rect(c.px, c.py, c.pw, c.ph);
   ctx.clip();
-  const mid = (yb + yBelt) / 2;
-  if (top) {
-    // Hood (y here = across the car): stripes run along the car.
-    if (liveryId === 'livery-stripes' || liveryId === 'livery-dusk') {
-      band(-0.22, -0.1, look.secondary);
-      band(0.1, 0.22, look.secondary);
-    }
-    if (liveryId === 'livery-hoops') {
-      ctx.fillStyle = look.secondary;
-      ctx.fillRect(X(c.x0 + (c.x1 - c.x0) * 0.4), c.py, (c.x1 - c.x0) * 0.2 * sx, c.ph);
-    }
-    ctx.restore();
-    return;
-  }
-  switch (liveryId) {
+  const mid = (yb + belt) / 2;
+  const band = (y0: number, y1: number, color: string): void => shape(ctx, m, [[-3, y0], [3, y0], [3, y1], [-3, y1]], color);
+  switch (look.liveryId) {
     case 'livery-stripes':
-      band(mid + 0.06, mid + 0.12, look.secondary);
-      band(mid - 0.04, mid + 0.02, look.secondary);
+      band(mid + 0.06, mid + 0.12, sec);
+      band(mid - 0.04, mid + 0.02, sec);
       break;
     case 'livery-band':
-      band(mid - 0.08, mid + 0.14, look.secondary);
-      band(mid + 0.14, mid + 0.17, CREAM);
+      band(mid - 0.08, mid + 0.14, sec);
+      band(mid + 0.14, mid + 0.165, CREAM);
       break;
     case 'livery-split':
-      band(yb - 1, mid, look.secondary);
-      band(mid, mid + 0.025, CREAM);
+      band(yb - 1, mid, sec);
+      band(mid, mid + 0.022, CREAM);
       break;
     case 'livery-hoops':
-      ctx.fillStyle = look.secondary;
-      for (const f of [0.2, 0.55]) ctx.fillRect(X(-L / 2 + L * f), c.py, 0.22 * sx, c.ph);
+      for (const f of [0.2, 0.55]) shape(ctx, m, [[-L / 2 + L * f, -1], [-L / 2 + L * f + 0.22, -1], [-L / 2 + L * f + 0.22, 1], [-L / 2 + L * f, 1]], sec);
       break;
-    case 'livery-sunset': {
-      const g = ctx.createLinearGradient(X(-L / 2), 0, X(L / 2), 0);
-      g.addColorStop(0, look.secondary);
-      g.addColorStop(0.55, '#e8604c');
-      g.addColorStop(1, '#ffb04a00');
-      ctx.fillStyle = g;
-      ctx.fillRect(c.px, Y(mid + 0.1), c.pw, Y(yb - 1) - Y(mid + 0.1));
-      break;
-    }
+    case 'livery-sunset':
     case 'livery-dusk': {
-      const g = ctx.createLinearGradient(0, Y(yBelt), 0, Y(yb));
-      g.addColorStop(0, '#2b1055');
-      g.addColorStop(0.5, '#e8604c');
-      g.addColorStop(1, '#ffb04a');
+      const dusk = look.liveryId === 'livery-dusk';
+      const g = dusk ? ctx.createLinearGradient(0, m.Y(belt), 0, m.Y(yb)) : ctx.createLinearGradient(m.X(-L / 2), 0, m.X(L / 2), 0);
+      g.addColorStop(0, dusk ? '#2b1055' : sec);
+      g.addColorStop(0.55, '#e8604c');
+      g.addColorStop(1, dusk ? '#ffb04a' : '#ffb04a00');
       ctx.fillStyle = g;
-      ctx.fillRect(c.px, Y(mid + 0.02), c.pw, Y(yb - 1) - Y(mid + 0.02));
-      band(mid + 0.02, mid + 0.05, CREAM);
+      const y = m.Y(mid + (dusk ? 0.02 : 0.1));
+      ctx.fillRect(c.px, y, c.pw, c.py + c.ph - y);
+      if (dusk) band(mid + 0.02, mid + 0.045, CREAM);
       break;
     }
-    default:
+    case 'livery-plain':
       break;
+    default:
+      switch (WORKS[carId]) {
+        case 'ribbons':
+          ribbon(ctx, m, 1.7, -0.34, -2.1, 0.12, 0.05, 0.34, sec);
+          ribbon(ctx, m, 1.3, -0.4, -2.1, -0.16, 0.02, 0.12, CREAM);
+          ribbon(ctx, m, 1.9, -0.16, -0.7, 0.2, 0.015, 0.07, deep);
+          break;
+        case 'slash':
+          for (const [x, w, col] of [[-0.18, 0.44, sec], [-0.72, 0.14, CREAM], [-0.94, 0.14, deep], [-1.16, 1.4, sec]] as const) shape(ctx, m, [[x, -0.5], [x - w, -0.5], [x - w + 0.42, 0.4], [x + 0.42, 0.4]], col);
+          break;
+        case 'rays':
+          for (let i = 0; i < 7; i++) {
+            const a0 = Math.PI - 0.52 + i * 0.13;
+            shape(ctx, m, [[1.25, -0.36], [1.25 + Math.cos(a0) * 4, -0.36 + Math.sin(a0) * 2.4], [1.25 + Math.cos(a0 + 0.065) * 4, -0.36 + Math.sin(a0 + 0.065) * 2.4]], i % 3 === 1 ? CREAM : i % 3 === 2 ? deep : sec);
+          }
+          break;
+        case 'steps':
+          [sec, mix(sec, '#ffb04a', 0.55), deep].forEach((col, i) => {
+            const y = -0.13 - i * 0.068;
+            shape(ctx, m, [[3, y], [-0.42 - i * 0.1, y], [-0.86 - i * 0.1, y + 0.44], [-3, y + 0.44], [-3, y + 0.38], [-0.82 - i * 0.1, y + 0.38], [-0.44 - i * 0.1, y - 0.058], [3, y - 0.058]], col);
+          });
+          break;
+      }
   }
   ctx.restore();
+}
+
+function word(ctx: Ctx, text: string, x: number, y: number, h: number, fill: string, plate?: string, rot = 0): void {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(rot);
+  ctx.font = `italic bold ${Math.round(h)}px 'Russo One', system-ui, sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  if (plate) {
+    const w = ctx.measureText(text).width + h * 0.6;
+    ctx.fillStyle = plate;
+    ctx.fillRect(-w / 2, -h * 0.68, w, h * 1.3);
+  }
+  ctx.fillStyle = fill;
+  ctx.fillText(text, 0, h * 0.04);
+  ctx.restore();
+}
+
+/** Black on light paint, cream on dark. */
+function inkOn(color: string): string {
+  const c = new THREE.Color(color);
+  return c.r * 0.3 + c.g * 0.59 + c.b * 0.11 > 0.3 ? INK : CREAM;
 }
 
 export interface DecorParts {
@@ -276,43 +354,45 @@ export interface DecorParts {
 }
 
 export class CarDecor {
-  private readonly ctx: CanvasRenderingContext2D | null;
+  private readonly ctx: Ctx | null;
   private readonly texture: THREE.CanvasTexture | null;
   readonly material: THREE.MeshStandardMaterial;
   private readonly meshes: THREE.Mesh[] = [];
-  private readonly cells: { side: Cell; door: Cell; hood: Cell };
+  private readonly cells: { sideR: Cell; sideL: Cell; doorR: Cell; doorL: Cell; hood: Cell; roof: Cell; banner: Cell };
+  private readonly carId: CarId;
   private readonly L: number;
-  private readonly yb: number;
-  private readonly yBelt: number;
 
   constructor(carId: CarId, nodes: Record<CarNodeName, THREE.Object3D>) {
+    this.carId = carId;
     const def = getCarDef(carId);
     const lay = carLayout(carId);
-    const sil = SIL[carId];
-    const m = CONFIG.carModel;
+    const b = BODY[carId];
+    const cab = cabinShape(carId);
+    const front = SIL[carId].cabinFront;
+    const yb = CONFIG.carModel.bodyBottom;
     const L = def.cfg.dims.hx * 2;
-    const W = def.cfg.dims.hz * 2;
-    const yb = m.bodyBottom;
-    const yBelt = m.beltline;
     this.L = L;
-    this.yb = yb;
-    this.yBelt = yBelt;
-    const xr = -L / 2;
-    const xf = L / 2;
-    // Side quads skip the sloped nose / tail and the door opening.
-    const sy0 = yb + D.sideBottomM;
-    const sy1 = yBelt - D.sideTopGapM - sil.noseDrop;
-    const sx0 = xr + D.sideTailM;
-    const sx1 = xf - D.sideNoseM;
-    const doorPivotX = sil.cabinFront - 0.05;
-    const dx0 = doorPivotX - lay.doorLen;
-    const dx1 = doorPivotX;
-    const dy0 = yb + 0.12 + 0.02;
-    const dy1 = yBelt - m.shoulderM * 0.62 - 0.012;
+    const sy0 = yb + Math.max(D.sideBottomM, b.cladding + 0.01);
+    const sy1 = b.belt - 0.03;
+    const sx0 = -L / 2 + D.sideTailM;
+    const sx1 = L / 2 - D.sideNoseM;
+    const dx1 = front - 0.05;
+    const dx0 = dx1 - lay.doorLen;
+    const dy0 = yb + 0.14;
+    const dy1 = b.belt - 0.034;
+    const half = SIZE / 2;
+    const side = { px: 0, pw: SIZE, ph: 150, x0: sx0, x1: sx1, y0: sy0, y1: sy1 };
+    const door = { py: 304, pw: half, ph: Math.min(236, Math.round((half * (dy1 - dy0)) / (dx1 - dx0))), x0: dx0, x1: dx1, y0: dy0, y1: dy1 };
+    const hoodZ = halfAt(carId, front) * b.hoodHalf * 0.95;
+    const roofZ = b.zRoof * 0.94;
     this.cells = {
-      side: { px: 0, py: 0, pw: SIZE, ph: 128, x0: sx0, x1: sx1, y0: sy0, y1: sy1 },
-      door: { px: 0, py: 160, pw: 256, ph: Math.round((256 * (dy1 - dy0)) / (dx1 - dx0)), x0: dx0, x1: dx1, y0: dy0, y1: dy1 },
-      hood: { px: 256, py: 160, pw: 256, ph: 256, x0: 0.04, x1: lay.hoodLen - 0.06, y0: -W * D.hoodHalfFrac, y1: W * D.hoodHalfFrac },
+      sideR: { ...side, py: 0, flip: false },
+      sideL: { ...side, py: 152, flip: true },
+      doorR: { ...door, px: 0, flip: false },
+      doorL: { ...door, px: half, flip: true },
+      hood: { px: half, py: 544, pw: half, ph: 480, x0: 0.03, x1: lay.hoodLen - 0.04, y0: -hoodZ, y1: hoodZ, flip: false },
+      roof: { px: 0, py: 544, pw: half, ph: 400, x0: cab.rr + 0.06, x1: cab.rf - 0.06, y0: -roofZ, y1: roofZ, flip: false },
+      banner: { px: 0, py: 948, pw: half, ph: 76, x0: -1, x1: 1, y0: 0, y1: 1, flip: false },
     };
     const canvas = typeof document !== 'undefined' ? document.createElement('canvas') : null;
     if (canvas) {
@@ -323,18 +403,9 @@ export class CarDecor {
     this.texture = canvas ? new THREE.CanvasTexture(canvas) : null;
     if (this.texture) {
       this.texture.colorSpace = THREE.SRGBColorSpace;
-      this.texture.anisotropy = 4;
+      this.texture.anisotropy = 8;
     }
-    this.material = new THREE.MeshStandardMaterial({
-      map: this.texture,
-      alphaTest: 0.5,
-      flatShading: false,
-      roughness: 0.4,
-      metalness: 0.1,
-      polygonOffset: true,
-      polygonOffsetFactor: -2,
-      polygonOffsetUnits: -2,
-    });
+    this.material = new THREE.MeshStandardMaterial({ map: this.texture, transparent: true, depthWrite: false, alphaTest: 0.03, roughness: 0.4, metalness: 0.1, vertexColors: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
     const add = (g: THREE.BufferGeometry, parent: THREE.Object3D): void => {
       const mesh = new THREE.Mesh(g, this.material);
       mesh.name = 'decor';
@@ -342,30 +413,33 @@ export class CarDecor {
       parent.add(mesh);
       this.meshes.push(mesh);
     };
-    const { side, door, hood } = this.cells;
-    // Body sides, in two pieces around the door (the door carries its own quad).
-    for (const s of [-1, 1]) {
-      const mirror = s < 0;
-      const front = { ...side };
-      const rear = { ...side };
-      const split = (x: number): number => Math.round(((x - side.x0) / (side.x1 - side.x0)) * SIZE);
-      rear.pw = Math.max(1, split(dx0));
-      rear.x1 = dx0;
-      front.px = split(dx1);
-      front.pw = Math.max(1, SIZE - front.px);
-      front.x0 = dx1;
-      if (dx0 > sx0) add(sidePanel(carId, sx0, dx0, sy0, sy1, D.sideOffsetM, s, rear, mirror), nodes.body);
-      if (dx1 < sx1) add(sidePanel(carId, dx1, sx1, sy0, sy1, D.sideOffsetM, s, front, mirror), nodes.body);
+    const C = this.cells;
+    for (const [s, cell] of [[1, C.sideR], [-1, C.sideL]] as const) {
+      if (dx0 > sx0) add(sidePanel(carId, sx0, dx0, sy0, sy1, D.sideOffsetM, s, cell), nodes.body);
+      if (dx1 < sx1) add(sidePanel(carId, dx1, sx1, sy0, sy1, D.sideOffsetM, s, cell), nodes.body);
     }
-    // Doors: local frame of the door node (pivot at the front edge).
-    for (const [name, s] of [['doorR', 1], ['doorL', -1]] as const) {
-      add(sidePanel(carId, dx0, dx1, dy0, dy1, D.doorOffsetM, s, door, s < 0, doorPivotX, yb + 0.12, lay.parts[name].pivot.z), nodes[name]);
+    for (const [name, s, cell] of [['doorR', 1, C.doorR], ['doorL', -1, C.doorL]] as const) {
+      const p = lay.parts[name].pivot;
+      add(sidePanel(carId, dx0, dx1, dy0, dy1, D.doorOffsetM, s, cell, p.x, p.y, p.z), nodes[name]);
     }
-    // Hood top.
-    const slope = (deckY(carId, sil.cabinFront + lay.hoodLen) - yBelt) / lay.hoodLen;
-    const zr = W / 2 - m.shoulderM - 0.008;
-    const hy = (x: number, z: number): number => slope * x + 0.018 + crown(z, zr) + (Math.abs(z) <= zr * 0.53 ? 0.014 : 0) + D.hoodLiftM;
-    add(topPanel(hood.x0, hood.x1, hood.y0, hood.y1, hy, hood), nodes.hood);
+    const hp = lay.parts.hood.pivot;
+    const h = C.hood;
+    add(topPanel(h, (u, v) => {
+      const x = h.x0 + (h.x1 - h.x0) * u;
+      const w = Math.min(1, (sideZ(carId, x + hp.x, deckY(carId, x + hp.x)) * b.hoodHalf * 0.95) / hoodZ);
+      const z = (h.y0 + (h.y1 - h.y0) * v) * w;
+      return [x, hoodY(carId, x + hp.x, z) - hp.y + D.hoodLiftM, z];
+    }), nodes.hood);
+    const r = C.roof;
+    add(topPanel(r, (u, v) => {
+      const p = cab.roofAt(r.x0 + (r.x1 - r.x0) * u, (v * 2 - 1) * 0.92);
+      return [p[0], p[1] + 0.006, p[2]];
+    }), nodes.body);
+    // Sun strip across the top of the windscreen (read from the front)
+    add(topPanel(C.banner, (u, v) => {
+      const p = cab.screen((u * 2 - 1) * 0.935, 0.95 - v * 0.15);
+      return [p[0] + 0.007, p[1] + 0.006, -p[2]];
+    }), nodes.body);
   }
 
   /** Redraw the atlas for a look (called on construction and on every change). */
@@ -373,40 +447,101 @@ export class CarDecor {
     const ctx = this.ctx;
     if (!ctx || !this.texture) return;
     ctx.clearRect(0, 0, SIZE, SIZE);
-    const { side, door, hood } = this.cells;
-    drawLivery(ctx, side, look.liveryId, look, this.L, this.yb, this.yBelt, false);
-    drawLivery(ctx, door, look.liveryId, look, this.L, this.yb, this.yBelt, false);
-    drawLivery(ctx, hood, look.liveryId, look, this.L, this.yb, this.yBelt, true);
-    const decal = (id: string | undefined, c: Cell, fx: number, fy: number, size: number, rot = 0): void => {
+    const C = this.cells;
+    const b = BODY[this.carId];
+    const yb = CONFIG.carModel.bodyBottom;
+    const plain = look.liveryId === 'livery-plain';
+    const num = String(Math.max(0, Math.min(99, Math.round(look.raceNumber))));
+    const decal = (id: string | undefined, x: number, y: number, size: number, rot = 0): void => {
       if (!id) return;
       ctx.save();
-      ctx.translate(c.px + c.pw * fx, c.py + c.ph * fy);
+      ctx.translate(x, y);
       ctx.rotate(rot);
       ctx.scale(size, size);
       drawGlyph(ctx, id, look.secondary, INK);
       ctx.restore();
     };
-    // Hood: decal 0, rotated so it reads from the driver's seat (nose at the top).
-    decal(look.decalIds[0], hood, 0.5, 0.5, hood.ph * 0.55, -Math.PI / 2);
-    // Doors: race number roundel + decal 1 in front of it.
-    const r = door.ph * 0.36;
-    const cx = door.px + door.pw * 0.55;
-    const cy = door.py + door.ph * 0.5;
-    ctx.fillStyle = CREAM;
-    ctx.strokeStyle = INK;
-    ctx.lineWidth = 5;
-    ctx.beginPath();
-    ctx.arc(cx, cy, r, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = INK;
-    ctx.font = `bold ${Math.round(r * 1.25)}px 'Russo One', system-ui, sans-serif`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(String(Math.max(0, Math.min(99, Math.round(look.raceNumber)))), cx, cy + r * 0.06);
-    decal(look.decalIds[1], door, 0.17, 0.5, door.ph * 0.5);
-    // Side rear quarter: decal 2.
-    decal(look.decalIds[2], side, 0.14, 0.5, side.ph * 0.6);
+    for (const c of [C.sideR, C.sideL, C.doorR, C.doorL]) drawSide(ctx, c, look, this.carId, this.L, yb, b.belt);
+    for (const c of [C.sideR, C.sideL]) {
+      const m = mapOf(c);
+      decal(look.decalIds[2], m.X(-0.75), m.Y(0.06), 0.26 * m.k);
+    }
+    for (const c of [C.doorR, C.doorL]) {
+      // Door plate: event strip over a big number
+      const m = mapOf(c);
+      const w = 0.36 * m.k;
+      const hgt = 0.37 * m.k;
+      const cx = m.X((c.x0 + c.x1) / 2 - 0.04);
+      const cy = m.Y((c.y0 + c.y1) / 2 + 0.01);
+      ctx.fillStyle = INK;
+      ctx.fillRect(cx - w / 2 - 4, cy - hgt / 2 - 4, w + 8, hgt + 8);
+      ctx.fillStyle = CREAM;
+      ctx.fillRect(cx - w / 2, cy - hgt / 2 + hgt * 0.2, w, hgt * 0.8);
+      word(ctx, 'DUSK RALLY', cx, cy - hgt * 0.4, hgt * 0.13, '#ffb04a');
+      ctx.fillStyle = INK;
+      ctx.font = `bold ${Math.round(hgt * (num.length > 1 ? 0.68 : 0.78))}px 'Russo One', system-ui, sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(num, cx, cy + hgt * 0.13, w * 0.92);
+      if (!plain) {
+        // Small sponsors in the corners of the door
+        word(ctx, 'NOVALUBE', m.X(c.x1 - 0.17), m.Y(c.y1 - 0.055), 0.042 * m.k, CREAM, INK);
+        word(ctx, 'KITE TYRES', m.X(c.x0 + 0.2), m.Y(c.y0 + 0.05), 0.042 * m.k, INK, CREAM);
+      }
+      decal(look.decalIds[1], m.X(c.x1 - 0.2), cy, 0.22 * m.k);
+    }
+    // Hood (nose to the right of the cell) and roof
+    const top = (c: Cell, hood: boolean): void => {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(c.px, c.py, c.pw, c.ph);
+      ctx.clip();
+      const cy = c.py + c.ph / 2;
+      ctx.fillStyle = look.secondary;
+      const l = look.liveryId;
+      if (l === 'livery-stripes' || l === 'livery-dusk') for (const s of [-1, 1]) ctx.fillRect(c.px, cy + s * c.ph * 0.13 - c.ph * 0.055, c.pw, c.ph * 0.11);
+      else if (l === 'livery-hoops') ctx.fillRect(c.px + c.pw * 0.4, c.py, c.pw * 0.2, c.ph);
+      else if (l === null) {
+        const w = WORKS[this.carId];
+        const deep = mix(look.secondary, look.primary, 0.45);
+        const m: Map2 = { X: (x) => c.px + x * c.pw, Y: (y) => c.py + y * c.ph, k: c.ph, dir: 1 };
+        if (w === 'ribbons') {
+          ribbon(ctx, m, 1.05, 0.1, -0.05, 0.86, 0.04, 0.34, look.secondary);
+          ribbon(ctx, m, 1.05, 0.2, -0.05, 1.02, 0.02, 0.1, CREAM);
+          ribbon(ctx, m, 1.05, 0.0, -0.05, 0.58, 0.01, 0.07, deep);
+        } else if (w === 'slash') for (const [x, d, col] of [[0.98, 0.22, look.secondary], [0.68, 0.07, CREAM], [0.56, 0.07, deep]] as const) shape(ctx, m, [[x, 0], [x - d, 0], [x - d - 0.3, 1], [x - 0.3, 1]], col);
+        else if (w === 'rays') for (let i = 0; i < 9; i++) {
+          const a = Math.PI * (0.62 + i * 0.095);
+          shape(ctx, m, [[1.05, 0.5], [1.05 + Math.cos(a) * 2, 0.5 + Math.sin(a) * 2], [1.05 + Math.cos(a + 0.15) * 2, 0.5 + Math.sin(a + 0.15) * 2]], i % 3 === 1 ? CREAM : i % 3 === 2 ? deep : look.secondary);
+        } else [look.secondary, mix(look.secondary, '#ffb04a', 0.55), deep].forEach((col, i) => shape(ctx, m, [[-0.1, 0.1 + i * 0.085], [1.1, 0.1 + i * 0.085], [1.1, 0.17 + i * 0.085], [-0.1, 0.17 + i * 0.085]], col));
+      }
+      // Reads from the front on the hood, from behind on the roof
+      const rot = hood ? -Math.PI / 2 : Math.PI / 2;
+      if (hood) {
+        if (look.decalIds[0]) decal(look.decalIds[0], c.px + c.pw * 0.5, cy, c.ph * 0.42, -Math.PI / 2);
+        else if (!plain && !kitSilhouette(this.carId, look.kit).scoop) word(ctx, 'OKTRA', c.px + c.pw * 0.8, cy, c.ph * 0.1, inkOn(CREAM), CREAM, rot);
+      } else {
+        ctx.translate(c.px + c.pw * 0.36, cy);
+        ctx.rotate(rot);
+        ctx.fillStyle = CREAM;
+        const s = c.ph * 0.36;
+        ctx.fillRect(-s * 0.62, -s / 2, s * 1.24, s);
+        ctx.fillStyle = INK;
+        ctx.font = `bold ${Math.round(s * 0.86)}px 'Russo One', system-ui, sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(num, 0, s * 0.05, s * 1.1);
+      }
+      ctx.restore();
+    };
+    top(C.hood, true);
+    top(C.roof, false);
+    const n = C.banner;
+    if (!plain) {
+      ctx.fillStyle = look.secondary;
+      ctx.fillRect(n.px, n.py, n.pw, n.ph);
+      word(ctx, 'GROUP DUSK', n.px + n.pw / 2, n.py + n.ph / 2, n.ph * 0.66, inkOn(look.secondary));
+    }
     const f = FINISH_DECOR[look.finish];
     this.material.roughness = f.roughness;
     this.material.metalness = f.metalness;

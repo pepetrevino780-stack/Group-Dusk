@@ -15,6 +15,7 @@ interface Panel {
   oz: number;
   pos0: Float32Array;
   nor0: Float32Array;
+  col0: Float32Array | null;
 }
 
 const _box = new THREE.Vector3();
@@ -35,7 +36,7 @@ export class Dents {
       for (let p: THREE.Object3D | null = o; p && p !== sprung; p = p.parent) _box.add(p.position);
       const pos = o.geometry.getAttribute('position').array as Float32Array;
       const nor = o.geometry.getAttribute('normal').array as Float32Array;
-      this.panels.push({ geo: o.geometry, ox: _box.x, oy: _box.y, oz: _box.z, pos0: pos.slice(), nor0: nor.slice() });
+      this.panels.push({ geo: o.geometry, ox: _box.x, oy: _box.y, oz: _box.z, pos0: pos.slice(), nor0: nor.slice(), col0: (o.geometry.getAttribute('color') as THREE.BufferAttribute | undefined)?.array.slice() as Float32Array ?? null });
     });
   }
 
@@ -141,7 +142,7 @@ export class Dents {
         nor[t + k] = (nor[t + k] ?? 0) * (1 - f) + nx * f;
         nor[t + k + 1] = (nor[t + k + 1] ?? 0) * (1 - f) + ny * f;
         nor[t + k + 2] = (nor[t + k + 2] ?? 0) * (1 - f) + nz * f;
-        if (col && scuff < 1) for (let c = 0; c < 3; c++) col[t + k + c] = Math.max(D.scuffMin, (col[t + k + c] ?? 1) * scuff);
+        if (col && scuff < 1) for (let c = 0; c < 3; c++) col[t + k + c] = Math.max(D.scuffMin * (p.col0?.[t + k + c] ?? 1), (col[t + k + c] ?? 1) * scuff);
       }
     }
   }
@@ -157,8 +158,8 @@ export class Dents {
       p.geo.getAttribute('position').needsUpdate = true;
       p.geo.getAttribute('normal').needsUpdate = true;
       const c = p.geo.getAttribute('color') as THREE.BufferAttribute | undefined;
-      if (c) {
-        (c.array as Float32Array).fill(1);
+      if (c && p.col0) {
+        (c.array as Float32Array).set(p.col0);
         c.needsUpdate = true;
       }
     }

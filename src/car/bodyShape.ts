@@ -6,6 +6,7 @@ import { CONFIG } from '../config';
 import type { CarId } from '../types';
 import { getCarDef } from './carDefs';
 import { SIL } from './layout';
+import { BODY, lookup, smoothAt } from './bodySpec';
 
 const M = CONFIG.carModel;
 
@@ -13,52 +14,71 @@ export type P3 = readonly [number, number, number];
 
 /** Height of the body's top edge (hood line, beltline, tail) at x. */
 export function deckY(carId: CarId, x: number): number {
-  const s = SIL[carId];
+  const b = BODY[carId];
   const hx = getCarDef(carId).cfg.dims.hx;
-  const b = M.beltline;
-  const noseIn = hx - M.noseLen;
-  const tailIn = -hx + M.tailLen;
-  const hoodFront = b - s.noseDrop * M.hoodSlope;
-  if (x >= noseIn) {
-    // The nose rolls over: gentle at first, steep at the tip.
-    const t = (x - noseIn) / M.noseLen;
-    return hoodFront + (0.35 * t + 0.65 * t * t * t) * (b - M.noseLip - s.noseDrop - 0.02 - hoodFront);
-  }
-  if (x >= s.cabinFront) return b + ((x - s.cabinFront) / Math.max(0.01, noseIn - s.cabinFront)) * (hoodFront - b);
-  if (x >= s.cabinRear) return b;
-  const tail = b + s.tailUp;
-  if (x >= tailIn) return b + ((s.cabinRear - x) / Math.max(0.01, s.cabinRear - tailIn)) * (tail - b);
-  const t = (tailIn - x) / M.tailLen;
-  return tail - t * t * M.tailLip;
+  // Less rounding toward the ends, so the tips keep their height.
+  return smoothAt(b.deck, x, Math.min(b.soft, Math.max(0, hx - Math.abs(x)) + 0.01));
 }
 
 /** Half width of the body at x (rounded nose and tail corners, seen from above). */
 export function halfAt(carId: CarId, x: number): number {
-  const d = getCarDef(carId).cfg.dims;
-  const nose = (x - (d.hx - M.noseLen)) / M.noseLen;
-  const tail = (-d.hx + M.tailLen - x) / M.tailLen;
-  const t = Math.max(nose, tail, 0);
-  const taper = nose > 0 ? M.noseTaper : M.tailTaper;
-  return d.hz * (1 - (1 - taper) * t) - M.cornerM * (1 - Math.sqrt(Math.max(0, 1 - t ** 6)));
+  const b = BODY[carId];
+  const hx = getCarDef(carId).cfg.dims.hx;
+  const r = x > 0 ? b.corner[1] : b.corner[0];
+  const into = Math.max(0, r - (hx - Math.abs(x)));
+  return smoothAt(b.plan, x, 0.12) - (r - Math.sqrt(Math.max(0, r * r - into * into))) * 0.8;
 }
 
-/** Side surface: half width at height y (rounded sill and shoulder). */
+/** Side surface: half width at height y (folded flank, rounded shoulder). */
 export function sideZ(carId: CarId, x: number, y: number): number {
-  const h = halfAt(carId, x);
+  const b = BODY[carId];
   const top = deckY(carId, x);
-  const R = M.shoulderM;
-  const up = y - (top - R);
-  if (up > 0) return h - R + Math.sqrt(Math.max(0, R * R - Math.min(R, up) ** 2));
-  const low = (M.bodyBottom + M.sillM - y) / M.sillM;
-  if (low > 0) return h - M.sillTuckM * low * low;
-  // Character line: a soft ridge along the flank that catches the light.
-  return h + M.ridgeM * Math.max(0, 1 - Math.abs(y - M.ridgeY) / M.ridgeW);
+  const h = halfAt(carId, x) + lookup(b.section, y);
+  const up = y - (top - b.shoulder);
+  return up > 0 ? h - b.shoulder + Math.sqrt(Math.max(0, b.shoulder ** 2 - Math.min(b.shoulder, up) ** 2)) : h;
 }
 
-/** Extra height of the top surface at z (0 at the edges). */
-export function crown(z: number, half: number): number {
-  const t = Math.min(1, Math.abs(z) / Math.max(0.01, half));
-  return M.crownM * (1 - t * t);
+/** Heights of the folds along the flank. */
+export function folds(carId: CarId): number[] {
+  return BODY[carId].section.map((p) => p[0]);
+}
+
+/** Top surface at (x, z): crowned; on some cars the hood lies lower than the wings. */
+export function topY(carId: CarId, x: number, z: number): number {
+  const b = BODY[carId];
+  const deck = deckY(carId, x);
+  const t = Math.min(1, Math.abs(z) / Math.max(0.01, sideZ(carId, x, deck)));
+  let y = deck + b.crown * (1 - t * t);
+  if (b.dip > 0) {
+    const front = SIL[carId].cabinFront;
+    const on = Math.max(0, Math.min(1, (x - front) / 0.35));
+    const k = Math.max(0, Math.min(1, (0.82 - t) / 0.2));
+    y -= b.dip * on * k * k * (3 - 2 * k);
+  }
+  return y;
+}
+
+/** Hood skin: sits in the body with a raised centre. */
+export function hoodY(carId: CarId, x: number, z: number): number {
+  const half = sideZ(carId, x, deckY(carId, x)) * BODY[carId].hoodHalf;
+  const t = Math.abs(z) / Math.max(0.1, half);
+  const dome = Math.max(0, Math.min(1, (0.5 - t) / 0.06));
+  const s = SIL[carId];
+  const hx = getCarDef(carId).cfg.dims.hx;
+  const ends = Math.min(1, Math.max(0, x - s.cabinFront) / 0.15, Math.max(0, hx - BODY[carId].noseCut - x) / 0.2);
+  return topY(carId, x, z) + 0.004 + 0.011 * dome * ends;
+}
+
+/** Lean and bow of the front and rear face: every part of the body near them is pushed along. */
+export function warpX(carId: CarId, x: number, y: number, z: number): number {
+  const b = BODY[carId];
+  const hx = getCarDef(carId).cfg.dims.hx;
+  const front = x > 0;
+  const t = Math.max(0, Math.min(1.3, (Math.abs(x) - hx + 0.5) / 0.5));
+  if (t <= 0) return x;
+  const w = t * t * (3 - 2 * Math.min(1, t));
+  const back = (front ? b.rake[1] : b.rake[0]) * Math.max(-0.35, Math.min(0.35, y + 0.15)) + (front ? b.bow[1] : b.bow[0]) * Math.min(1.3, Math.abs(z) / 0.8) ** 2.4;
+  return x - Math.sign(x) * back * w;
 }
 
 /** Top of the wheel opening at x, or -Infinity away from the wheels. */
@@ -79,6 +99,19 @@ export function columns(carId: CarId, x0: number, x1: number, extra: readonly nu
   }
   const s = xs.filter((x) => x >= x0 - 1e-6 && x <= x1 + 1e-6).sort((a, b) => a - b);
   return s.filter((x, i) => i === 0 || x - (s[i - 1] ?? x) > 5e-4);
+}
+
+/** The columns the shell is built from; everything laid over it uses the same ones. */
+export function shellColumns(carId: CarId, x0: number, x1: number, extra: readonly number[] = []): number[] {
+  const b = BODY[carId];
+  const hx = getCarDef(carId).cfg.dims.hx;
+  const steps: number[] = [hx - b.noseCut, SIL[carId].cabinFront, b.back[0]?.[1] ?? 0, ...extra];
+  for (let k = 1; k <= 8; k++) {
+    const e = 1 - Math.sin((k / 8) * (Math.PI / 2));
+    steps.push(hx - b.corner[1] * e, -hx + b.corner[0] * e);
+  }
+  for (let x = -hx; x < hx; x += 0.1) steps.push(x);
+  return columns(carId, x0, x1, steps);
 }
 
 /** Triangle soup with outward-facing quads: every panel is flat shaded, no index, no UVs. */
@@ -108,6 +141,22 @@ export class Soup {
 
   quad(a: P3, b: P3, c: P3, d: P3, out: P3): this {
     return this.tri(a, b, c, out).tri(a, c, d, out);
+  }
+
+  add(o: Soup): this {
+    for (const v of o.pos) this.pos.push(v);
+    return this;
+  }
+
+  /** Move every point. */
+  map(f: (x: number, y: number, z: number) => P3): this {
+    for (let i = 0; i < this.pos.length; i += 3) {
+      const p = f(this.pos[i] ?? 0, this.pos[i + 1] ?? 0, this.pos[i + 2] ?? 0);
+      this.pos[i] = p[0];
+      this.pos[i + 1] = p[1];
+      this.pos[i + 2] = p[2];
+    }
+    return this;
   }
 
   /** Append any geometry (its triangles only) and free it. */
@@ -161,12 +210,14 @@ export class Soup {
   }
 
   /** Smooth over gentle bends, sharp over real edges. White vertex colours (dents darken them). */
-  build(smooth = true): THREE.BufferGeometry {
+  build(smooth = true, shade?: (x: number, y: number, z: number) => number): THREE.BufferGeometry {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
     g.computeVertexNormals();
     if (smooth) toCreasedNormals(g, M.creaseRad); // works in place on non-indexed geometry
-    g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(this.pos.length).fill(1), 3));
+    const col = new Float32Array(this.pos.length).fill(1);
+    if (shade) for (let i = 0; i < col.length; i += 3) col[i] = col[i + 1] = col[i + 2] = shade(this.pos[i] ?? 0, this.pos[i + 1] ?? 0, this.pos[i + 2] ?? 0);
+    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
     return g;
   }
 
@@ -186,25 +237,4 @@ export class Soup {
     }
     return this;
   }
-}
-
-/** Rounded rectangle in plan (x0..x1 by +-z, corner radius r), starting at the front centre and
- *  going round over +z. Every ring has the same point count, so rings can be lofted. `split` adds
- *  points on the long sides at these fractions (0 = front). */
-export function ring(x0: number, x1: number, z: number, r: number, y: number, split: readonly number[], n = 5): P3[] {
-  const out: P3[] = [];
-  const half: Array<readonly [number, number]> = [[x1, 0], [x1, (z - r) * 0.5]];
-  for (let k = 0; k <= n; k++) {
-    const a = (k / n) * (Math.PI / 2);
-    half.push([x1 - r + Math.cos(a) * r, z - r + Math.sin(a) * r]);
-  }
-  for (const f of split) half.push([x1 - r + (x0 + r - (x1 - r)) * f, z]);
-  for (let k = 0; k <= n; k++) {
-    const a = Math.PI / 2 + (k / n) * (Math.PI / 2);
-    half.push([x0 + r + Math.cos(a) * r, z - r + Math.sin(a) * r]);
-  }
-  half.push([x0, (z - r) * 0.5], [x0, 0]);
-  for (const [px, pz] of half) out.push([px, y, pz]);
-  for (let i = half.length - 2; i >= 0; i--) out.push([half[i]?.[0] ?? 0, y, -(half[i]?.[1] ?? 0)]);
-  return out;
 }

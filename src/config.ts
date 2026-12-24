@@ -5,7 +5,7 @@ export const CONFIG = {
     step: 1 / 60,
     gravity: -9.81,
     /** Bumped when vehicle/physics behaviour changes; ghosts from older versions are "legacy". */
-    version: 2, // 2: easier handling, nitro, faster reverse
+    version: 3, // 3: held drifts; 2: easier handling, nitro, faster reverse
   },
   loop: {
     maxFrameS: 0.25, // clamp after tab switch (spiral-of-death guard)
@@ -65,6 +65,52 @@ export const CONFIG = {
     handbrakeGripMul: 0.95,
     slideYawMul: 1.35, // the nose swings round faster in a handbrake slide
     offroadGrip: 1.12,
+  },
+  /** Drift: handbrake + steering starts a held slide (Easy handling). Steering then sets its angle
+   *  and how tight it turns; straightening up ends it with a kick of speed. */
+  drift: {
+    minSpeed: 9.5, // m/s to start...
+    endSpeed: 6.5, // ...and to keep it going
+    minSteer: 0.25,
+    angleMin: 17, // deg at full opposite lock...
+    angleMax: 40, // ...and at full lock into the corner
+    angleHand: 7, // more while the handbrake is held
+    rampS: 0.28,
+    latMin: 2.5, // m/s^2 toward the inside, opposite lock...
+    latMax: 17, // ...and steering in
+    grip: 0.42, // tyres while it is held
+    holdAcc: 9, // m/s^2 at most, to keep the entry speed with the gas down
+    keepSpeed: 0.97, // share of the entry speed that is held
+    yawGain: 16,
+    angleGain: 5.5,
+    exitS: 0.14, // opposite lock this long ends it
+    neutralS: 0.55, // hands off this long ends it
+    liftS: 0.45, // off the gas this long ends it
+    kickAfterS: [0.7, 1.3, 2.1], // held this long...
+    kickS: [0.55, 0.9, 1.3], // ...gives this much shove
+    kickEngine: 1.55,
+    kickVmax: 1.07,
+    score: {
+      minS: 0.4, // shorter slides do not count
+      ratings: [0.7, 1.3, 2.1, 3.4], // GOOD, GREAT, PERFECT, LEGENDARY
+      pointsPerS: 260,
+      comboS: 4, // the next drift must start within this time
+      comboStep: 0.5,
+      comboMax: 3,
+      scrappyShare: 0.4, // off the road for this share of it
+      scrappyMul: 0.4,
+      crashN: 60000, // contact force that loses it
+      pointsPerCoin: 60,
+      coinsMax: 60, // per race, before the tier multiplier
+    },
+  },
+  /** Drift puffs and sparkles (visual only). */
+  driftFx: {
+    puffMax: 260, puffPerS: 26,
+    puffColors: { gravel: 0xd9b48c, tarmac: 0xe6dcf2, snow: 0xf4f6ff },
+    sparkMax: 120, sparkPerS: 26,
+    levels: [0.7, 1.3, 2.1], // s: sparkles start, change colour
+    sparkColors: [0x39d98a, 0x2de2e6, 0xffd166],
   },
   /** Nitro: a tank that empties while held and refills by itself, faster in slides and tows. */
   nitro: {
@@ -971,15 +1017,13 @@ export const CONFIG = {
   },
   decor: {
     // Livery / decal quads (car/carDecor.ts), chassis metres
-    archGapM: 0.012, // decals stop just above the wheel openings
-    sideBottomM: 0.1, // above the body floor
-    sideTopGapM: 0.07, // below the beltline (minus the nose drop)
-    sideTailM: 0.3, // skip the sloped tail
-    sideNoseM: 0.45, // skip the sloped nose
-    sideOffsetM: 0.026, // out from the body side (above the stripes)
-    doorOffsetM: 0.024, // out from the door panel centre
-    hoodHalfFrac: 0.4, // hood quad half width / car width
-    hoodLiftM: 0.006,
+    archGapM: 0.03, // decals stop just above the wheel openings
+    sideBottomM: 0.06, // above the body floor
+    sideTailM: 0.2, // skip the sloped tail
+    sideNoseM: 0.3, // skip the sloped nose
+    sideOffsetM: 0.0075, // out from the body side (above the stripes)
+    doorOffsetM: 0.0165, // out from the door panel centre
+    hoodLiftM: 0.009,
   },
   /** Visible suspension (car/bodyMotion.ts). Visual only. */
   bodyMotion: {
@@ -1002,29 +1046,13 @@ export const CONFIG = {
   },
   carModel: {
     bodyBottom: -0.42, // y of the body floor in chassis space (ground is ~-0.63)
-    beltline: 0.24,
-    // Body surface (car/bodyShape.ts): nose / tail caps, wheel openings, side crease.
-    noseLen: 0.35,
-    tailLen: 0.25,
-    noseLip: 0.05,
-    tailLip: 0.05,
-    hoodSlope: 0.6, // share of noseDrop used up by the hood
-    archR: 0.425,
+    archR: 0.41, // wheel opening
     archY: -0.27, // wheel hub height at rest (measured suspension length ~0.28)
-    archSegs: 16,
-    shoulderM: 0.1, // radius between the side and the top
+    archSegs: 18,
     shoulderSegs: 4,
-    sillM: 0.13,
-    sillTuckM: 0.05,
-    ridgeY: 0.045,
-    ridgeW: 0.12,
-    ridgeM: 0.022,
-    crownM: 0.03, // the top is higher in the middle
-    noseTaper: 0.93, // plan width of the nose tip / tail
-    tailTaper: 0.95,
-    cornerM: 0.09, // extra rounding of the corners seen from above
-    creaseRad: 0.62, // softer edges than this are shaded smooth
-    glow: { front: 0.85, rear: 0.4, brake: 0.9, frontColor: 0xffdfa0, rearColor: 0xff2040, alpha: 0.42 },
+    shadeLow: 0.56, // baked shading of the paint at the sills
+    creaseRad: 0.42, // softer edges than this are shaded smooth
+    glow: { front: 0.6, rear: 0.32, brake: 0.8, frontColor: 0xffdfa0, rearColor: 0xff2040, alpha: 0.42 },
     tailGlow: 0.35,
     brakeGlow: 1.6,
     envIntensity: 1,
@@ -1038,10 +1066,10 @@ export const CONFIG = {
     wheelTopMaxY: -0.17, // hub never rises above this (tyre would cut the hood)
     wheelWidth: 0.26,
     tyreColor: 0x17151c,
-    rimR: 0.72, // rim radius as a share of the tyre's
+    rimR: 0.69, // rim radius as a share of the tyre's
     trimColor: 0x231c2e,
     glassColor: 0x2a2140,
-    glassOpacity: [0.28, 0.45, 0.66, 0.9], // by window tint
+    glassOpacity: [0.4, 0.72, 0.86, 0.95], // by window tint
     headlightColor: 0xfff1c0,
     taillightColor: 0xd01028,
     seatEye: { x: -0.3, y: 0.47, z: -0.3 },
