@@ -687,6 +687,7 @@ export const CONFIG = {
     tachoSteps: 64, // tacho arc redraws only when the step changes
   },
   ai: {
+    racePace: 1.05, // rivals have the player's Easy grip (see easy) and use this much of it on top
     // Speed profile (section 13.6) and simple driver; tiers are used from phase 6.
     gripUse: [0.8, 0.86, 0.91, 0.95, 0.985],
     gravity: 9.81,
@@ -783,13 +784,13 @@ export const CONFIG = {
   /** Overtaking and spacing in a pack (game/ai/pack.ts). */
   pack: {
     edgeM: 1.1, // keep the car centre this far inside the road edge
-    clearM: 2.15, // side-by-side distance between car centres
+    clearM: 2.4, // side-by-side distance between car centres
     bodyM: 1.75,
     besideM: 4.6,
     pushK: 0.8,
     lookM: 9, // start moving over this far behind a car (+ closing speed x lookS)
     lookS: 1.6,
-    followM: 8,
+    followM: 10,
     easeOff: 0.92,
     minCap: 5,
     shiftRate: 1.9, // m/s sideways
@@ -800,9 +801,12 @@ export const CONFIG = {
     curvLookS: 1.6,
     stuckS: 3, // less than stuckM of progress in this time: put back on the road
     stuckM: 7,
-    rubberFreeM: 25,
-    rubberFullM: 110,
-    rubberSlow: 0.05,
+    defendM: [6, 24], // covers the line of a player this close behind...
+    defendMax: 1.5, // ...by moving over at most this far (m, x aggression)
+    nitroFightM: 35, // closer to the player than this: nitro is used sooner
+    rubberFreeM: 18,
+    rubberFullM: 90,
+    rubberSlow: 0.09,
     rubberFast: 0.07,
   },
   /** Catch-up: whoever is behind the leader (player or rival) gets more engine, nobody is moved. */
@@ -810,12 +814,14 @@ export const CONFIG = {
   /** Grids (game/field.ts). */
   field: {
     career: { high: 5, low: 3 }, // rivals on a Career stage, by quality
-    careerPace: [0.79, 0.95], // slowest .. fastest rival, grip use of the player's car
+    careerPace: [0.86, 0.96], // slowest .. fastest rival, grip use of the player's car
     careerPacePerTier: 0.015,
     challengeCars: [4, 5, 6, 6, 8], // cars on the grid per tier, player included
     challengeLowMax: 5,
     fillerPace: [0.85, 0.95], // of the tier's own pace
-    maxGripUse: 0.985,
+    maxGripUse: 1.08,
+    /** Rivals follow your form: up a step for a win, down for a bad day (save.form). */
+    form: { start: -2, veteran: 1, veteranRaces: 5, min: -3, max: 6, pace: 0.03 },
     rowM: 7,
   },
   /** Slipstream: tuck in behind a rival for a tow. */

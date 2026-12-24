@@ -16,7 +16,7 @@ import { terrainHeightAt } from '../../stage/terrain';
 import { ticksToMs } from '../medals';
 import type { CarSetup, InputState } from '../../types';
 import { DustFx } from '../../fx/dust';
-import { catchUp, rubberBand } from './pack';
+import { catchUp, draftStep, rubberBand } from './pack';
 import { behindAssist, biorhythm, type Rival } from '../challenge';
 import type { AutoDriver, CarKinematics } from './driver';
 import type { KinematicRunner } from './kinematic';
@@ -97,9 +97,10 @@ export class Opponent {
     this.setup = o.setup;
     this.ghost = o.ghost;
     const d = o.stage.data;
-    this.plan = planDriver(d, o.setup, { gripUse: o.gripUse, personality: o.rival.personality, seed: o.seed });
+    const pace = o.gripUse * (o.ghost ? 1 : CONFIG.ai.racePace);
+    this.plan = planDriver(d, o.setup, { gripUse: pace, personality: o.rival.personality, seed: o.seed });
     this.driver = makeAutoDriver(this.plan, o.setup);
-    this.kin = makeKinematic(this.plan, o.gripUse);
+    this.kin = makeKinematic(this.plan, pace);
     this.progress = new ProgressTracker(o.stage.index);
     const finishS = d.dist[d.gates[d.gates.length - 1] ?? d.count - 1] ?? d.lengthM;
     this.finishU = finishS + (d.closed ? d.lengthM * (d.params.def.laps - 1) : 0);
@@ -110,7 +111,7 @@ export class Opponent {
       o.scene.add(this.ghostVisual.root);
       this.mode = 'kinematic';
     } else {
-      this.vehicle = new Vehicle({ world: o.pw.world, surfaces: o.pw.surfaces, setup: o.setup, spawn: o.grid, isAI: true, stageGripMul: d.params.gripMul ?? 1 });
+      this.vehicle = new Vehicle({ world: o.pw.world, surfaces: o.pw.surfaces, setup: o.setup, spawn: o.grid, isAI: true, easy: true, stageGripMul: d.params.gripMul ?? 1 });
       this.visual = new CarVisual(o.setup.carId, o.setup.look, true);
       o.scene.add(this.visual.root);
       this.ghostVisual = null;
@@ -181,6 +182,15 @@ export class Opponent {
 
   get sample(): number {
     return this.progress.sample;
+  }
+
+  get aggression(): number {
+    return this.o.rival.personality.aggression;
+  }
+
+  /** Slipstream (session). */
+  setDraft(tow: boolean): void {
+    if (this.vehicle) this.vehicle.mods.draft = draftStep(this.vehicle.mods.draft, tow, STEP);
   }
 
   /** Pack decision for this tick (session): the shift is approached at a limited rate. */
@@ -270,7 +280,7 @@ export class Opponent {
       this.driver.speedCap = this.cap;
       this.driver.update(k, STEP, this.input);
       // Nitro on the straights: off the line, and to stay in the fight.
-      this.input.boost = this.o.nitro !== false && running && !this.finished && this.input.throttle > 0.9 && this.cap === Infinity && v.nitro > (v.boosting ? 0.35 : 0.7) && ahead < 15 && Math.abs(this.curvAhead) < 0.006;
+      this.input.boost = this.o.nitro !== false && running && !this.finished && this.input.throttle > 0.9 && this.cap === Infinity && v.nitro > (v.boosting ? 0.12 : Math.abs(ahead) < CONFIG.pack.nitroFightM ? 0.4 : 0.7) && ahead < 40 && Math.abs(this.curvAhead) < 0.006;
       if (!running) {
         this.input.throttle = 0;
         this.input.brake = 0;

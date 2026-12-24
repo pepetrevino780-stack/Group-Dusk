@@ -70,6 +70,37 @@ export function packMove(cars: readonly PackCar[], me: number, lineOff: number, 
   return out;
 }
 
+/** Is cars[me] close enough behind another car for a tow? */
+export function inTow(cars: readonly PackCar[], me: number): boolean {
+  const D = CONFIG.draft;
+  const a = cars[me];
+  if (!a || a.speed <= D.minSpeed) return false;
+  for (let i = 0; i < cars.length; i++) {
+    const b = cars[i];
+    if (!b || i === me) continue;
+    const du = b.u - a.u;
+    if (du > D.minM && du < D.maxM && Math.abs(b.lat - a.lat) < D.widthM && b.speed > D.minSpeed * 0.7) return true;
+  }
+  return false;
+}
+
+/** Slipstream level after one tick. */
+export function draftStep(level: number, tow: boolean, dt: number): number {
+  const D = CONFIG.draft;
+  return Math.max(0, Math.min(1, level + (tow ? D.rise : -D.fall) * dt));
+}
+
+/** Extra sideways shift of a car covering its line against the one behind (m). wanted: the shift it
+ *  already has; it never defends in tight corners, nor when busy with a car of its own. */
+export function defend(car: PackCar, behind: PackCar, lineOff: number, half: number, wanted: number, aggression: number, curv: number): number {
+  const gap = car.u - behind.u;
+  if (gap < K.defendM[0] || gap > K.defendM[1] || Math.abs(curv) > K.tightCurv * 0.5 || Math.abs(wanted) > 0.2 || behind.speed < car.speed - 1) return wanted;
+  const room = Math.max(0, half - K.edgeM);
+  const max = K.defendMax * aggression;
+  const move = Math.max(-max, Math.min(max, behind.lat - (lineOff + wanted)));
+  return Math.max(-room, Math.min(room, lineOff + wanted + move)) - lineOff;
+}
+
 /** Catch-up boost 0..1 for a car this far behind the leader. */
 export function catchUp(behindM: number): number {
   const C = CONFIG.catchUp;

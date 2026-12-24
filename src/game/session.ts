@@ -23,7 +23,7 @@ import { DriftScore, driftRating } from './driftScore';
 import { Ambience } from '../fx/ambience';
 import { RaceLine, type LineSource } from '../stage/raceLine';
 import { WindStreaks } from '../fx/windStreaks';
-import { catchUp, packMove, type PackCar, type PackMove } from './ai/pack';
+import { catchUp, defend, inTow, packMove, type PackCar, type PackMove } from './ai/pack';
 import { TimeFx } from '../fx/timeFx';
 import { SmokeFx } from '../fx/smoke';
 import { CarSound, type AudioEngine, type NearRival } from '../fx/audio';
@@ -565,7 +565,10 @@ export class RaceSession {
       const o = this.opponents[i];
       if (!o || o.ghost) continue;
       packMove(this.pack, i + 1, o.lineOffset, o.halfRoad, this.packOut, o.curvAhead);
-      o.setPack(this.packOut.shift, this.packOut.cap);
+      const racing = this.race.running && !this.finished;
+      const shift = racing ? defend(this.pack[i + 1] ?? me, me, o.lineOffset, o.halfRoad, this.packOut.shift, o.aggression, o.curvAhead) : this.packOut.shift;
+      o.setPack(shift, this.packOut.cap);
+      o.setDraft(this.race.running && inTow(this.pack, i + 1));
     }
   }
 

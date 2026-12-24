@@ -40,6 +40,8 @@ export interface SaveData {
   nitro: boolean;
   /** Races finished, any mode but test drives. */
   races: number;
+  /** How hard Career rivals race (game/form.ts). */
+  form: number;
   goals: GoalState;
   box: BoxState;
 }
@@ -72,6 +74,7 @@ export function defaultSave(isMobile = false, lowEnd = false): SaveData {
     hints: [],
     nitro: false,
     races: 0,
+    form: CONFIG.field.form.start,
     goals: { day: '', progress: [0, 0, 0], boxTaken: false },
     box: { freeDay: '', adDay: '', opened: 0 },
   };
@@ -264,6 +267,8 @@ export function migrate(raw: unknown, isMobile = false, lowEnd = false): SaveDat
     nitro: bool(o.nitro, false),
     goals: migrateGoals(o.goals),
     box: { freeDay: str(obj(o.box)?.freeDay, ''), adDay: str(obj(o.box)?.adDay, ''), opened: int(obj(o.box)?.opened, 0, 0, 1e6) },
+    // Older saves: someone with a few races behind them starts a bit higher.
+    form: int(o.form, int(o.races, 0, 0, 1e9) >= CONFIG.field.form.veteranRaces ? CONFIG.field.form.veteran : CONFIG.field.form.start, CONFIG.field.form.min, CONFIG.field.form.max),
     // Older saves have no counter: every stage with a time is one race.
     races: int(o.races, Object.keys(record(o.bestMs, posNum)).length, 0, Number.MAX_SAFE_INTEGER),
   };

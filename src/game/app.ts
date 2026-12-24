@@ -34,6 +34,7 @@ import { RaceSession, type GhostChoice, type LoadedStage, type OpponentSpec, typ
 import { track } from './analytics';
 import { canShowMidgame, newAdClock, noteMidgame, type AdClock } from './adPolicy';
 import { countRace } from './rewards';
+import { nextForm } from './form';
 import { applyChallenge, applyContracts, applyDailyRallyStage, applyDailyRecord, applyRunBonuses, applyStageResult, type AppliedResult, type GameMode } from './results';
 import { pickContracts, type Contract } from './contracts';
 import { hashCombine } from '../core/rng';
@@ -544,11 +545,9 @@ export class App {
     // Career: a pack of rivals to chase. Medals still go by time.
     const rivals = CONFIG.field.career[this.settings.quality];
     if (plan.mode === 'career' && !plan.tutorial && this.settings.rivals && rivals > 0) {
-      const [{ bestTyre }, ai, { buildField }] = await Promise.all([import('./ai/aiSetup'), import('./ai/opponent'), import('./field')]);
+      const [{ bestTyre }, ai, { buildField, careerPace }] = await Promise.all([import('./ai/aiSetup'), import('./ai/opponent'), import('./field')]);
       opponentClass = ai.Opponent;
-      const [lo, hi] = CONFIG.field.careerPace;
-      const up = (plan.params.def.tier - 1) * CONFIG.field.careerPacePerTier;
-      const field = buildField({ key: plan.params.def.id, count: rivals, pace: [lo + up, hi + up], reference: plan.setup.carId, tyre: bestTyre(st.physics.data) });
+      const field = buildField({ key: plan.params.def.id, count: rivals, pace: careerPace(plan.params.def.tier, s.form), reference: plan.setup.carId, tyre: bestTyre(st.physics.data) });
       for (const f of field) opponents.push({ ...f, tier: plan.params.def.tier, ghost: false });
     }
     // Racing line: the way round for this car, with its braking points.
@@ -716,6 +715,7 @@ export class App {
       }
     }
     if (applied && r.rivals.length > 0) applyRunBonuses(s, applied, r.run, def);
+    if (applied && plan.mode === 'career' && r.rivals.length > 0) s.form = nextForm(s.form, 1 + r.rivals.filter((v) => v.finishMs >= 0 && v.finishMs < r.timeMs).length, r.rivals.length + 1);
     const goals = applied
       ? countRace(s, this.day, {
           run: r.run,

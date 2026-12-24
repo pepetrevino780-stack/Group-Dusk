@@ -1,0 +1,139 @@
+// How hard are the rivals? A stand-in player (Easy handling, nitro) at three skill levels races the
+// real Career grid. Prints the place, the gap to the best rival and how close it was.
+// npm run probe -- rivals   [STAGES=forest-01,snow-02] [HEAT=0]
+import { it } from 'vitest';
+import * as THREE from 'three';
+import { CONFIG } from '../../src/config';
+import { emptyInput } from '../../src/core/input';
+import { createPhysicsWorld, initRapier } from '../../src/core/physics';
+import { Vehicle } from '../../src/car/vehicle';
+import { defaultSetup } from '../../src/car/setup';
+import { buildStagePhysics } from '../../src/stage/stagePhysics';
+import { ProgressTracker } from '../../src/stage/progress';
+import { getStage } from '../../src/stage/stages';
+import { Opponent } from '../../src/game/ai/opponent';
+import { bestTyre, makeAutoDriver, planDriver } from '../../src/game/ai/aiSetup';
+import { catchUp, defend, draftStep, inTow, packMove, type PackCar, type PackMove } from '../../src/game/ai/pack';
+import { buildField } from '../../src/game/field';
+import { gridPoses } from '../../src/game/session';
+
+const SKILL = { novice: 0.98, decent: 1.18, good: 1.36 } as const;
+const STAGES = (process.env['STAGES'] ?? 'forest-01,desert-01,snow-01,forest-02,forest-03,desert-05,snow-05,snow-06').split(',');
+
+it('rivals', async () => {
+  await initRapier();
+  for (const id of STAGES) for (const [name, skill] of Object.entries(SKILL)) {
+    const pw = createPhysicsWorld();
+    const stage = buildStagePhysics(pw, getStage(id));
+    const d = stage.data;
+    const tier = d.params.def.tier;
+    const tyre = bestTyre(d);
+    const F = CONFIG.field;
+    const add = (tier - 1) * F.careerPacePerTier + Number(process.env['HEAT'] ?? 0) * F.form.pace;
+    const field = buildField({ key: id, count: 5, reference: 'comet', tyre, pace: [F.careerPace[0] + add, F.careerPace[1] + add] });
+    const grid = gridPoses(d, 6);
+    const scene = new THREE.Scene();
+    const setup = { ...defaultSetup('comet'), tyre };
+    const me = new Vehicle({ world: pw.world, surfaces: pw.surfaces, setup, spawn: grid[0]!, easy: true, stageGripMul: d.params.gripMul ?? 1 });
+    const plan = planDriver(d, setup, { gripUse: skill, seed: 5 });
+    const drv = makeAutoDriver(plan, setup);
+    drv.relocate(grid[0]!.pos.x, grid[0]!.pos.z);
+    const prog = new ProgressTracker(stage.index);
+    prog.reset(d.spawnIndex);
+    prog.update(grid[0]!.pos.x, grid[0]!.pos.z);
+    const opp = field.map((f, i) => new Opponent({ pw, stage, scene, ...f, tier, ghost: false, grid: grid[i + 1]! }));
+    let u = prog.s;
+    let last = prog.s;
+    const finishU = (d.dist[d.gates[d.gates.length - 1]!] ?? d.lengthM) + (d.closed ? d.lengthM * (d.params.def.laps - 1) : 0);
+    let mine = -1;
+    const inp = emptyInput();
+    const cars: PackCar[] = [0, ...opp].map(() => ({ u: 0, lat: 0, speed: 0 }));
+    const out: PackMove = { shift: 0, cap: Infinity };
+    let close = 0;
+    let running = 0;
+    let swaps = 0;
+    let lead = -1;
+    const resp = opp.map(() => 0);
+    let t = 0;
+    let markU = u;
+    let markT = 0;
+    let resets = 0;
+    let knocks = 0;
+    let knockT = -999;
+    let pushed = 0;
+    let vPrev = 0;
+    for (; t < 240 * 60 && (mine < 0 || opp.some((o) => !o.finished)); t++) {
+      Object.assign(cars[0]!, { u: mine >= 0 ? -1e6 : u, lat: prog.hit.lateral, speed: me.speed });
+      opp.forEach((o, i) => Object.assign(cars[i + 1]!, { u: o.finished ? -1e6 : o.u, lat: o.lateral, speed: o.speed }));
+      const top = Math.max(mine < 0 ? u : 0, ...opp.map((o) => (o.finished ? 0 : o.u)));
+      const half = (d.width[prog.sample] ?? 6) / 2;
+      packMove(cars, 0, plan.line.offset[prog.sample] ?? 0, half, out, 0);
+      drv.lateral += Math.max(-0.05, Math.min(0.05, out.shift - drv.lateral));
+      drv.speedCap = out.cap;
+      const q = me.currQuat;
+      const fx = 1 - 2 * (q.y * q.y + q.z * q.z);
+      const fz = 2 * (q.x * q.z - q.w * q.y);
+      const l = Math.hypot(fx, fz) || 1;
+      me.savePrev();
+      drv.update({ x: me.currPos.x, z: me.currPos.z, fx: fx / l, fz: fz / l, speed: me.speed, slip: Math.max(me.wheelSlip[2]!, me.wheelSlip[3]!) }, 1 / 60, inp);
+      inp.boost = mine < 0 && inp.throttle > 0.9 && me.nitro > (me.boosting ? 0.1 : 0.6);
+      if (mine >= 0) { inp.throttle = 0; inp.brake = 1; }
+      me.mods.catchUp = catchUp(top - u);
+      me.mods.draft = draftStep(me.mods.draft, inTow(cars, 0), 1 / 60);
+      me.fixedUpdate(inp, 1 / 60);
+      opp.forEach((o, i) => {
+        packMove(cars, i + 1, o.lineOffset, o.halfRoad, out, o.curvAhead);
+        o.setPack(defend(cars[i + 1]!, cars[0]!, o.lineOffset, o.halfRoad, out.shift, o.aggression, o.curvAhead), out.cap);
+        o.setDraft(inTow(cars, i + 1));
+        o.savePrev();
+        o.fixedUpdate(true, t, me.currPos, u, true, top);
+      });
+      pw.world.step(pw.eventQueue);
+      me.captureCurrent();
+      prog.update(me.currPos.x, me.currPos.z);
+      let ds = prog.s - last;
+      if (d.closed) ds += ds < -d.lengthM / 2 ? d.lengthM : ds > d.lengthM / 2 ? -d.lengthM : 0;
+      last = prog.s;
+      u += ds;
+      if (mine < 0 && u >= finishU) mine = t + 1;
+      // A knock: speed changes far faster than tyres can do it, with a rival close by
+      const dv = Math.abs(me.vel.length() - vPrev);
+      vPrev = me.vel.length();
+      if (mine < 0 && dv > 0.9 && opp.some((o) => o.position.distanceTo(me.currPos) < 4.6)) {
+        knocks++;
+        knockT = t;
+      }
+      if (mine < 0 && (t - markT > 150 || Math.abs(prog.hit.lateral) > half + 11)) {
+        if (u - markU < 9 || Math.abs(prog.hit.lateral) > half + 11) {
+          resets++;
+          if (t - knockT < 420) pushed++;
+          const i = Math.max(0, prog.sample - 4);
+          me.respawn({ pos: { x: d.pos[i * 3]!, y: d.pos[i * 3 + 1]! + 0.6, z: d.pos[i * 3 + 2]! }, rot: { x: 0, y: Math.sin(Math.atan2(-d.tan[i * 3 + 2]!, d.tan[i * 3]!) / 2), z: 0, w: Math.cos(Math.atan2(-d.tan[i * 3 + 2]!, d.tan[i * 3]!) / 2) } });
+          drv.relocate(me.currPos.x, me.currPos.z);
+          vPrev = 0;
+        }
+        markU = u;
+        markT = t;
+      }
+      opp.forEach((o, i) => {
+        const u0 = o.u;
+        o.postPhysics(t + 1, true);
+        if (u0 - o.u > 5) resp[i]!++;
+      });
+      if (mine < 0) {
+        running++;
+        if (opp.some((o) => Math.abs(o.u - u) < 25)) close++;
+        const p = opp.filter((o) => o.u > u).length;
+        if (p !== lead) { swaps++; lead = p; }
+      }
+    }
+    const times = opp.map((o) => o.finishMs / 1000).sort((a, b) => a - b);
+    const m = mine / 60;
+    const place = 1 + times.filter((x) => x > 0 && x < m).length;
+    console.log(`RIV ${id.padEnd(10)} ${name.padEnd(7)} P${place} me ${m.toFixed(1)}s best ${(times[0]! - m).toFixed(1)} last ${(times[4]! - m).toFixed(1)} | near a rival ${Math.round((close / running) * 100)}% | places changed ${swaps} | resets ${resets} knocks ${knocks} pushed ${pushed} | rivals reset ${resp.reduce((a, b) => a + b, 0)}`);
+    opp.forEach((o) => o.dispose());
+    me.dispose();
+    stage.dispose();
+    pw.world.free();
+  }
+}, 900_000);

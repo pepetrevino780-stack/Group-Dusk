@@ -932,3 +932,12 @@ rays use membership CAR / filter WORLD.
 - `game/driftScore.ts` (pure): rating, points, chain (only drifts of 0.7 s or more chain, so wiggling does
   not pay), crash loses it, verge = scrappy. Coins capped per race. Two daily goals use it.
 - Physics version 3: older ghosts show as legacy. `npm run probe -- drift` measures every car.
+
+## Competitive rivals (24 Dec)
+
+- Rivals drive with the player's Easy grip and yaw help (`easy: true`), planned at `ai.racePace`; before,
+  they had 45% less grip than the player. They use the slipstream (`pack.inTow`), cover their line
+  (`pack.defend`, not in corners) and use nitro sooner when fighting the player.
+- `save.form` (-3..6): a Career win makes the grid one step (3% grip) faster, the lower half one slower.
+- `npm run probe -- rivals` (HEAT = form) races three stand-in drivers on eight stages. Before -> form -2:
+  last rival +6.0 -> +2.2 s behind the middling one, someone within 25 m 81 -> 92% of the race.

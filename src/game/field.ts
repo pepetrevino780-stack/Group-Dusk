@@ -10,6 +10,12 @@ import type { CarSetup } from '../types';
 
 const F = CONFIG.field;
 
+/** Pace of a Career grid: slowest and fastest rival. */
+export function careerPace(tier: number, form: number): [number, number] {
+  const add = (tier - 1) * F.careerPacePerTier + form * F.form.pace;
+  return [F.careerPace[0] + add, F.careerPace[1] + add];
+}
+
 /** Invented drivers. */
 export const DRIVERS: readonly string[] = [
   'Tove Lund', 'Benny Okafor', 'Carla Quill', 'Otto Brandt', 'Suki Ames', 'Dario Pell', 'Freya Holt', 'Gus Marlow',
