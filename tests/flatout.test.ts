@@ -1,4 +1,4 @@
-// The tracks are made to be driven flat out: gas down from start to finish, keys only, and late ones.
+// Three stages are made to be driven flat out: gas down from start to finish, keys only, and late ones.
 import { beforeAll, describe, expect, it } from 'vitest';
 import { CONFIG } from '../src/config';
 import { emptyInput, smoothDigital } from '../src/core/input';
@@ -22,7 +22,7 @@ function flatOut(id: string, carId: CarId): { finished: boolean; offS: number; r
   const pw = createPhysicsWorld();
   const st = buildStagePhysics(pw, getStage(id));
   const d = st.data;
-  const v = new Vehicle({ world: pw.world, surfaces: pw.surfaces, setup: { ...defaultSetup(carId), tyre: bestTyre(d) }, spawn: st.spawn, easy: true, stageGripMul: d.params.gripMul ?? 1 });
+  const v = new Vehicle({ world: pw.world, surfaces: pw.surfaces, setup: { ...defaultSetup(carId), tyre: bestTyre(d) }, spawn: st.spawn, easy: true, stageGripMul: d.params.gripMul ?? 1, waterAt: st.waterAt });
   const race = new RaceState(st, 0);
   const inp = emptyInput();
   const keys: number[] = [];
@@ -60,7 +60,7 @@ function flatOut(id: string, carId: CarId): { finished: boolean; offS: number; r
 }
 
 describe('flat out', () => {
-  for (const [id, car] of [['forest-01', 'comet'], ['snow-02', 'comet'], ['loop-mesa', 'comet'], ['desert-04', 'kaze']] as const) {
+  for (const [id, car] of [['forest-01', 'comet'], ['desert-01', 'comet'], ['loop-mesa', 'comet'], ['desert-01', 'kaze']] as const) {
     it(`${id} in the ${car}: the gas never comes up, the car stays on the road`, () => {
       const r = flatOut(id, car);
       expect(r.finished).toBe(true);

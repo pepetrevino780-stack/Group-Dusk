@@ -35,13 +35,17 @@ describe('stage generation', () => {
     }
   });
 
-  it('the menu shows the real length, and no bend is too tight for full speed', () => {
+  it('the menu shows the real length; the fast stages have no bend too tight for full speed, the others hairpins a car gets round', () => {
     for (const p of STAGES) {
       const d = generateStageGeometry(p).data;
       expect(Math.abs(d.lengthM - p.def.lengthM), p.def.id).toBeLessThan(12);
       let tight = 0;
       for (let i = d.spawnIndex; i < d.count - 12; i++) tight = Math.max(tight, Math.abs(d.curvature[i] ?? 0));
-      expect(1 / tight, p.def.id).toBeGreaterThan(p.def.id === 'loop-stadium' ? 185 : 210);
+      if (!p.course) expect(1 / tight, p.def.id).toBeGreaterThan(210);
+      else {
+        expect(1 / tight, p.def.id).toBeGreaterThan(18);
+        expect(1 / tight, p.def.id).toBeLessThan(60);
+      }
     }
   });
 

@@ -1,6 +1,7 @@
 // Menu screens (section 19): main menu, first run, career (biomes + medal grid), time attack
 // (+ ghost picker), daily (record + rally), challenge (ladder + race card), settings.
 // Garage and shop live in garage.ts (re-exported here).
+import { WEATHER_LABEL } from '../stage/weather';
 import { EGG_COUNT } from '../stage/eggs';
 import { RIVAL_IDS } from '../game/grudge';
 import { rivals } from './rivalCards';
@@ -212,7 +213,7 @@ export function stageGrid(app: App, biome: Biome): Screen {
         h('b', '', p.name.toUpperCase(), top);
         medalIcon(top, medal);
         h('span', 'stars', '★'.repeat(p.stars), card);
-        h('span', 'small', `${p.surfaceLabel} · ${p.character}`, card);
+        h('span', 'small', `${WEATHER_LABEL[p.weather ?? 'clear']} · ${p.surfaceLabel} · ${p.character}`, card);
         const best = s.bestMs[p.def.id];
         h('span', 'small', open ? (best !== undefined ? `BEST ${formatTime(best)}` : `GOLD ${formatTime(p.def.medalTimesMs.gold)}`) : `${unlockText(p, pv)} ${p.name}`, card);
         if (hint && p.def.id === 'forest-05') {
@@ -254,7 +255,7 @@ export function timeAttack(app: App): Screen {
         const card = button(loops, '', () => open && app.router.show(ghostPicker(app, id)), { alt: true, cls: 'card stage', disabled: !open });
         h('b', '', p.name.toUpperCase(), card);
         h('span', 'stars', '★'.repeat(p.stars), card);
-        h('span', 'small', `${p.def.laps} laps · ${p.surfaceLabel}`, card);
+        h('span', 'small', `${p.def.laps} laps · ${p.surfaceLabel} · ${WEATHER_LABEL[p.weather ?? 'clear']}`, card);
         const lap = s.lapBestMs[id];
         h('span', 'small', open ? (lap !== undefined ? `BEST LAP ${formatTime(lap)}` : 'NO LAP SET') : unlockText(p, pv), card);
       }

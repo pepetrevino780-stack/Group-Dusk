@@ -14,6 +14,7 @@ import { BoundaryVisual } from './boundaryVisual';
 import { GateVisual } from './gateVisual';
 import { RoadsideVisual } from './roadsideVisual';
 import { ExtrasVisual } from './extrasVisual';
+import { FeaturesVisual } from './featuresVisual';
 import { hIndex } from './terrain';
 
 const L = CONFIG.stageLook;
@@ -23,6 +24,9 @@ export interface StageVisual {
   roadside: RoadsideVisual;
   gates: GateVisual;
   extras: ExtrasVisual;
+  features: FeaturesVisual;
+  /** Road materials, for wet weather (fx/wetRoad.ts). */
+  roadMats: ReadonlyMap<Ground, THREE.MeshStandardMaterial>;
   dispose(): void;
 }
 
@@ -301,11 +305,11 @@ export function buildStageVisual(scene: THREE.Scene, st: StagePhysics, treeDensi
     group.add(im);
   };
   boxes(st.bales, L.bale, 'bales');
-  boxes(st.rocks, L[st.data.params.def.biome].rock, 'rocks');
 
   const gates = new GateVisual(group, d);
   const roadside = new RoadsideVisual(group, buildRoadside(st), biome, treeDensity);
   const extras = new ExtrasVisual(group, st, roadMat);
+  const features = new FeaturesVisual(group, st);
   const boundary = new BoundaryVisual(group, buildBoundary(st));
   scene.add(group);
   return {
@@ -313,7 +317,10 @@ export function buildStageVisual(scene: THREE.Scene, st: StagePhysics, treeDensi
     roadside,
     gates,
     extras,
+    features,
+    roadMats,
     dispose() {
+      features.dispose();
       extras.dispose();
       roadside.dispose();
       boundary.dispose();

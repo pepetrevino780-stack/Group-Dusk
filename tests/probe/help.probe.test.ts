@@ -8,14 +8,13 @@ import { Vehicle } from '../../src/car/vehicle';
 import { defaultSetup } from '../../src/car/setup';
 import { buildStagePhysics, type StagePhysics } from '../../src/stage/stagePhysics';
 import { RaceState } from '../../src/game/race';
-import { STAGES } from '../../src/stage/stages';
+import { probeStages } from '../helpers/probeStages';
 import { bestTyre } from '../../src/game/ai/aiSetup';
 import { makeRoadHit, type RoadLine } from '../../src/stage/roadIndex';
 import { bendHelp, crossing, easeHelp, forkRoom, helpedSteer, roadSteer, sideRoadUnder } from '../../src/game/steerHelp';
 import type { SideRoad } from '../../src/stage/sideRoads';
 import type { CarId } from '../../src/types';
 
-const only = process.env['STAGES']?.split(',');
 const hit = makeRoadHit();
 
 interface Run { ms: number; off: number; respawns: number; air: number; bump: number; onSide: number; maxS: number; top: number; low: number; miss: string }
@@ -24,7 +23,7 @@ function drive(st: StagePhysics, pw: ReturnType<typeof createPhysicsWorld>, help
   const d = st.data;
   const setup = { ...defaultSetup((process.env['CAR'] ?? 'comet') as CarId), tyre: bestTyre(d) };
   if (process.env['MAX']) for (const k of Object.keys(setup.upgrades) as Array<keyof typeof setup.upgrades>) setup.upgrades[k] = 3;
-  const v = new Vehicle({ world: pw.world, surfaces: pw.surfaces, setup, spawn: st.spawn, easy: true, stageGripMul: d.params.gripMul ?? 1 });
+  const v = new Vehicle({ world: pw.world, surfaces: pw.surfaces, setup, spawn: st.spawn, easy: true, stageGripMul: d.params.gripMul ?? 1, waterAt: st.waterAt });
   const race = new RaceState(st, 0, 2.5);
   const a = v.collider.handle;
   const b = v.cabin.handle;
@@ -75,11 +74,18 @@ function drive(st: StagePhysics, pw: ReturnType<typeof createPhysicsWorld>, help
       }
     }
     easeHelp(v.mods, bend, 1 / 60);
-    // Slow down for corners like a beginner: by the sharpest bend in the next 1.6 s
-    let c = 0;
-    for (let k = 0; k < 8 + v.speed * 1.5; k += 2) c = Math.max(c, Math.abs(d.curvature[Math.min(d.count - 1, race.progress.sample + k)]!));
-    // FLAT=1: gas held from start to finish, never the brakes
-    const vmax = process.env['FLAT'] ? 999 : side ? 24 : Math.sqrt(9 / Math.max(c, 1e-4));
+    // Brakes for what is coming like a player who reads the pace notes: GLAT = how hard he dares to corner
+    let vmax = side ? 24 : 999;
+    if (!side && !process.env['FLAT']) {
+      const lat = Number(process.env['GLAT'] ?? 1.5) * 9.81;
+      const dec = Number(process.env['GDEC'] ?? 0.75) * 9.81;
+      for (let k = 0; k < 150; k += 2) {
+        const j = d.closed ? (race.progress.sample + k) % d.count : Math.min(d.count - 1, race.progress.sample + k);
+        const c = Math.abs(d.curvature[j]!);
+        vmax = Math.min(vmax, Math.sqrt(lat / Math.max(c, 1e-4) + 2 * dec * Math.max(0, k * 1.5 - 8)));
+      }
+    }
+    if (process.env['FLAT']) vmax = 999;
     inp.steer = steer;
     inp.throttle = v.speed < vmax ? 1 : 0;
     inp.brake = v.speed > vmax + 3 ? 0.8 : 0;
@@ -108,8 +114,7 @@ function drive(st: StagePhysics, pw: ReturnType<typeof createPhysicsWorld>, help
 
 it('steering help', async () => {
   await initRapier();
-  for (const p of STAGES) {
-    if (only && !only.includes(p.def.id)) continue;
+  for (const p of probeStages()) {
     const pw = createPhysicsWorld();
     const st = buildStagePhysics(pw, p);
     if (process.env['SIDES']) {

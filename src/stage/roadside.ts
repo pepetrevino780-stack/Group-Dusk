@@ -4,6 +4,7 @@
 import { CONFIG } from '../config';
 import { Rng } from '../core/rng';
 import type { StagePhysics } from './stagePhysics';
+import { zoneAt } from './stageGen';
 import { makeRoadHit } from './roadIndex';
 import { sideEdge } from './sideRoads';
 import { terrainHeightAt } from './terrain';
@@ -54,6 +55,7 @@ export function buildRoadside(st: StagePhysics): Roadside {
 
   const barrier = (i: number, side: number): boolean => {
     const s = d.dist[i] ?? 0;
+    if (zoneAt(d, s, 4)) return true; // bridges, tunnels, water, villages look after themselves
     return d.params.barriers.some((b) => s > b.from - 3 && s < b.to + 3 && (b.side === 'R' ? 1 : -1) === side);
   };
   /** Ground point `off` metres beyond the road edge, or null if another piece of road is there. */
@@ -92,6 +94,8 @@ export function buildRoadside(st: StagePhysics): Roadside {
   for (let i = 2; i < d.count - 2; i++) {
     for (const side of [-1, 1]) {
       if (!rng.chance(R.tufts.chance)) continue;
+      const zone = zoneAt(d, d.dist[i] ?? 0, 2);
+      if (zone && zone.kind !== 'dust') continue;
       const p = spot(i, side, rng.range(R.tufts.nearM, R.tufts.farM), R.tufts.nearM * 0.9);
       const yaw = rng.float() * Math.PI * 2;
       const sc = rng.range(R.tufts.scale[0], R.tufts.scale[1]);

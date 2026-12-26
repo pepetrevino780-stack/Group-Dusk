@@ -8,6 +8,7 @@ import { buildBoundary } from '../src/stage/boundary';
 import { makeRoadHit } from '../src/stage/roadIndex';
 import { sideEdge } from '../src/stage/sideRoads';
 import { buildStagePhysics } from '../src/stage/stagePhysics';
+import { zoneAt } from '../src/stage/stageGen';
 import { STAGES } from '../src/stage/stages';
 import { terrainHeightAt } from '../src/stage/terrain';
 import { makeStageRig } from './helpers/stageRig';
@@ -49,6 +50,9 @@ describe('track limits', () => {
           const x = (d.pos[i * 3] ?? 0) + Math.cos(a) * r;
           const z = (d.pos[i * 3 + 2] ?? 0) + Math.sin(a) * r;
           if (!st.index.nearest(x, z, 40, hit) || Math.min(hit.dist - hit.width / 2, sideEdge(st.sides, x, z, 40)) < B.edgeM) continue;
+          // No tape through a river, a tunnel or a village: there the water, walls and houses are the limit
+          const zone = zoneAt(d, hit.s, 9);
+          if (zone && zone.kind !== 'dust') break;
           checked++;
           let near = Infinity;
           const cx = Math.floor(x / C);

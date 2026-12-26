@@ -35,15 +35,16 @@ function columns(w: number, out: Float32Array): void {
   out[3] = h + S.shoulderM;
 }
 
-export function buildRoadChunks(d: RoadLine & Pick<StageData, 'up' | 'chunkSurface' | 'chunkGround'>, single = false): RoadChunk[] {
+export function buildRoadChunks(d: RoadLine & Pick<StageData, 'up' | 'chunkSurface' | 'chunkGround'> & { chunkEnd?: Float32Array }, single = false): RoadChunk[] {
   const chunks: RoadChunk[] = [];
   const n = d.count;
   const lat = new Float32Array(ROAD_COLS);
-  const count = single ? 1 : Math.max(1, Math.ceil(d.lengthM / S.chunkM));
+  const ends = d.chunkEnd ?? Float32Array.of(d.lengthM);
+  const count = single ? 1 : ends.length;
   let first = 0;
   for (let c = 0; c < count; c++) {
     let last = first;
-    const endS = (c + 1) * S.chunkM;
+    const endS = single ? d.lengthM : (ends[c] ?? d.lengthM);
     while (last < n - 1 && (d.dist[last] ?? 0) < endS) last++;
     if (c === count - 1) last = n - 1;
     const wrap = d.closed && c === count - 1; // loop: the last chunk re-joins sample 0

@@ -19,6 +19,7 @@ import { hashCombine } from '../../core/rng';
 import { makeRoadHit } from '../../stage/roadIndex';
 import { sideSpeeds, type SideRoad } from '../../stage/sideRoads';
 import { roadSteer } from '../steerHelp';
+import { sampleAtDist } from '../../stage/stageGen';
 import { DustFx } from '../../fx/dust';
 import { catchUp, draftStep, rubberBand } from './pack';
 import { behindAssist, biorhythm, type Rival } from '../challenge';
@@ -129,7 +130,7 @@ export class Opponent {
       o.scene.add(this.ghostVisual.root);
       this.mode = 'kinematic';
     } else {
-      this.vehicle = new Vehicle({ world: o.pw.world, surfaces: o.pw.surfaces, setup: o.setup, spawn: o.grid, isAI: true, easy: true, stageGripMul: d.params.gripMul ?? 1 });
+      this.vehicle = new Vehicle({ world: o.pw.world, surfaces: o.pw.surfaces, setup: o.setup, spawn: o.grid, isAI: true, easy: true, stageGripMul: d.params.gripMul ?? 1, waterAt: o.stage.waterAt });
       // Faster than its car leaves the factory (a small car on a fast grid): a tuned engine
       const tune = Math.max(1, (o.topMs ?? this.vehicle.def.cfg.vmax * flatPace(pace)) / this.vehicle.def.cfg.vmax);
       this.vehicle.mods.topSpeedMul = tune;
@@ -140,6 +141,7 @@ export class Opponent {
       if (o.dust) {
         this.dust = new DustFx(o.scene, o.dust, true);
         this.dust.biome = d.params.def.biome;
+        this.dust.wet = CONFIG.weather[d.params.weather ?? 'clear'].wet > 0.5;
       }
       this.mode = 'full';
     }
@@ -200,6 +202,11 @@ export class Opponent {
       if (Math.abs(v) > Math.abs(best)) best = v;
     }
     return best;
+  }
+
+  /** The same as the pack sees it: a share of what counts as a tight corner on this kind of stage. */
+  get bendAhead(): number {
+    return this.curvAhead * (this.o.stage.data.params.course ? CONFIG.pack.tightCurv / CONFIG.pack.courseTightCurv : 1);
   }
 
   get sample(): number {
@@ -352,6 +359,21 @@ export class Opponent {
         this.path = p;
         this.pathKey = key;
         this.pathSpeed = sideSpeeds(p.line, P.latAcc * (this.o.stage.data.params.gripMul ?? 1) * CONFIG.surfaceGrip[p.chunk.surface] * CONFIG.grounds[p.chunk.ground].grip / CONFIG.surfaceGrip.gravel, P.brake, P.speed[0], P.speed[1]);
+        // Back on the main road at a speed its next bend allows
+        const L = p.line;
+        const main = this.o.stage.data;
+        const back = sampleAtDist(main, p.def.to);
+        let cap = this.plan.profile[back] ?? Infinity;
+        // He comes back somewhere on the road, not on the racing line: the bend itself has to be slow enough
+        const lat = P.latAcc * P.backLat * (main.params.gripMul ?? 1);
+        for (let j = 0; j * CONFIG.stage.sampleM < P.backLookM; j++) {
+          const at = main.closed ? (back + j) % main.count : Math.min(main.count - 1, back + j);
+          cap = Math.min(cap, Math.sqrt(lat / Math.max(1e-4, Math.abs(main.curvature[at] ?? 0)) + 2 * P.brake * j * CONFIG.stage.sampleM));
+        }
+        for (let q = L.count - 1; q >= 0; q--) {
+          this.pathSpeed[q] = Math.min(this.pathSpeed[q] ?? cap, cap);
+          cap = Math.sqrt(cap * cap + 2 * P.brake * CONFIG.stage.sampleM);
+        }
         this.pathsTaken++;
         break;
       }
@@ -410,7 +432,7 @@ export class Opponent {
           this.markTick = raceTicks;
         }
         const ground = terrainHeightAt(this.o.stage.terrain, v.currPos.x, v.currPos.z);
-        const fell = v.currPos.y < ground - CONFIG.race.fallThroughM;
+        const fell = v.currPos.y < ground - CONFIG.race.fallThroughM || this.o.stage.sunk(v.currPos.x, v.currPos.y, v.currPos.z);
         if (fell || wedged || (this.path === null && this.progress.edge > CONFIG.race.offTrackM) || v.events.autoRight || this.stuckTicks >= Math.round(CONFIG.race.aiStuckS / STEP)) {
           this.respawnOnLine();
         }
@@ -530,6 +552,15 @@ export class Opponent {
   }
 
   /** Replay view hides rivals (the replay shows only the player's run). */
+  /** The drawn car (null for a ghost). */
+  get root(): THREE.Object3D | null {
+    return this.visual?.root ?? null;
+  }
+
+  get braking(): boolean {
+    return this.mode === 'full' && (this.input.brake > 0.05 || this.input.handbrake);
+  }
+
   setVisible(on: boolean): void {
     if (!on) this.dust?.clear();
     if (this.visual) this.visual.root.visible = on;

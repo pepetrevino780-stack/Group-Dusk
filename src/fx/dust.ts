@@ -19,6 +19,8 @@ export class DustFx {
   private readonly bits: Particles;
   private readonly glow: Particles;
   biome: Biome = 'forest';
+  /** Rain: spray instead of dust. */
+  wet = false;
   /** Opacity (rivals ahead raise a thinner cloud, so the road stays readable). */
   alpha: number;
   private readonly acc = new Float32Array(4);
@@ -34,6 +36,8 @@ export class DustFx {
   }
 
   private ground(v: Vehicle, i: number): Kind {
+    if (v.water > 0) return 'splash';
+    if (this.wet && v.wheelGround[i] !== 'mud' && !v.wheelOffroad[i]) return 'spray';
     if (v.wheelOffroad[i]) return this.biome === 'desert' ? 'desert' : this.biome === 'snow' ? 'deepSnow' : 'grass';
     const g = v.wheelGround[i] ?? 'gravel';
     if (g === 'sand' || (g === 'gravel' && this.biome === 'desert')) return 'desert';
@@ -52,10 +56,18 @@ export class DustFx {
         this.bitAcc[i] = 0;
         continue;
       }
-      const g = G[this.ground(v, i)];
+      const name = this.ground(v, i);
+      const g = G[name];
       const slip = v.wheelSlip[i] ?? 0;
       const rear = i >= 2;
-      const rolling = speed > P.dustMinSpeed && rear ? speed : 0;
+      // Water flies off all four wheels, outward from the car, from the surface and not from the bed
+      const splash = name === 'splash';
+      const rolling = speed > P.dustMinSpeed && (rear || splash) ? speed : 0;
+      const lift = splash ? 0.35 : 0;
+      const out = splash ? (i % 2 === 0 ? -1 : 1) * Math.min(6.5, speed * 0.24) : 0;
+      const vl = Math.hypot(lin.x, lin.z) || 1;
+      const ox = (-lin.z / vl) * out;
+      const oz = (lin.x / vl) * out;
       const slide = Math.max(0, slip - g.minSlip);
       const x = v.wheelContactPos[i * 3] ?? 0;
       const y = v.wheelContactPos[i * 3 + 1] ?? 0;
@@ -67,11 +79,11 @@ export class DustFx {
         const s = P.dustSpread * g.spread;
         this.particles.emit(
           x + (rand() - 0.5) * 0.4,
-          y + 0.1,
+          y + 0.1 + lift,
           z + (rand() - 0.5) * 0.4,
-          lin.x * P.dustCarVelShare + (rand() - 0.5) * s,
+          lin.x * P.dustCarVelShare + (rand() - 0.5) * s + ox * rand(),
           P.dustUp * g.up * (0.5 + rand()),
-          lin.z * P.dustCarVelShare + (rand() - 0.5) * s,
+          lin.z * P.dustCarVelShare + (rand() - 0.5) * s + oz * rand(),
           P.dustLife * g.life * (0.6 + rand() * 0.6),
           P.dustSize * g.size * (0.7 + rand() * 0.6),
           _c,
@@ -89,11 +101,11 @@ export class DustFx {
         const sp = g.bitsSpread;
         pool.emit(
           x + (rand() - 0.5) * 0.25,
-          y + 0.08,
+          y + 0.08 + lift,
           z + (rand() - 0.5) * 0.25,
-          lin.x * g.bitsCarry + (rand() - 0.5) * sp,
+          lin.x * g.bitsCarry + (rand() - 0.5) * sp + ox * (0.4 + rand()),
           g.bitsUp * (0.35 + rand()),
-          lin.z * g.bitsCarry + (rand() - 0.5) * sp,
+          lin.z * g.bitsCarry + (rand() - 0.5) * sp + oz * (0.4 + rand()),
           g.bitsLife * (0.6 + rand() * 0.7),
           g.bitsSize * (0.6 + rand()),
           _c,

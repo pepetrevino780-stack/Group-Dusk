@@ -3,6 +3,7 @@
 // objects (section 4) and hands them over.
 import * as THREE from 'three';
 import type { LineSource } from '../stage/raceLine';
+import { Bloom } from '../render/post';
 import { SpeedBlur } from '../render/speedBlur';
 import { CONFIG } from '../config';
 import type { FixedLoop } from '../core/loop';
@@ -131,6 +132,7 @@ export class App {
   /** On-screen driving buttons (mobile only). */
   readonly touchPad: TouchPad | null;
   private readonly speedBlur = new SpeedBlur();
+  private readonly bloom = new Bloom();
   session: RaceSession | null = null;
   plan: DrivePlan | null = null;
   stage: LoadedStage | null = null;
@@ -486,7 +488,7 @@ export class App {
     const p = plan.params;
     this.contractRoll++;
     const roll = hashCombine(this.save.data.playCounter, this.contractRoll);
-    return pickContracts({ id: p.def.id, tier: p.def.tier, jumpSpots: p.jumps.length * p.def.laps }, roll);
+    return pickContracts({ id: p.def.id, tier: p.def.tier, jumpSpots: p.jumps.length * p.def.laps, technical: p.course !== undefined }, roll);
   }
 
   /** Pre-stage "New contracts" (rewarded, once per stage). */
@@ -531,7 +533,7 @@ export class App {
   async loadMenuStage(): Promise<void> {
     const id = this.save.data.lastStage && findStage(this.save.data.lastStage) ? this.save.data.lastStage : 'forest-01';
     const st = await this.loadStage(getStage(id));
-    this.rc.setBiome(st.params.def.biome, st.params.night ?? 0);
+    this.rc.setBiome(st.params.def.biome, st.params.night ?? 0, st.params.weather);
   }
 
   private showLoading(on: boolean): void {
@@ -753,7 +755,7 @@ export class App {
     this.audio.duckMusic(0);
     this.view = 'menu';
     this.menuCamInit = false;
-    if (this.stage) this.rc.setBiome(this.stage.params.def.biome, this.stage.params.night ?? 0);
+    if (this.stage) this.rc.setBiome(this.stage.params.def.biome, this.stage.params.night ?? 0, this.stage.params.weather);
     this.music.play('menu');
     if (this.nitroDue) this.showNitro();
     else (plan?.back ?? (() => this.showMain()))();
@@ -1151,8 +1153,21 @@ export class App {
     } else {
       this.menuCamera(dt);
     }
+    this.drawWorld();
+  }
+
+  /** One picture of the race: the scene, then (high quality) the rushing edges and the glow of lights. */
+  drawWorld(): void {
+    const rc = this.rc;
+    const s = this.session;
+    const fine = s !== null && rc.quality === 'high';
+    s?.weather.mirror(fine ? this.speedBlur.picture : null);
     rc.renderer.render(rc.scene, rc.camera);
-    if (s && !this.replay && !this.photoOrbit && rc.quality === 'high') this.speedBlur.render(rc.renderer, Math.max(s.speedFeel, this.intro?.rush ?? 0) * CONFIG.speedFx.blur.max);
+    if (!s || !fine) return;
+    const frame = this.speedBlur.grab(rc.renderer);
+    if (!this.replay && !this.photoOrbit) this.speedBlur.render(rc.renderer, Math.max(s.speedFeel, this.intro?.rush ?? 0) * CONFIG.speedFx.blur.max);
+    const B = CONFIG.weatherFx.bloom;
+    this.bloom.render(rc.renderer, frame, frame.image.width, frame.image.height, B.base + (B.dark - B.base) * s.weather.dark);
   }
 
   /** Main-menu backdrop: a slow fly-by along the loaded stage. */

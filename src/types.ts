@@ -5,7 +5,7 @@ export type PartId = 'engine' | 'turbo' | 'suspension' | 'tyres' | 'brakes' | 'c
 export type Surface = 'gravel' | 'tarmac' | 'snow';
 export type TyreType = Surface;
 /** What the wheels are really on. Tyres only know the three kinds in Surface; each of these belongs to one. */
-export type Ground = 'tarmac' | 'gravel' | 'dirt' | 'sand' | 'mud' | 'snow';
+export type Ground = 'tarmac' | 'gravel' | 'loose' | 'dirt' | 'sand' | 'mud' | 'snow' | 'ice';
 export type Biome = 'forest' | 'desert' | 'snow';
 export type Medal = 'none' | 'bronze' | 'silver' | 'gold' | 'author';
 export type CameraMode = 'chase' | 'incar' | 'bumper';
@@ -70,7 +70,7 @@ export interface StageDef {
   medalTimesMs: { bronze: number; silver: number; gold: number; author: number };
 }
 
-export type PaceExtra = 'crest' | 'jump' | 'narrows' | 'dontCut' | 'long';
+export type PaceExtra = 'crest' | 'jump' | 'narrows' | 'dontCut' | 'long' | 'tightens' | 'opens' | 'bridge' | 'tunnel' | 'water';
 
 export interface PaceNote {
   distanceM: number; // along centerline where the corner starts

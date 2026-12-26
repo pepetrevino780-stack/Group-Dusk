@@ -97,7 +97,7 @@ export class Skidmarks {
       const sx = (-dz / d) * K.width * 0.5;
       const sz = (dx / d) * K.width * 0.5;
       const alpha = Math.max(rut, Math.min(1, Math.max(0, slip - K.minSlip) / (K.slipForFull - K.minSlip))) * K.maxAlpha;
-      const color = ground === 'snow' ? this.snowColor : ground === 'mud' ? this.mudColor : ground === 'sand' ? this.sandColor : this.baseColor;
+      const color = ground === 'snow' || ground === 'ice' ? this.snowColor : ground === 'mud' ? this.mudColor : ground === 'sand' ? this.sandColor : this.baseColor;
       const hasPrevSide = (this.lastSide[i3] ?? 0) !== 0 || (this.lastSide[i3 + 2] ?? 0) !== 0;
       this.addQuad(
         this.last[i3] ?? 0, this.last[i3 + 1] ?? 0, this.last[i3 + 2] ?? 0,

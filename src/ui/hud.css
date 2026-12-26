@@ -37,6 +37,10 @@
 .hud .note .glyph { font-size: 2em; line-height: 1; }
 .hud .note .sev { font-size: 2em; line-height: 1; margin-left: 4px; }
 .hud .note .extra { font-size: 0.7em; letter-spacing: 0.08em; color: var(--hud-edge); min-height: 1em; }
+.hud .note[data-go='stop'] .glyph, .hud .note[data-go='stop'] .sev { color: #ff4a55; }
+.hud .note[data-go='brake'] .glyph, .hud .note[data-go='brake'] .sev { color: #ff9a3a; }
+.hud .note[data-go='lift'] .glyph, .hud .note[data-go='lift'] .sev { color: #ffd84a; }
+.hud .note[data-go='flat'] .glyph, .hud .note[data-go='flat'] .sev { color: #4dffa0; }
 .hud .note.first { border-color: var(--hud-accent); }
 .hud .note.pulse { animation: notePulse 0.6s ease-in-out 3; }
 @keyframes notePulse { 50% { transform: scale(1.12); } }

@@ -52,9 +52,8 @@ export class SpeedBlur {
     this.scene.add(m);
   }
 
-  /** Call right after the scene was rendered to the screen. */
-  render(renderer: THREE.WebGLRenderer, amount: number): void {
-    if (amount < 0.02) return;
+  /** Copies what is on the screen: for the blur, the bloom and the mirror on wet roads. */
+  grab(renderer: THREE.WebGLRenderer): THREE.FramebufferTexture {
     renderer.getDrawingBufferSize(this.size);
     const w = this.size.x;
     const h = this.size.y;
@@ -65,6 +64,19 @@ export class SpeedBlur {
       this.frame.magFilter = THREE.LinearFilter;
     }
     renderer.copyFramebufferToTexture(this.frame);
+    return this.frame;
+  }
+
+  /** The copy itself, or null before the first grab. */
+  get picture(): THREE.FramebufferTexture | null {
+    return this.frame;
+  }
+
+  /** Draws the rushing edges from the last grab. */
+  render(renderer: THREE.WebGLRenderer, amount: number): void {
+    if (amount < 0.02 || !this.frame) return;
+    const w = this.size.x;
+    const h = this.size.y;
     const u = this.mat.uniforms;
     if (u['tFrame']) u['tFrame'].value = this.frame;
     if (u['uAmount']) u['uAmount'].value = amount;

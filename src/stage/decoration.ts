@@ -7,6 +7,7 @@ import { makeRoadHit, type RoadIndex } from './roadIndex';
 import type { StageData } from './stageGen';
 import { sideEdge, type SideRoad } from './sideRoads';
 import { eggSpot } from './eggs';
+import { zoneBlocks, type Features } from './features';
 import { terrainHeightAt, type TerrainData } from './terrain';
 
 const TR = CONFIG.trees;
@@ -51,7 +52,7 @@ export function treeVisible(t: TreeSet, i: number, density: number): boolean {
   return treeHasCollider(t, i) || (t.keep[i] ?? 0) < density;
 }
 
-export function scatterTrees(data: StageData, index: RoadIndex, terrain: TerrainData, seed: number, sides: readonly SideRoad[] = []): TreeSet {
+export function scatterTrees(data: StageData, index: RoadIndex, terrain: TerrainData, seed: number, sides: readonly SideRoad[] = [], features?: Pick<Features, 'zones' | 'houses'>): TreeSet {
   const biome = data.params.def.biome;
   const r = TR.poissonR[biome] / Math.max(0.05, data.params.treeDensity);
   const rng = new Rng((seed ^ 0x77ee5) >>> 0);
@@ -77,7 +78,8 @@ export function scatterTrees(data: StageData, index: RoadIndex, terrain: Terrain
     if (gx < 0 || gz < 0 || gx >= gw || gz >= gh) return false;
     if (!index.nearest(x, z, TR.corridorM, hit)) return false;
     const e = Math.min(hit.dist - hit.width / 2, sideEdge(sides, x, z, 20));
-    if (e < TR.clearRoadM || (egg && Math.hypot(x - egg.x, z - egg.z) < CONFIG.eggs.clearM)) return false;
+    if (features && zoneBlocks(features, hit.s, hit.dist - hit.width / 2, x, z)) return false;
+    if (e < (data.params.treeClearM ?? TR.clearRoadM) || (egg && Math.hypot(x - egg.x, z - egg.z) < CONFIG.eggs.clearM)) return false;
     for (let j = Math.max(0, gz - 2); j <= Math.min(gh - 1, gz + 2); j++) {
       for (let i = Math.max(0, gx - 2); i <= Math.min(gw - 1, gx + 2); i++) {
         const k = grid[j * gw + i] ?? -1;
@@ -167,6 +169,8 @@ export interface Box {
   hx: number;
   hy: number;
   hz: number;
+  /** Slope of the road here (rad), for drawing only. */
+  pitch?: number;
 }
 
 /** Straw bales along each barrier zone, stacked `rows` high on the verge. */
@@ -179,7 +183,9 @@ export function placeBales(data: StageData, index: RoadIndex): Box[] {
     for (let s = bz.from; s < bz.to; s += B.baleLen) {
       const i = sampleNear(data, s + B.baleLen / 2);
       const w = data.width[i] ?? 0;
-      const off = side * (w / 2 + B.offsetM);
+      // The ends of a row stand further out and lead a car in (as with the rock walls)
+      const out1 = Math.max(0, 1 - Math.min(s - bz.from, bz.to - s) / B.taperM) * B.taperOutM;
+      const off = side * (w / 2 + B.offsetM + out1);
       const rx = data.right[i * 3] ?? 0;
       const rz = data.right[i * 3 + 2] ?? 1;
       const rl = Math.hypot(rx, rz) || 1;

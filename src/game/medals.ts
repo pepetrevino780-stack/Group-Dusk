@@ -6,14 +6,16 @@ const M = CONFIG.medals;
 
 export type MedalTimes = StageDef['medalTimesMs'];
 
-/** Default medal times from the author time: gold x1.05, silver x1.15, bronze x1.30. */
-export function medalTimesFromAuthor(authorMs: number, guaranteedBronze = false): MedalTimes {
+/** Default medal times from the author time: gold x1.05, silver x1.15, bronze x1.30 (wider on the
+ *  technical stages, CONFIG.medals.course). */
+export function medalTimesFromAuthor(authorMs: number, guaranteedBronze = false, technical = false): MedalTimes {
+  const m = technical ? M.course : M;
   const r = (x: number): number => Math.round(x);
   return {
     author: r(authorMs),
-    gold: r(authorMs * M.goldMul),
-    silver: r(authorMs * M.silverMul),
-    bronze: guaranteedBronze ? M.guaranteedBronzeMs : r(authorMs * M.bronzeMul),
+    gold: r(authorMs * m.goldMul),
+    silver: r(authorMs * m.silverMul),
+    bronze: guaranteedBronze ? M.guaranteedBronzeMs : r(authorMs * m.bronzeMul),
   };
 }
 

@@ -4,8 +4,9 @@
 import { CONFIG } from '../config';
 import { Rng, hashString, utcDateString, utcDayIndex } from '../core/rng';
 import { CAR_IDS, DAMAGE_PARTS, type Biome, type CarId, type DamagePart, type PartState, type Surface, type TyreType } from '../types';
-import { BIOMES, type StageParams } from '../stage/stages';
-import { medalTimesFromAuthor } from './medals';
+import { randomCourse } from '../stage/randomCourse';
+import { BIOMES, rally, type StageParams } from '../stage/stages';
+import { WEATHER_OF } from '../stage/weather';
 
 const D = CONFIG.daily;
 
@@ -55,43 +56,29 @@ export function dailyTyre(day: string): TyreType {
   return mainSurface(biomeFor(dailySeed(day)));
 }
 
-/** Seeded stage parameters (medal times are placeholders until the loader simulates them). */
+const made = new Map<string, StageParams>();
+
+/** A stage written by the date: its own course, its own weather. Kept, because menus ask for it often. */
 function seededParams(id: string, seed: number, biome: Biome, lengthRange: readonly [number, number], name: string): StageParams {
+  const old = made.get(id);
+  if (old) return old;
   const rng = new Rng(seed);
-  const lengthM = Math.round(rng.range(lengthRange[0], lengthRange[1]));
-  const surf = mainSurface(biome);
-  const tarmacFrom = rng.chance(0.35) ? rng.range(0.5, 0.7) : null;
-  const jumps: number[] = [];
-  if (rng.chance(0.5)) jumps.push(Math.round(lengthM * rng.range(0.3, 0.6)));
-  const narrow = rng.chance(0.4) ? [{ from: 0.4, to: 0.52, widthM: 12.5 }] : [];
-  const tier: 1 | 2 | 3 = biome === 'forest' ? 1 : biome === 'desert' ? 2 : 3;
-  return {
-    def: {
-      id,
-      seed,
-      biome,
-      kind: 'point',
-      laps: 1,
-      lengthM,
-      tier,
-      medalTimesMs: medalTimesFromAuthor(lengthM * 40),
-    },
+  const lengthM = rng.range(lengthRange[0], lengthRange[1]);
+  const weather = rng.pick(WEATHER_OF[biome]);
+  const { legs, widthM } = randomCourse(rng, biome, lengthM, Math.round(rng.range(14, 16.5) * 2) / 2);
+  const p = rally(id, biome, {
     name,
-    widthM: rng.range(15, 18),
-    open: { radiusM: 235 },
-    narrow,
-    surfaces: tarmacFrom === null ? [{ from: 0, surface: surf }] : [{ from: 0, surface: surf }, { from: tarmacFrom, surface: 'tarmac' }],
-    jumps,
-    walk: { headingMaxDeg: rng.range(26, 36), segmentM: [CONFIG.stage.segmentM[0] * CONFIG.stageScale.length, CONFIG.stage.segmentM[1] * CONFIG.stageScale.length] },
-    barriers: [],
-    treeDensity: 1,
-    tutorial: false,
-    targetS: Math.round(lengthM / 55),
+    legs,
+    widthM,
+    weather,
+    ...(weather === 'night' || weather === 'aurora' ? { night: 0.85 } : weather === 'storm' ? { night: 0.6 } : {}),
+    character: 'Written by today\'s date: every player drives the same road in the same weather.',
     stars: 3,
     unlock: { kind: 'start' },
-    surfaceLabel: tarmacFrom === null ? surf : `${surf} → tarmac`,
-    character: 'Seeded from today\'s date (UTC): every player drives the same stage.',
-  };
+  }, seed);
+  if (made.size > 12) made.clear();
+  made.set(id, p);
+  return p;
 }
 
 export function dailyRecordParams(day: string): StageParams {

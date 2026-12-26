@@ -1,5 +1,7 @@
 // Tips for the loading screen: short, true, and about the race that is coming. Pure.
 import type { Drive } from '../car/carDefs';
+import type { ZoneKind } from '../stage/course';
+import type { WeatherId } from '../stage/weather';
 import type { Biome, Ground } from '../types';
 import type { RivalId } from './grudge';
 
@@ -11,6 +13,11 @@ export interface TipContext {
   sides: number;
   laps: number;
   night: boolean;
+  weather: WeatherId;
+  /** What the road goes through: bridge, tunnel, wade ... */
+  zones: readonly ZoneKind[];
+  /** Driven flat out from start to finish. */
+  fast: boolean;
   /** Owns nitro. */
   nitro: boolean;
   rivals: readonly RivalId[];
@@ -37,12 +44,14 @@ export interface Tip {
 }
 
 const on = (...g: Ground[]) => (c: TipContext): boolean => g.some((x) => c.grounds.includes(x));
+const sky = (...w: WeatherId[]) => (c: TipContext): boolean => w.includes(c.weather);
+const through = (z: ZoneKind) => (c: TipContext): boolean => c.zones.includes(z);
 const meets = (id: RivalId) => (c: TipContext): boolean => c.rivals.includes(id);
 
 export const TIPS: readonly Tip[] = [
   // First races
-  { id: 'flat', tag: 'FULL SPEED', early: 0, when: (c) => c.easy, text: 'Keep the gas down. Every bend is wide enough to take flat out, so just steer.' },
-  { id: 'brake', tag: 'CORNERS', early: 0, when: (c) => !c.easy, text: 'Brake in a straight line, then turn. The tyres cannot do both at full strength.' },
+  { id: 'flat', tag: 'FULL SPEED', early: 0, when: (c) => c.easy && c.fast, text: 'Keep the gas down. Every bend here is wide enough to take flat out, so just steer.' },
+  { id: 'brake', tag: 'CORNERS', early: 0, when: (c) => !c.easy || !c.fast, text: 'Brake in a straight line, then turn. The tyres cannot do both at full strength.' },
   { id: 'line', tag: 'RACING LINE', early: 1, when: (c) => c.line, text: 'Green line: full gas. Yellow: ease off. Red: brake.' },
   { id: 'reset', tag: 'STUCK?', early: 2, text: 'Upside down or lost? The car goes back to the last checkpoint by itself. [R] restarts the whole race.', touch: 'Upside down or lost? The car goes back to the last checkpoint by itself. The round arrow restarts the whole race.' },
   { id: 'drift', tag: 'DRIFT', early: 3, text: 'Turn and tap [SPACE] to start a drift. Keep steering into the corner and stay on the gas to hold it.', touch: 'Turn and tap the handbrake to start a drift. Keep steering into the corner and stay on the gas to hold it.' },
@@ -50,8 +59,12 @@ export const TIPS: readonly Tip[] = [
   // Driving
   { id: 'hold', tag: 'DRIFT', text: 'The longer you hold a drift, the bigger the push when you straighten up on the gas.' },
   { id: 'refill', tag: 'NITRO', when: (c) => c.nitro, text: 'Sliding and sitting in a slipstream both refill nitro faster.' },
-  { id: 'out', tag: 'CORNERS', text: 'A light touch is enough at full speed. Steer early, then let the car settle.' },
+  { id: 'out', tag: 'CORNERS', when: (c) => c.fast, text: 'A light touch is enough at full speed. Steer early, then let the car settle.' },
   { id: 'wide', tag: 'CORNERS', text: 'Start wide, touch the inside, let the car run wide again. Same corner, more speed.' },
+  { id: 'notes', tag: 'PACE NOTES', early: 1, when: (c) => !c.fast, text: 'The arrows at the top say what comes next. 1 is a hairpin, 6 is flat out. Red: brake hard. Orange: brake.' },
+  { id: 'hairpin', tag: 'HAIRPINS', when: (c) => !c.fast, text: 'Slow in, fast out. Brake until the car turns, then get back on the gas early.' },
+  { id: 'esses', tag: 'S-BENDS', when: (c) => !c.fast, text: 'In a row of bends only the last one matters. Give up a little in the first to be straight for the way out.' },
+  { id: 'crest', tag: 'CRESTS', when: (c) => !c.fast, text: 'You cannot see behind a crest, but the pace notes can. Straighten the wheels before the top.' },
   { id: 'lift', tag: 'GAS', text: 'Running wide? Lift for a moment. Engine braking puts weight on the front tyres and the nose comes back.' },
   { id: 'tow', tag: 'SLIPSTREAM', when: (c) => c.rivals.length > 0, text: 'Tuck in right behind a rival on a straight. The tow makes you faster, then pull out and pass.' },
   { id: 'clean', tag: 'COINS', text: 'A race without a crash pays extra. So does every second in the lead.' },
@@ -71,6 +84,19 @@ export const TIPS: readonly Tip[] = [
   { id: 'paths', tag: 'SIDE PATHS', when: (c) => c.sides > 0, text: 'Arrow boards mark other ways round. Some are shorter, some are just more fun.' },
   { id: 'laps', tag: 'LAPS', when: (c) => c.laps > 1, text: 'Use the first lap to learn it and the last one to risk it.' },
   { id: 'egg', tag: 'SECRET', when: (c) => c.egg, text: 'Something odd is hidden near this stage. Drive close to it and it is yours.' },
+  // Weather and what stands in the way
+  { id: 'rain', tag: 'RAIN', when: sky('rain', 'storm'), text: 'Wet road: brake a little earlier and be gentle with the gas on the way out. Rivals have to as well.' },
+  { id: 'storm', tag: 'THUNDERSTORM', when: sky('storm'), text: 'Lightning shows you the road for a moment. Use it.' },
+  { id: 'fog', tag: 'FOG', when: sky('fog'), text: 'In fog you drive by ear and by arrows. If the boards turn yellow and black, there is a real corner behind them.' },
+  { id: 'blizzard', tag: 'BLIZZARD', when: sky('blizzard', 'snowfall'), text: 'Snow in the headlights? Look at the poles beside the road: they show where it goes.' },
+  { id: 'sandstorm', tag: 'SANDSTORM', when: sky('sandstorm'), text: 'You see about three seconds of road in here. Trust the pace notes for the rest.' },
+  { id: 'ice', tag: 'ICE', when: on('ice'), text: 'On ice everything takes longer. Turn in early, wait, and only then add gas.' },
+  { id: 'loose', tag: 'LOOSE GRAVEL', when: on('loose'), text: 'Loose stones roll under the tyres. The clean line where everybody drives has the most grip.' },
+  { id: 'bridge', tag: 'BRIDGE', when: through('bridge'), text: 'The bridge is narrower than the road. Be straight before you are on it.' },
+  { id: 'tunnel', tag: 'TUNNEL', when: through('tunnel'), text: 'Tunnel ahead. Line up early: the walls do not move.' },
+  { id: 'wade', tag: 'WATER', when: through('wade'), text: 'Water slows the car like a brake. Go in straight, stay on the gas and hold the wheel still.' },
+  { id: 'dust', tag: 'DUST', when: through('dust'), text: 'Somewhere on this stage you drive into a wall of dust. Remember the last arrow you saw.' },
+  { id: 'village', tag: 'VILLAGE', when: through('village'), text: 'Village corners are square. Brake for them like for a hairpin and use the whole street.' },
   // The car
   { id: 'fwd', tag: 'FRONT-WHEEL DRIVE', when: (c) => c.drive === 'FWD', text: 'The front wheels pull you out of trouble. Slides stay small, so throw it in early.' },
   { id: 'rwd', tag: 'REAR-WHEEL DRIVE', when: (c) => c.drive === 'RWD', text: 'In a slide your right foot steers: more gas for a bigger angle, less to tuck in.', touch: 'In a slide the gas steers too: more for a bigger angle, less to tuck in.' },
@@ -96,8 +122,11 @@ export function pickTip(c: TipContext, n = 0): Tip {
   if (first && c.races < basics.length) return first;
   const own = fits.filter((t) => t.when && t.early === undefined);
   const common = fits.filter((t) => !t.when || t.early !== undefined);
-  const list = own.length > 0 && k % 3 !== 2 ? own : common;
-  // Steps of 5 through the list, so tips about one subject do not come in a row.
-  const step = list.length % 5 === 0 ? 3 : 5;
-  return list[(k * step) % list.length] ?? (TIPS[0] as Tip);
+  const about = own.length > 0 && k % 3 !== 2;
+  const list = about ? own : common;
+  // Which turn of its kind this is; long steps, so tips about one subject do not come in a row, and a step
+  // that shares no divisor with the list, so every tip has its turn
+  const turn = own.length === 0 ? k : about ? Math.floor(k / 3) * 2 + (k % 3) : Math.floor(k / 3);
+  const step = [5, 7, 3, 1].find((q) => list.length % q !== 0 || q === 1) ?? 1;
+  return list[(turn * step) % list.length] ?? (TIPS[0] as Tip);
 }

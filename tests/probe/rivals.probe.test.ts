@@ -38,7 +38,7 @@ it('rivals', async () => {
     const grid = gridPoses(d, 6);
     const scene = new THREE.Scene();
     const setup = { ...defaultSetup('comet'), tyre };
-    const me = new Vehicle({ world: pw.world, surfaces: pw.surfaces, setup, spawn: grid[0]!, easy: true, stageGripMul: d.params.gripMul ?? 1 });
+    const me = new Vehicle({ world: pw.world, surfaces: pw.surfaces, setup, spawn: grid[0]!, easy: true, stageGripMul: d.params.gripMul ?? 1, waterAt: stage.waterAt });
     const plan = planDriver(d, setup, { gripUse: skill, seed: 5 });
     const drv = makeAutoDriver(plan, setup);
     drv.relocate(grid[0]!.pos.x, grid[0]!.pos.z);
@@ -86,8 +86,8 @@ it('rivals', async () => {
       me.mods.draft = draftStep(me.mods.draft, inTow(cars, 0), 1 / 60);
       me.fixedUpdate(inp, 1 / 60);
       opp.forEach((o, i) => {
-        packMove(cars, i + 1, o.lineOffset, o.halfRoad, out, o.curvAhead);
-        o.setPack(defend(cars[i + 1]!, cars[0]!, o.lineOffset, o.halfRoad, out.shift, o.aggression, o.curvAhead), out.cap);
+        packMove(cars, i + 1, o.lineOffset, o.halfRoad, out, o.bendAhead);
+        o.setPack(defend(cars[i + 1]!, cars[0]!, o.lineOffset, o.halfRoad, out.shift, o.aggression, o.bendAhead), out.cap);
         o.setDraft(inTow(cars, i + 1));
         o.savePrev();
         o.fixedUpdate(true, t, me.currPos, u, true, top);

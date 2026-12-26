@@ -32,6 +32,8 @@ export interface ContractStage {
   tier: 1 | 2 | 3;
   /** Jump spots on the stage, times laps for loops. */
   jumpSpots: number;
+  /** A written, winding stage: lower top speed goals. */
+  technical?: boolean;
 }
 
 export function contractText(c: Contract): string {
@@ -64,7 +66,7 @@ export function pickContracts(stage: ContractStage, roll: number): Contract[] {
     .map((kind, i) => ({
       kind,
       sponsor: sponsors[i] ?? 'Duskvale Oil',
-      target: kind === 'jumps' ? C.jumpsTarget : kind === 'topSpeed' ? (C.topSpeedKmh[stage.tier - 1] ?? 120) : 0,
+      target: kind === 'jumps' ? C.jumpsTarget : kind === 'topSpeed' ? ((stage.technical ? C.topSpeedTechnicalKmh : C.topSpeedKmh)[stage.tier - 1] ?? 120) : 0,
     }));
 }
 

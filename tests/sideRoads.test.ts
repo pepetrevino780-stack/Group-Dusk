@@ -63,7 +63,7 @@ describe('alternative paths', () => {
 });
 
 describe('steering help', () => {
-  const g = generateStageGeometry(getStage('forest-02'));
+  const g = generateStageGeometry(getStage('desert-01'));
   const d = g.data;
   const car = (i: number, turn = 0): Parameters<typeof roadSteer>[3] => {
     const a = Math.atan2(d.tan[i * 3 + 2] ?? 0, d.tan[i * 3] ?? 1) + turn;

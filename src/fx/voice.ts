@@ -12,6 +12,11 @@ const EXTRA: Record<PaceNote['extras'][number], string> = {
   narrows: 'narrows',
   dontCut: "don't cut",
   long: 'long',
+  tightens: 'tightens',
+  opens: 'opens',
+  bridge: 'over bridge',
+  tunnel: 'tunnel',
+  water: 'through water',
 };
 
 /** Words for a note: "left four long", "hairpin right", "jump". Pure. */

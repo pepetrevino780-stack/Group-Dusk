@@ -9,7 +9,7 @@ import { carShot } from '../render/carShot';
 import { EGGS } from '../stage/eggs';
 import { terrainHeightAt } from '../stage/terrain';
 import { LoadingScreen, type LoadingRival } from '../ui/loadingScreen';
-import type { Ground } from '../types';
+import type { Ground, Surface } from '../types';
 import type { App, DrivePlan } from './app';
 import { challengeRace } from './challenge';
 import { MOOD_TEXT, RIVALS, moodOf, portrait, type RivalId } from './grudge';
@@ -46,10 +46,11 @@ export class RaceIntro {
     const rivals: LoadingRival[] = cr
       ? cr.rivals.map((r) => ({ name: r.name, sub: app.carName(r.carId), color: '#ffd166' }))
       : ids.map((id) => ({ name: RIVALS[id].name, sub: MOOD_TEXT[moodOf(s.grudges[id].heat)], color: RIVALS[id].color, face: portrait(id, moodOf(s.grudges[id].heat)) }));
-    const grounds = [...new Set(p.surfaces.map((x): Ground => x.ground ?? (biome === 'snow' && x.surface !== 'tarmac' ? 'snow' : x.surface)))];
+    const grounds = [...new Set((p.course?.marks.grounds ?? p.surfaces).map((x: { surface: Surface; ground?: Ground }): Ground => x.ground ?? (biome === 'snow' && x.surface !== 'tarmac' ? 'snow' : x.surface)))];
     const tip = pickTip(
       {
         biome, grounds, drive: getCarDef(plan.setup.carId).cfg.drive, jumps: p.jumps.length > 0, sides: app.sidePathsOf(p), laps: p.def.laps, night: (p.night ?? 0) > 0.4,
+        weather: p.weather ?? 'clear', zones: (p.course?.marks.zones ?? []).map((z) => z.kind), fast: !p.course,
         nitro: s.nitro, rivals: ids, duel: plan.duel !== undefined, egg: EGGS[p.def.id] !== undefined && !s.eggs.includes(p.def.id), touch: app.mobile,
         easy: st.handling === 'easy', line: st.raceLine === 'on' || (st.raceLine === 'auto' && (CONFIG.raceLine.autoStages as readonly string[]).includes(p.def.id)), races: s.races,
       },

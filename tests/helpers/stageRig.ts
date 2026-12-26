@@ -57,7 +57,7 @@ export async function makeStageRig(stageId: string, o: RigOptions = {}): Promise
   const carId = o.carId ?? 'comet';
   const d = stage.data;
   const setup = { ...defaultSetup(carId), tyre: bestTyre(d) };
-  const vehicle = new Vehicle({ world: pw.world, surfaces: pw.surfaces, setup, spawn: stage.spawn, easy: o.easy ?? true, stageGripMul: params.gripMul ?? 1 });
+  const vehicle = new Vehicle({ world: pw.world, surfaces: pw.surfaces, setup, spawn: stage.spawn, easy: o.easy ?? true, stageGripMul: params.gripMul ?? 1, waterAt: stage.waterAt });
   const race = new RaceState(stage, 0, CONFIG.race.aiStuckS);
   const makeDriver = (gripUse: number, lineBias: number): AutoDriver => {
     const opts = { gripUse, lineBias, ...(o.personality ? { personality: o.personality } : {}), ...(o.seed !== undefined ? { seed: o.seed } : {}) };
