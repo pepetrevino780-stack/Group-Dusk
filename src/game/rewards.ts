@@ -38,7 +38,7 @@ const POOL: ReadonlyArray<Omit<Goal, 'coins'> & { tier: 0 | 1 | 2 }> = [
   { kind: 'jumps', target: 3, text: 'Land 3 big jumps', tier: 0 },
   { kind: 'podium', target: 2, text: 'Finish in the top 3 twice', tier: 1 },
   { kind: 'lead', target: 20, text: 'Lead for 20 seconds in total', tier: 1 },
-  { kind: 'speed', target: 1, text: 'Reach 150 km/h', tier: 1 },
+  { kind: 'speed', target: 1, text: 'Reach 250 km/h', tier: 1 },
   { kind: 'drift', target: 10, text: 'Drift for 10 seconds in total', tier: 0 },
   { kind: 'combo', target: 1, text: 'Chain 3 drifts in a row', tier: 1 },
   { kind: 'win', target: 1, text: 'Win a race', tier: 2 },
@@ -87,7 +87,7 @@ export function countRace(s: { goals: GoalState; coins: number }, day: string, r
       : g.kind === 'lead' ? r.run.leadS
       : g.kind === 'drift' ? Math.round(r.run.driftS * 10) / 10
       : g.kind === 'combo' ? Number(r.run.driftCombo >= 3)
-      : g.kind === 'speed' ? Number(r.run.topSpeedKmh >= 150)
+      : g.kind === 'speed' ? Number(r.run.topSpeedKmh >= 250)
       : Number(r.gold);
     st.progress[i] = Math.min(g.target, before + add);
     if ((st.progress[i] ?? 0) >= g.target) {

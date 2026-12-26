@@ -98,6 +98,11 @@ export function speedGrip(absV: number): number {
   const [v0, v1, top] = CONFIG.easy.speedGrip;
   return 1 + (top - 1) * clamp((absV - v0) / (v1 - v0), 0, 1);
 }
+/** Hardest cornering (g) with Easy handling: more the faster you go, so the bends stay comfortable flat out. */
+export function maxG(absV: number): number {
+  const [v0, g0, v1, g1] = CONFIG.easy.maxG;
+  return g0 + (g1 - g0) * clamp((absV - v0) / (v1 - v0), 0, 1);
+}
 export function yawLimit(absV: number, grip: number, easy = false): number {
   const [v0, v1, low] = H.yawFade;
   const fade = easy ? speedGrip(absV) : 1 - (1 - low) * clamp((absV - v0) / (v1 - v0), 0, 1);
@@ -247,7 +252,8 @@ export class Vehicle {
     const colDesc = RAPIER.ColliderDesc.cuboid(d.hx, d.hy, d.hz)
       .setMassProperties(m, { x: 0, y: 0, z: 0 }, { x: ix, y: iy, z: iz }, { x: 0, y: 0, z: 0, w: 1 })
       .setTranslation(c.comShiftX, c.comOffsetY, 0) // low (and for MR, rearward) centre of mass
-      .setFriction(0.6)
+      .setFriction(opts.isAI ? 0 : 0.6)
+      .setFrictionCombineRule(opts.isAI ? RAPIER.CoefficientCombineRule.Min : RAPIER.CoefficientCombineRule.Average) // cars slide off each other
       .setRestitution(0.1)
       .setCollisionGroups(opts.isAI ? COLLISION.ai : COLLISION.car)
       .setActiveEvents(RAPIER.ActiveEvents.CONTACT_FORCE_EVENTS | RAPIER.ActiveEvents.COLLISION_EVENTS)
@@ -258,7 +264,8 @@ export class Vehicle {
     const cabinDesc = RAPIER.ColliderDesc.cuboid(d.hx * 0.55, H.cabinHeight / 2, d.hz * 0.85)
       .setMass(0)
       .setTranslation(-d.hx * 0.1, c.comOffsetY + d.hy + H.cabinHeight / 2, 0)
-      .setFriction(0.5)
+      .setFriction(opts.isAI ? 0 : 0.5)
+      .setFrictionCombineRule(opts.isAI ? RAPIER.CoefficientCombineRule.Min : RAPIER.CoefficientCombineRule.Average)
       .setCollisionGroups(opts.isAI ? COLLISION.ai : COLLISION.car)
       .setActiveEvents(RAPIER.ActiveEvents.CONTACT_FORCE_EVENTS)
       .setContactForceEventThreshold(CONFIG.damage.eventThresholdN);
@@ -473,7 +480,7 @@ export class Vehicle {
     // Downforce along chassis -Y (only with wheels on the ground, so it never pushes an
     // upside-down car into the sky).
     if (grounded > 0) {
-      const df = H.downforceK * speed * speed;
+      const df = H.downforceK * (easy ? E.downforce : 1) * speed * speed;
       _tmp.copy(_up).multiplyScalar(-df);
       this.addForce(_tmp);
     }
@@ -517,7 +524,7 @@ export class Vehicle {
       const nose = c.drive === 'FWD' ? 0.07 - 0.17 * gas : c.drive === 'AWD' ? 0.02 - 0.05 * gas : 0.03 * gas;
       const tuck = nose + 0.08 * Math.min(input.brake, 0.6);
       this.maxYaw = yawLimit(absV, frontGrip * (1 + tuck), easy) * agile;
-      if (easy && this.slideOkS <= 0) this.maxYaw = Math.min(this.maxYaw, (E.maxG * 9.81) / Math.max(absV, 1));
+      if (easy && this.slideOkS <= 0) this.maxYaw = Math.min(this.maxYaw, (maxG(absV) * 9.81) / Math.max(absV, 1));
       const targetYaw = -this.steerIn * this.maxYaw * (speed < 0 ? -1 : 1);
       // Turning faster than asked for (the tail is coming round): held back harder.
       const over = easy && Math.abs(yawRate) > Math.abs(targetYaw) + 0.02 && yawRate * targetYaw >= 0 ? E.overYawMul : 1;
@@ -754,6 +761,61 @@ export class Vehicle {
   }
 
   /** Read body + wheel state after the physics step. */
+  private touching = false;
+  private readonly onManifold = (m: RAPIER.TempContactManifold): void => {
+    if (m.numContacts() > 0) this.touching = true;
+  };
+
+  /** Bodywork against bodywork right now. */
+  touches(other: Vehicle): boolean {
+    this.touching = false;
+    for (const a of [this.collider, this.cabin]) for (const b of [other.collider, other.cabin]) this.world.contactPair(a, b, this.onManifold);
+    return this.touching;
+  }
+
+  /** Bodywork against anything that does not move (tree, rock, bank). */
+  againstWall(): boolean {
+    this.touching = false;
+    for (const a of [this.collider, this.cabin]) {
+      this.world.contactPairsWith(a, (c) => {
+        if (!this.touching && c.parent()?.isDynamic() !== true) this.world.contactPair(a, c, this.onManifold);
+      });
+    }
+    return this.touching;
+  }
+
+  /** After a touch with another car (before captureCurrent): what the hit did to this one is limited, so
+   *  it shoves and never launches. Compares with the speed of the tick before. */
+  softenHit(): void {
+    const C = CONFIG.carHit;
+    const lv = this.chassis.linvel(_rapVec);
+    const dx = lv.x - this.vel.x;
+    const dz = lv.z - this.vel.z;
+    const q = this.currQuat;
+    const fx = 1 - 2 * (q.y * q.y + q.z * q.z);
+    const fz = 2 * (q.x * q.z - q.w * q.y);
+    const l = Math.hypot(fx, fz) || 1;
+    const along = (dx * fx + dz * fz) / l;
+    const side = (dz * fx - dx * fz) / l;
+    const a = clamp(along, -C.alongMs, C.alongMs);
+    const b = clamp(side, -C.sideMs, C.sideMs);
+    const up = Math.min(lv.y, Math.max(this.vel.y, 0) + C.upMs);
+    if (a !== along || b !== side || up !== lv.y) {
+      _rv.x = this.vel.x + (a * fx - b * fz) / l;
+      _rv.y = up;
+      _rv.z = this.vel.z + (a * fz + b * fx) / l;
+      this.chassis.setLinvel(_rv, true);
+    }
+    const av = this.chassis.angvel(_rapVec2);
+    const w = clamp(av.y, this.yawNow - C.spin, this.yawNow + C.spin);
+    if (w !== av.y) {
+      _rv.x = av.x;
+      _rv.y = w;
+      _rv.z = av.z;
+      this.chassis.setAngvel(_rv, true);
+    }
+  }
+
   captureCurrent(): void {
     const t = this.chassis.translation(_rapVec);
     this.currPos.set(t.x, t.y, t.z);

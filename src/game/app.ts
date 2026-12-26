@@ -635,7 +635,7 @@ export class App {
     const RL = CONFIG.raceLine;
     if (this.settings.raceLine === 'on' || (this.settings.raceLine === 'auto' && (RL.autoStages as readonly string[]).includes(plan.params.def.id))) {
       const { planDriver } = await import('./ai/aiSetup');
-      const p = planDriver(st.physics.data, plan.setup, { gripUse: RL.gripUse });
+      const p = planDriver(st.physics.data, plan.setup, { gripUse: RL.gripUse, topMs: 200 });
       raceLine = { offset: p.line.offset, speed: p.profile };
     }
     const damageStart = plan.mode === 'dailyRally' ? (s.dailyRally?.damage ?? null) : null;

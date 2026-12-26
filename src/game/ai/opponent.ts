@@ -24,7 +24,7 @@ import { catchUp, draftStep, rubberBand } from './pack';
 import { behindAssist, biorhythm, type Rival } from '../challenge';
 import type { AutoDriver, CarKinematics } from './driver';
 import type { KinematicRunner } from './kinematic';
-import { makeAutoDriver, makeKinematic, planDriver, type AiPlan } from './aiSetup';
+import { makeAutoDriver, makeKinematic, flatPace, planDriver, type AiPlan } from './aiSetup';
 
 const C = CONFIG.challenge;
 const STEP = CONFIG.physics.step;
@@ -43,6 +43,8 @@ export interface OpponentOptions {
   rival: Rival;
   setup: CarSetup;
   gripUse: number;
+  /** Top speed on this grid (m/s); default: its car's own, by pace. */
+  topMs?: number;
   tier: number;
   seed: number;
   /** Ghost rival: kinematic only, translucent, no contact. */
@@ -114,7 +116,7 @@ export class Opponent {
     this.ghost = o.ghost;
     const d = o.stage.data;
     const pace = o.gripUse * (o.ghost ? 1 : CONFIG.ai.racePace);
-    this.plan = planDriver(d, o.setup, { gripUse: pace, personality: o.rival.personality, seed: o.seed });
+    this.plan = planDriver(d, o.setup, { gripUse: pace, ...(o.topMs !== undefined ? { topMs: o.topMs } : {}), personality: o.rival.personality, seed: o.seed });
     this.driver = makeAutoDriver(this.plan, o.setup);
     this.kin = makeKinematic(this.plan, pace);
     this.progress = new ProgressTracker(o.stage.index);
@@ -128,6 +130,10 @@ export class Opponent {
       this.mode = 'kinematic';
     } else {
       this.vehicle = new Vehicle({ world: o.pw.world, surfaces: o.pw.surfaces, setup: o.setup, spawn: o.grid, isAI: true, easy: true, stageGripMul: d.params.gripMul ?? 1 });
+      // Faster than its car leaves the factory (a small car on a fast grid): a tuned engine
+      const tune = Math.max(1, (o.topMs ?? this.vehicle.def.cfg.vmax * flatPace(pace)) / this.vehicle.def.cfg.vmax);
+      this.vehicle.mods.topSpeedMul = tune;
+      this.vehicle.mods.engineMul = tune ** 1.5;
       this.visual = new CarVisual(o.setup.carId, o.setup.look, true);
       o.scene.add(this.visual.root);
       this.ghostVisual = null;

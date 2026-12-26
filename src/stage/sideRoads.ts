@@ -32,6 +32,8 @@ export interface SideRoad {
   line: SideLine;
   index: RoadIndex;
   chunk: RoadChunk;
+  /** Leaves the main road to the right (1) or left (-1). */
+  away: number;
 }
 
 export interface SideLine extends RoadLine {
@@ -60,6 +62,9 @@ function sampleAt(d: StageData, s: number): number {
   return lo;
 }
 
+/** 0..1 in one even swing (gentler than a smoothstep: the path leaves the road in a wide bend). */
+const swing = (t: number): number => 0.5 - 0.5 * Math.cos(Math.PI * Math.max(0, Math.min(1, t)));
+
 /** Centre line of a side road (its own height, not yet blended into the main road). */
 export function sideLine(d: StageData, def: SideRoadDef): SideLine {
   const i0 = sampleAt(d, def.from);
@@ -85,7 +90,7 @@ export function sideLine(d: StageData, def: SideRoadDef): SideLine {
     for (let k = 0; k <= n; k++) {
       const u = k / n;
       const i = Math.round(i0 + (i1 - i0) * u);
-      const lat = (def.bulge ?? 0) * smoothstep(0, SR.ramp, u) * (1 - smoothstep(1 - SR.ramp, 1, u));
+      const lat = (def.bulge ?? 0) * swing(u / SR.ramp) * swing((1 - u) / SR.ramp);
       const rx = at(d.right, i, 0);
       const rz = at(d.right, i, 2);
       const rl = Math.hypot(rx, rz) || 1;
@@ -174,7 +179,10 @@ export function buildSideRoad(d: StageData, index: RoadIndex, def: SideRoadDef, 
       chunk.positions[v + 1] = blendY(found ? hit : null, near, own, line.kick[i] ?? 0) - sink - drop * smoothstep(0, 3, e);
     }
   }
-  return { def, line, index: new RoadIndex(line), chunk };
+  // Which side of the road it leaves to (+1 = right)
+  const q = Math.min(line.count - 1, Math.round(line.count * 0.3));
+  const away = index.nearest(at(line.pos, q, 0), at(line.pos, q, 2), 120, hit) && hit.lateral < 0 ? -1 : 1;
+  return { def, line, index: new RoadIndex(line), chunk, away };
 }
 
 /** Shapes the ground under the side roads (after the main road has been stamped). */

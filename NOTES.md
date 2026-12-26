@@ -1017,3 +1017,15 @@ rays use membership CAR / filter WORLD.
 - Same evening, asked for more again: `speedGrip` [6, 36, 2.1], `maxG` 2.95. Comet, one second of a key: 59 / 46 / 33 deg at
   60 / 100 / 140 km/h (was 46 / 35 / 26). Late driver: 113 s off the road, 8 resets (Lucciola, Ferro and Zero most of it).
 
+
+## Flat out (physics.version 6, layoutV 3)
+
+Wish: complete the tracks at full speed, around 200 mph, and turn comfortably.
+
+- **Tracks** (`stage/openUp.ts`): every bend keeps its place and direction but is stretched to a radius of 220 m or more (Stadium 191 m; before: 13-25 m at the tightest). Circuits are rounded off to a set lap length (`OPEN` in `stages.ts`). Roads are at least 16 m wide (13 m in narrow parts). Hilltops are rounded (`stage.heightSmoothM`) so only the jumps make a car fly. `LENGTH_M` holds the real lengths (checked by `tests/stage.test.ts`; refill from `npm run probe -- flat`). After any change to a layout: `npm run probe -- sideroads` for `JUMPS` and `sideRoadTable.ts`.
+- **Cars**: `vmax` x1.35, less drag, grip grows up to 76 m/s (`easy.speedGrip`), cornering limit by speed (`easy.maxG`), more downforce. Real top speed 222-276 km/h stock, 307 with everything upgraded and nitro. The speedometer reads x1.2 (`hud.speedShown`), and so do the garage, goals, contracts and achievements.
+- **Steering** (`steerHelp.crossing`, `crossMs`): above ~120 km/h a key that is held takes the car across the road at up to 13 m/s and then along it; a nudge is untouched. Toward an alternative path more is allowed (`forkRoom`). This is what makes the light cars drivable flat out: Zero went from 523 s off the road over 22 tracks to 19 s.
+- **Rivals**: pace is top speed now (`ai.flatPace`, `FieldEntry.topMs`, measured against the player's car). They no longer brake for jumps or before the finish line (`aiSetup.crests`).
+- **Car against car** (`carHit`, `Vehicle.softenHit`): bodies slide off each other, and a side swipe shoves instead of launching. Not when the car is also against a tree or rock.
+- **Wedged** (`race.wedgedS`): gas or reverse held for 3.2 s without getting 5 m: back to the checkpoint.
+- Proof: `FLAT=1 CAR=.. npm run probe -- help` holds the gas from start to finish with keys 0.23 s late: 8 cars x 22 tracks = 176 runs, 0 unfinished, 5 resets, 58 s off the road in all. `SIDES=1` does the same for the 62 paths. With SPORT handling or steering help off you still have to slow down.

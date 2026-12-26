@@ -101,7 +101,7 @@ export class Minimap {
     const k = this.fresh ? 1 : 1 - Math.exp(-dt * 6);
     this.fx += (v.fx - this.fx) * k;
     this.fz += (v.fz - this.fz) * k;
-    const want = 1 / (M.metresPerPx + Math.min(1, Math.abs(v.speed) / 45) * M.speedMetresPerPx);
+    const want = 1 / (M.metresPerPx + Math.min(1, Math.abs(v.speed) / 60) * M.speedMetresPerPx);
     this.zoom += (want - this.zoom) * (this.fresh ? 1 : 1 - Math.exp(-dt * 2));
     this.fresh = false;
     this.acc += dt;

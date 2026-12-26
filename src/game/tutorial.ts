@@ -38,6 +38,9 @@ export function tutorialSteps(notes: readonly PaceNote[], jumps: readonly number
     steps.push({ id: 3, text: `This is a pace note: ${firstNote.severity} = ${severityWord(firstNote.severity)} bend`, at: firstNote.distanceM - TU.noteLeadM, passAt: firstNote.distanceM + TU.cornerPassM });
   }
   if (jump !== undefined) steps.push({ id: 4, text: 'In the air: steer to land straight', at: jump - TU.jumpLeadM, passAt: jump + TU.jumpPassM });
+  // No tight bend here (the tracks are built for full speed): show that the gas can stay down
+  const last = notes.filter((n) => n.dir !== 'S' && n.distanceM > (jump ?? 0) + TU.jumpPassM + TU.hairpinLeadM)[0];
+  if (!hairpin && last) steps.push({ id: 5, text: 'Keep the gas down: this bend goes flat out', at: last.distanceM - TU.hairpinLeadM, passAt: last.distanceM + TU.cornerPassM });
   if (hairpin) steps.push({ id: 5, text: 'Tap SPACE / HANDBRAKE to slide round', at: hairpin.distanceM - TU.hairpinLeadM, passAt: hairpin.distanceM + TU.cornerPassM });
   if (barrierFrom !== null) steps.push({ id: 6, text: '', at: barrierFrom - TU.barrierLeadM, passAt: barrierFrom + TU.cornerPassM });
   return steps;

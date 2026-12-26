@@ -54,6 +54,9 @@ export class RaceState {
   /** Seconds nearly stopped before an automatic respawn (AI drivers); 0 = never (player). */
   private readonly stuckTicksMax: number;
   private stuckTicks = 0;
+  /** The player is on the gas or in reverse (session, every tick): wedged if the car goes nowhere. */
+  trying = false;
+  private readonly mark = { x: 0, z: 0, ticks: 0 };
 
   constructor(stage: StagePhysics, countdownS: number = CONFIG.race.countdownS, stuckRespawnS = 0) {
     this.stage = stage;
@@ -159,7 +162,13 @@ export class RaceState {
     if (this.stuckTicksMax > 0 && this.phase === 'running') {
       this.stuckTicks = Math.abs(v.speed) < CONFIG.race.aiStuckSpeed ? this.stuckTicks + 1 : 0;
     }
-    const stuck = this.stuckTicksMax > 0 && this.stuckTicks >= this.stuckTicksMax;
+    const m = this.mark;
+    if (!this.trying || this.phase !== 'running' || Math.hypot(p.x - m.x, p.z - m.z) > CONFIG.race.wedgedM) {
+      m.x = p.x;
+      m.z = p.z;
+      m.ticks = 0;
+    } else m.ticks++;
+    const stuck = (this.stuckTicksMax > 0 && this.stuckTicks >= this.stuckTicksMax) || m.ticks >= CONFIG.race.wedgedS / CONFIG.physics.step;
     if (fell || lost || offTrack || v.events.autoRight || stuck) {
       if (fell) {
         this.fallCount++;
@@ -173,6 +182,7 @@ export class RaceState {
     this.lastRespawnReason = reason;
     v.respawn(this.respawnPose);
     this.stuckTicks = 0;
+    this.mark.ticks = 0;
     this.progress.update(v.currPos.x, v.currPos.z);
     this.limitEdge = this.progress.edge;
     this.events.respawned = true;

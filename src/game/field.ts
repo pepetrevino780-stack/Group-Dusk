@@ -34,6 +34,8 @@ export interface FieldEntry {
   rival: Rival;
   setup: CarSetup;
   gripUse: number;
+  /** Top speed on this grid (m/s), whatever car it drives. */
+  topMs?: number;
   seed: number;
   /** One of the rivals who remember you, and how angry. */
   grudge?: { id: RivalId; heat: number };
@@ -56,6 +58,11 @@ export interface FieldOptions {
   cars?: readonly CarId[];
   /** Names already taken. */
   taken?: readonly string[];
+}
+
+/** The tracks are driven flat out, so pace is mostly top speed: measured against the reference car. */
+function topMs(pace: number, o: Pick<FieldOptions, 'reference'>): number {
+  return CONFIG.cars[o.reference].vmax * (1 - CONFIG.ai.flatPace * (1 - Math.min(F.maxGripUse, pace) * CONFIG.ai.racePace));
 }
 
 /** A few bolt-on parts, so two rivals in the same car do not look the same. */
@@ -107,6 +114,7 @@ export function buildField(o: FieldOptions): FieldEntry[] {
       },
       setup: { ...stock, look, tyre: o.tyre },
       gripUse: Math.min(F.maxGripUse, (pace * ref.baseGrip * ref.gravelMul) / (c.baseGrip * c.gravelMul)),
+      topMs: topMs(pace, o),
       seed: (base + i * 7919) >>> 0,
       rubber: true,
     });
@@ -126,6 +134,7 @@ export function grudgeEntry(id: RivalId, heat: number, o: Pick<FieldOptions, 'ke
     rival: { name: r.name, carId: r.carId, personality: { ...r.personality, aggression: a.aggression } },
     setup: { ...stock, tyre: o.tyre, look: { ...stock.look, primary: r.look.primary, secondary: r.look.secondary, liveryId: r.look.livery, rimId: r.look.rim, rimColor: r.look.rimColor, raceNumber: r.number, kit: r.look.kit } },
     gripUse: Math.min(F.maxGripUse, (pace * ref.baseGrip * ref.gravelMul) / (c.baseGrip * c.gravelMul)),
+    topMs: topMs(pace, o),
     seed: hashString(`grudge-${id}-${o.key}`),
     rubber: true,
     explore: r.style === 'fox' ? CONFIG.rivalPaths.fox : 0,

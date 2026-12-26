@@ -22,7 +22,7 @@ describe('stage generation', () => {
     expect(c).not.toBe(a);
   });
 
-  it('gates every ~250 m (3..10), finish last; pace notes present', () => {
+  it('gates every ~620 m (3..10), finish last; pace notes present', () => {
     for (const p of STAGES) {
       const g = generateStageGeometry(p);
       const d = g.data;
@@ -32,6 +32,16 @@ describe('stage generation', () => {
       // Point stages have many corners; an oval loop (Mesa Oval) legitimately has only a few.
       if (p.def.kind === 'point') expect(d.notes.length).toBeGreaterThan(3);
       else expect(d.notes.length).toBeGreaterThanOrEqual(2);
+    }
+  });
+
+  it('the menu shows the real length, and no bend is too tight for full speed', () => {
+    for (const p of STAGES) {
+      const d = generateStageGeometry(p).data;
+      expect(Math.abs(d.lengthM - p.def.lengthM), p.def.id).toBeLessThan(12);
+      let tight = 0;
+      for (let i = d.spawnIndex; i < d.count - 12; i++) tight = Math.max(tight, Math.abs(d.curvature[i] ?? 0));
+      expect(1 / tight, p.def.id).toBeGreaterThan(p.def.id === 'loop-stadium' ? 185 : 210);
     }
   });
 

@@ -45,7 +45,7 @@ import { GhostCar } from './ghostCar';
 import { MEDAL_RANK, medalFor, ticksToMs } from './medals';
 import { Tutorial, tutorialSteps } from './tutorial';
 import type { Opponent } from './ai/opponent';
-import { bendHelp, easeHelp, helpedSteer, roadSteer, sideRoadUnder, type BendHelp, type HelpCar } from './steerHelp';
+import { bendHelp, crossing, easeHelp, forkRoom, helpedSteer, roadSteer, sideRoadUnder, type BendHelp, type HelpCar } from './steerHelp';
 import { RIVALS, attitude, lineBefore, lineRoad, loudest, moodOf, type Encounter, type Grudges, type RivalId } from './grudge';
 import { RivalHud } from '../ui/rivalHud';
 import { EGGS } from '../stage/eggs';
@@ -86,6 +86,7 @@ export interface OpponentSpec {
   rival: Rival;
   setup: CarSetup;
   gripUse: number;
+  topMs?: number;
   tier: number;
   seed: number;
   /** Pack filler: stays in touch with the player. */
@@ -338,7 +339,7 @@ export class RaceSession {
     for (const o of opts.opponents) {
       if (!OpponentClass) break;
       const pose = o.ghost ? st.spawn : (grid[slot++] ?? st.spawn);
-      this.opponents.push(new OpponentClass({ pw, stage: st, scene: rc.scene, rival: o.rival, setup: o.setup, gripUse: o.gripUse, tier: o.tier, seed: o.seed, ghost: o.ghost, grid: pose, rubber: o.rubber ?? false, explore: o.explore ?? 0, nitro: opts.nitro, dust: density * 0.3 }));
+      this.opponents.push(new OpponentClass({ pw, stage: st, scene: rc.scene, rival: o.rival, setup: o.setup, gripUse: o.gripUse, ...(o.topMs !== undefined ? { topMs: o.topMs } : {}), tier: o.tier, seed: o.seed, ghost: o.ghost, grid: pose, rubber: o.rubber ?? false, explore: o.explore ?? 0, nitro: opts.nitro, dust: density * 0.3 }));
       this.passSide.push(0);
       this.mapCars.push({ x: 0, z: 0, u: 0, place: 0, color: o.setup.look.primary });
     }
@@ -656,13 +657,31 @@ export class RaceSession {
     }
   }
 
+  /** Cars next to each other: a touch at speed shoves, it does not launch (both of them). */
+  private softenHits(): void {
+    const near = CONFIG.carHit.nearM;
+    const p = this.vehicle.currPos;
+    let touched = false;
+    for (const o of this.opponents) {
+      if (o.ghost || o.mode !== 'full' || !o.vehicle) continue;
+      if (Math.abs(o.vehicle.currPos.x - p.x) > near || Math.abs(o.vehicle.currPos.z - p.z) > near) continue;
+      if (!this.vehicle.touches(o.vehicle)) continue;
+      touched = true;
+      if (!o.vehicle.againstWall()) o.vehicle.softenHit();
+    }
+    // Pushed into a tree is still a crash
+    if (touched && !this.vehicle.againstWall()) this.vehicle.softenHit();
+  }
+
   /** After world.step and the damage drain. */
   postPhysics(): void {
     const v = this.vehicle;
+    this.softenHits();
     v.captureCurrent();
     this.damage.captureCurrent();
     this.visual.tickMotion(v, STEP);
     this.trackMotion();
+    this.race.trying = this.gated.throttle > 0.5 || this.gated.brake > 0.5;
     this.race.postTick(v);
     const going = this.race.phase !== 'countdown';
     for (const o of this.opponents) o.postPhysics(this.sinceGo, going);
@@ -725,10 +744,11 @@ export class RaceSession {
     const p = this.race.progress;
     const st = this.stage.physics;
     const side = sideRoadUnder(st.sides, c.x, c.z, p.edge);
-    if (side && side.index.nearest(c.x, c.z, 14, this.helpHit)) return helpedSteer(g.steer, roadSteer(side.line, this.helpHit.i, this.helpHit.lateral, c), c.speed);
-    if (p.edge > 7) return g.steer;
+    if (side && side.index.nearest(c.x, c.z, 14, this.helpHit)) return helpedSteer(g.steer, roadSteer(side.line, this.helpHit.i, this.helpHit.lateral, c), c.speed, crossing(side.line, this.helpHit.i, c));
+    if (p.edge > 9) return g.steer;
     bendHelp(st.data, st.data.curvature, p.sample, p.hit.lateral, v.speed, v.maxYaw / (1 + CONFIG.steerHelp.holdGrip * v.mods.hold), g.steer, this.bend);
-    return helpedSteer(g.steer, roadSteer(st.data, p.sample, p.hit.lateral, c), c.speed);
+    const cross = crossing(st.data, p.sample, c);
+    return helpedSteer(g.steer, roadSteer(st.data, p.sample, p.hit.lateral, c), c.speed, cross, forkRoom(st.sides, p.s, cross));
   }
 
   private say(id: RivalId, heat: number, text: string, s = 3.2): void {

@@ -86,7 +86,7 @@ export class RunTracker {
   tick(t: RunTick): void {
     const s = this.stats;
     if (t.running) {
-      const kmh = Math.abs(t.speedMs) * 3.6;
+      const kmh = Math.abs(t.speedMs) * 3.6 * CONFIG.hud.speedShown;
       if (kmh > s.topSpeedKmh) s.topSpeedKmh = kmh;
       if (t.leading) s.leadS += CONFIG.physics.step;
       if (t.handbrake && !this.handbrakePrev) s.handbrakeUses++;

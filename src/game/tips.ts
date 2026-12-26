@@ -41,7 +41,8 @@ const meets = (id: RivalId) => (c: TipContext): boolean => c.rivals.includes(id)
 
 export const TIPS: readonly Tip[] = [
   // First races
-  { id: 'brake', tag: 'CORNERS', early: 0, text: 'Brake in a straight line, then turn. The tyres cannot do both at full strength.' },
+  { id: 'flat', tag: 'FULL SPEED', early: 0, when: (c) => c.easy, text: 'Keep the gas down. Every bend is wide enough to take flat out, so just steer.' },
+  { id: 'brake', tag: 'CORNERS', early: 0, when: (c) => !c.easy, text: 'Brake in a straight line, then turn. The tyres cannot do both at full strength.' },
   { id: 'line', tag: 'RACING LINE', early: 1, when: (c) => c.line, text: 'Green line: full gas. Yellow: ease off. Red: brake.' },
   { id: 'reset', tag: 'STUCK?', early: 2, text: 'Upside down or lost? The car goes back to the last checkpoint by itself. [R] restarts the whole race.', touch: 'Upside down or lost? The car goes back to the last checkpoint by itself. The round arrow restarts the whole race.' },
   { id: 'drift', tag: 'DRIFT', early: 3, text: 'Turn and tap [SPACE] to start a drift. Keep steering into the corner and stay on the gas to hold it.', touch: 'Turn and tap the handbrake to start a drift. Keep steering into the corner and stay on the gas to hold it.' },
@@ -49,17 +50,17 @@ export const TIPS: readonly Tip[] = [
   // Driving
   { id: 'hold', tag: 'DRIFT', text: 'The longer you hold a drift, the bigger the push when you straighten up on the gas.' },
   { id: 'refill', tag: 'NITRO', when: (c) => c.nitro, text: 'Sliding and sitting in a slipstream both refill nitro faster.' },
-  { id: 'out', tag: 'CORNERS', text: 'Slow in, fast out. The car that leaves the corner first wins the straight.' },
+  { id: 'out', tag: 'CORNERS', text: 'A light touch is enough at full speed. Steer early, then let the car settle.' },
   { id: 'wide', tag: 'CORNERS', text: 'Start wide, touch the inside, let the car run wide again. Same corner, more speed.' },
   { id: 'lift', tag: 'GAS', text: 'Running wide? Lift for a moment. Engine braking puts weight on the front tyres and the nose comes back.' },
   { id: 'tow', tag: 'SLIPSTREAM', when: (c) => c.rivals.length > 0, text: 'Tuck in right behind a rival on a straight. The tow makes you faster, then pull out and pass.' },
   { id: 'clean', tag: 'COINS', text: 'A race without a crash pays extra. So does every second in the lead.' },
   { id: 'dents', tag: 'DAMAGE', text: 'Hard hits cost engine power for the rest of the race. The panel on the left shows where you are hurt.' },
-  { id: 'map', tag: 'MAP', text: 'Red on the map means a tight corner. Look down on the straights, not in the bend.' },
+  { id: 'map', tag: 'MAP', text: 'Yellow and red on the map are the bends. Look down on the straights, not in the bend.' },
   { id: 'behind', tag: 'COMEBACK', when: (c) => c.rivals.length > 0, text: 'Fallen back? You get a little extra power until you catch the pack. So do they.' },
   { id: 'camera', tag: 'CAMERA', text: 'Press [C] to change the camera. The view from behind shows the most road, the one inside is the bravest.', touch: 'Tap the camera button to change the view. The one from behind shows the most road.' },
   // The road
-  { id: 'mud', tag: 'MUD', when: on('mud'), text: 'Mud ahead. You need nearly twice the road to stop, so brake early and turn gently.' },
+  { id: 'mud', tag: 'MUD', when: on('mud'), text: 'Mud ahead. It has the least grip of all, so start turning a little earlier than usual.' },
   { id: 'sand', tag: 'SAND', when: on('sand'), text: 'Sand drags the car down when you lift. Keep the gas steady and carry your speed.' },
   { id: 'snow', tag: 'SNOW', when: on('snow'), text: 'On snow it takes nearly twice as far to stop as on tarmac. Slides are wide, so start them early.' },
   { id: 'dirt', tag: 'DIRT', when: on('dirt'), text: 'Dirt slides a touch more than gravel. Good news if you like going sideways.' },

@@ -121,7 +121,7 @@ function carsTab(app: App, body: HTMLElement): void {
     const owned = s.ownedCars.includes(id);
     info.replaceChildren();
     h('b', '', c.name.toUpperCase(), info);
-    h('div', 'small', `${c.drive}${c.turbo ? ' · TURBO' : c.supercharged ? ' · SUPERCHARGED' : ''} · ${c.massKg} KG · ${Math.round(c.vmax * 3.6)} KM/H`, info);
+    h('div', 'small', `${c.drive}${c.turbo ? ' · TURBO' : c.supercharged ? ' · SUPERCHARGED' : ''} · ${c.massKg} KG · ${Math.round(c.vmax * 3.6 * CONFIG.hud.speedShown)} KM/H`, info);
     const bars = h('div', 'stats', '', info);
     for (const [label, v] of carStats(id)) {
       h('span', 'small', label, bars);

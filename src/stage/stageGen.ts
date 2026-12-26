@@ -9,6 +9,7 @@ import { CatmullRomCurve3, Matrix4, Quaternion, Vector3 } from 'three';
 import { CONFIG } from '../config';
 import { Rng } from '../core/rng';
 import type { Ground, PaceNote, Surface } from '../types';
+import { openUp } from './openUp';
 import { buildPaceNotes } from './paceNotes';
 import type { LoopShape, Piece, StageParams, WalkParams } from './stages';
 import type { Pose } from '../car/vehicle';
@@ -248,7 +249,7 @@ function kickerOffset(s: number, jumps: readonly number[], lipH: number): number
 }
 
 /** Lip height: grade at the lip = 2H / lipM. */
-export const JUMP_LIP_H = 1.0;
+export const JUMP_LIP_H = 1.15;
 
 export function generateStage(params: StageParams): StageData {
   const rng = new Rng(params.def.seed);
@@ -257,13 +258,15 @@ export function generateStage(params: StageParams): StageData {
   let attempts = 0;
   for (;;) {
     attempts++;
-    const pts = params.plan
+    const drawn = params.drawM ?? params.def.lengthM;
+    const raw = params.plan
       ? params.plan.map(([e, no, h]) => new Vector3(e, h, -no))
       : params.script
       ? scriptPoints(params.script)
       : closed
-        ? loopPoints(rng, params.def.lengthM, params.loop ?? DEFAULT_LOOP)
-        : walkPoints(rng, params.def.lengthM, params.walk);
+        ? loopPoints(rng, drawn, params.loop ?? DEFAULT_LOOP)
+        : walkPoints(rng, drawn, params.walk);
+    const pts = params.open ? openUp(raw, closed, params.open) : raw;
     const data = sample(params, pts, closed, attempts);
     if (!selfIntersects(data.pos, data.dist, data.count, maxW, closed, data.lengthM)) return data;
     if (params.script || params.plan) throw new Error(`Stage ${params.def.id}: hand-made layout comes too close to itself`);
@@ -302,9 +305,11 @@ function sample(params: StageParams, pts: Vector3[], closed: boolean, attempts: 
   let ys: Float32Array = new Float32Array(n);
   for (let i = 0; i < n; i++) ys[i] = pos[i * 3 + 1] ?? 0;
   limitGrade(ys, dist, n, G.maxGrade * 0.95);
+  // Hilltops wide enough that a car at full speed stays on the road: only the jumps make it fly
+  if (params.open) for (let k = 0; k < 2; k++) ys = movingAverage(ys, n, Math.round(G.heightSmoothM / G.sampleM), closed);
   if (params.jumps.length) {
     applyJumps(ys, dist, n, params.jumps);
-    ys = movingAverage(ys, n, Math.round(8 / G.sampleM), closed);
+    ys = movingAverage(ys, n, Math.round(G.jumpSmoothM / G.sampleM), closed);
   }
   for (let i = 0; i < n; i++) pos[i * 3 + 1] = (ys[i] ?? 0) + kickerOffset(dist[i] ?? 0, params.jumps, JUMP_LIP_H);
   const lengthM = cumulative();

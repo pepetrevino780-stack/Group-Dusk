@@ -5,6 +5,7 @@ import { medalTimesFromAuthor } from '../game/medals';
 import type { Biome, Ground, StageDef, Surface } from '../types';
 import { CONFIG } from '../config';
 import type { SideRoadDef } from './sideRoads';
+import type { OpenParams } from './openUp';
 import { IGLOO, SAWMILL, SCORPION, corkscrew, switchbacks, type PlanPoint } from './layouts';
 
 /** A piece of a hand-made layout: an arc when turnDeg is set (+ = left), else a straight. */
@@ -50,6 +51,10 @@ export interface StageParams {
   /** Hand-drawn control points (layouts.ts), open or closed. */
   plan?: readonly PlanPoint[];
   walk?: WalkParams;
+  /** Bends opened up for full speed (openUp.ts). */
+  open?: OpenParams;
+  /** Length on the drawing board (m), before opening up. Default: def.lengthM. */
+  drawM?: number;
   loop?: LoopShape;
   /** Soft barrier rows (hay bales) or rock walls along one side, in metres. */
   barriers: Array<{ from: number; to: number; side: 'L' | 'R'; kind?: 'bale' | 'rock' }>;
@@ -78,52 +83,54 @@ export interface StageParams {
  * quicker (`npm run probe -- fox`) most of that gain is taken off.
  */
 export const AUTHOR_MS: Record<string, number> = {
-  'forest-01': 46_500,
-  'forest-02': 70_000,
-  'forest-03': 78_500,
-  'forest-04': 75_000,
-  'forest-05': 83_500,
-  'forest-06': 77_000,
-  'desert-01': 60_000,
-  'desert-02': 75_000,
-  'desert-03': 71_500,
-  'desert-04': 85_000,
-  'desert-05': 84_000,
-  'desert-06': 84_000,
-  'snow-01': 55_500,
-  'snow-02': 92_500,
-  'snow-03': 74_500,
-  'snow-04': 81_000,
-  'snow-05': 108_500,
-  'snow-06': 69_000,
-  'loop-quarry': 132_000,
-  'loop-mesa': 138_000,
-  'loop-lake': 144_000,
-  'loop-stadium': 49_500,
+  'forest-01': 46_000,
+  'forest-02': 73_500,
+  'forest-03': 77_000,
+  'forest-04': 77_500,
+  'forest-05': 97_000,
+  'forest-06': 73_000,
+  'desert-01': 56_500,
+  'desert-02': 74_000,
+  'desert-03': 75_500,
+  'desert-04': 86_000,
+  'desert-05': 101_500,
+  'desert-06': 68_000,
+  'snow-01': 53_500,
+  'snow-02': 85_500,
+  'snow-03': 68_000,
+  'snow-04': 78_500,
+  'snow-05': 98_000,
+  'snow-06': 64_000,
+  'loop-quarry': 134_000,
+  'loop-mesa': 148_500,
+  'loop-lake': 130_000,
+  'loop-stadium': 67_500,
 };
 
 /** Jump lips (m, full size): only where the landing is straight. Found by `npm run probe -- sideroads`;
  *  stages not listed keep the jumps of their draft. */
 const JUMPS: Readonly<Record<string, readonly number[]>> = {
-  'forest-05': [],
-  'forest-02': [190, 850, 1955],
-  'forest-03': [360, 1435, 1925],
-  'forest-06': [1010, 1720],
-  'forest-04': [785, 1070],
-  'desert-01': [645, 930, 1675],
-  'desert-02': [260, 1460, 1980],
-  'desert-03': [190, 1920],
-  'desert-06': [375, 665, 1190],
-  'desert-04': [1255, 1550, 1955, 2355],
-  'snow-01': [310, 1570],
-  'snow-05': [],
-  'snow-02': [1045, 1660],
-  'snow-03': [240, 1050, 2015],
-  'snow-06': [760, 1380],
-  'snow-04': [200, 715, 1965],
-  'loop-quarry': [795, 1275],
-  'loop-mesa': [650, 1375],
-  'loop-lake': [585, 1145],
+  'forest-01': [865],
+  'forest-05': [1715],
+  'forest-02': [370, 2720],
+  'forest-03': [995, 2775],
+  'forest-06': [990, 2400, 3795],
+  'forest-04': [1990],
+  'desert-01': [1095, 1955, 2730],
+  'desert-05': [1410, 2570],
+  'desert-02': [490, 1415, 2895],
+  'desert-03': [330],
+  'desert-06': [475, 1815, 2870],
+  'desert-04': [655, 2175, 3305, 3940],
+  'snow-01': [485, 2725],
+  'snow-05': [1335],
+  'snow-02': [1615, 2220, 3435, 4395],
+  'snow-03': [330, 1960],
+  'snow-06': [1055, 1840, 3275],
+  'snow-04': [375, 1315, 3580],
+  'loop-quarry': [1525],
+  'loop-mesa': [1440],
+  'loop-lake': [1520],
   'loop-stadium': [],
 };
 
@@ -215,7 +222,7 @@ const DRAFTS: readonly StageParams[] = [
     stars: 2,
     unlock: { kind: 'stage', id: 'forest-01' },
     surfaceLabel: 'gravel',
-    character: 'Short circuit, 2 laps',
+    character: 'Fast circuit, 2 laps',
   },
   {
     def: def('forest-02', 'forest', 1500),
@@ -268,7 +275,7 @@ const DRAFTS: readonly StageParams[] = [
     stars: 3,
     unlock: { kind: 'stage', id: 'forest-03' },
     surfaceLabel: 'dirt',
-    character: 'Mountain climb, 5 hairpins',
+    character: 'Mountain climb, 5 giant sweepers',
   },
   {
     def: def('forest-04', 'forest', 1850),
@@ -363,7 +370,7 @@ const DRAFTS: readonly StageParams[] = [
     stars: 3,
     unlock: { kind: 'stage', id: 'desert-02' },
     surfaceLabel: 'gravel',
-    character: 'Narrow rock walls',
+    character: 'Rock walls close to the road',
   },
   {
     def: def('desert-06', 'desert', 1650),
@@ -380,7 +387,7 @@ const DRAFTS: readonly StageParams[] = [
     stars: 4,
     unlock: { kind: 'stage', id: 'desert-03' },
     surfaceLabel: 'gravel → sand',
-    character: 'Round and round to the summit',
+    character: 'Long bends up to the summit',
   },
   {
     def: def('desert-04', 'desert', 2200),
@@ -435,7 +442,7 @@ const DRAFTS: readonly StageParams[] = [
     stars: 4,
     unlock: { kind: 'stage', id: 'snow-01' },
     surfaceLabel: 'snow',
-    character: 'Twisty ice circuit, 2 laps',
+    character: 'Ice circuit, 2 laps',
   },
   {
     def: def('snow-02', 'snow', 1450),
@@ -452,7 +459,7 @@ const DRAFTS: readonly StageParams[] = [
     stars: 4,
     unlock: { kind: 'stage', id: 'snow-01' },
     surfaceLabel: 'snow',
-    character: 'Hairpin series',
+    character: 'One sweeping bend after another',
   },
   {
     def: def('snow-03', 'snow', 1550),
@@ -489,7 +496,7 @@ const DRAFTS: readonly StageParams[] = [
     stars: 5,
     unlock: { kind: 'stage', id: 'snow-03' },
     surfaceLabel: 'snow',
-    character: 'Downhill hairpins on ice',
+    character: 'Downhill sweepers on ice',
   },
   {
     def: def('snow-04', 'snow', 1800),
@@ -586,18 +593,69 @@ const DRAFTS: readonly StageParams[] = [
   },
 ];
 
-/** Same layout, bigger world: longer, wider, with rounder corners. */
+/**
+ * Opened up for full speed (openUp.ts): smallest bend radius, share of the drawn turning that is kept,
+ * lap length of the circuits, and how much the drawing is enlarged first.
+ */
+const OPEN: Readonly<Record<string, OpenParams & { size?: number }>> = {
+  'forest-01': { radiusM: 220, turn: 0.62 },
+  'forest-05': { radiusM: 195, lapM: 2800 },
+  'forest-06': { radiusM: 215, turn: 0.55 },
+  'desert-05': { radiusM: 204.9, lapM: 2900 },
+  'desert-06': { radiusM: 235, turn: 0.36 },
+  'snow-02': { radiusM: 225, turn: 0.5 },
+  'snow-05': { radiusM: 204.9, lapM: 2800 },
+  'snow-06': { radiusM: 230, turn: 0.55 },
+  'loop-quarry': { radiusM: 215, lapM: 2600 },
+  'loop-mesa': { radiusM: 230, lapM: 2800 },
+  'loop-lake': { radiusM: 230, lapM: 2500 },
+  'loop-stadium': { radiusM: 170, lapM: 1800 },
+};
+const OPEN_DEFAULT: OpenParams = { radiusM: 230 };
+
+/** Real lengths once opened up (m; per lap), from `npm run probe -- flat`. Checked by tests/stage.test.ts. */
+const LENGTH_M: Readonly<Record<string, number>> = {
+  'forest-01': 2635,
+  'forest-05': 2800,
+  'forest-02': 4284,
+  'forest-03': 4453,
+  'forest-06': 4205,
+  'forest-04': 4496,
+  'desert-01': 3264,
+  'desert-05': 2900,
+  'desert-02': 4282,
+  'desert-03': 4382,
+  'desert-06': 3924,
+  'desert-04': 5005,
+  'snow-01': 3058,
+  'snow-05': 2800,
+  'snow-02': 4929,
+  'snow-03': 3909,
+  'snow-06': 3670,
+  'snow-04': 4545,
+  'loop-quarry': 2600,
+  'loop-mesa': 2800,
+  'loop-lake': 2500,
+  'loop-stadium': 1800,
+};
+
+/** The drawing made big enough for 300 km/h: longer, wider, every bend opened up. */
 export function enlarge(p: StageParams): StageParams {
-  const { length: L, width: W, height: H } = CONFIG.stageScale;
+  const { length, width: W, height: H, minWidthM, minNarrowM } = CONFIG.stageScale;
+  const { size, ...open } = OPEN[p.def.id] ?? { ...OPEN_DEFAULT, size: 1 };
+  const L = length * (size ?? 1);
   const seg = p.walk?.segmentM ?? CONFIG.stage.segmentM;
+  const real = LENGTH_M[p.def.id] ?? Math.round(p.def.lengthM * L);
   return {
     ...p,
-    def: { ...p.def, lengthM: Math.round(p.def.lengthM * L) },
-    targetS: Math.round((p.targetS * 1.25) / 5) * 5,
-    widthM: p.widthM * W,
-    narrow: p.narrow.map((n) => ({ ...n, widthM: n.widthM * W })),
-    jumps: [...(JUMPS[p.def.id] ?? p.jumps.map((j) => Math.round(j * L)))],
-    barriers: p.barriers.map((b) => ({ ...b, from: b.from * L, to: b.to * L })),
+    def: { ...p.def, lengthM: real },
+    drawM: p.def.lengthM * L,
+    open,
+    widthM: Math.max(minWidthM, p.widthM * W),
+    narrow: p.narrow.map((n) => ({ ...n, widthM: Math.max(minNarrowM, n.widthM * W) })),
+    jumps: [...(JUMPS[p.def.id] ?? [])],
+    // Drawn along the old length; the share of the stage stays the same
+    barriers: p.barriers.map((b) => ({ ...b, from: (b.from / p.def.lengthM) * real, to: (b.to / p.def.lengthM) * real })),
     walk: { ...p.walk, segmentM: [seg[0] * L, seg[1] * L], heightMaxM: (p.walk?.heightMaxM ?? CONFIG.stage.heightMaxM) * H },
     ...(p.script ? { script: p.script.map((q) => ({ ...q, len: q.len * L, dh: (q.dh ?? 0) * H })) } : {}),
     ...(p.plan ? { plan: p.plan.map(([e, n, h]): PlanPoint => [e * L, n * L, h * H]) } : {}),

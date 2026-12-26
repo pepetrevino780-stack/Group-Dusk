@@ -31,7 +31,7 @@ describe('RunTracker', () => {
     t.tick(tick({ respawned: true }));
     t.tick(tick({ running: false, speedMs: 99 })); // countdown / not running: no top speed
     const s = t.stats;
-    expect(s.topSpeedKmh).toBeCloseTo(108, 5);
+    expect(s.topSpeedKmh).toBeCloseTo(108 * CONFIG.hud.speedShown, 5);
     expect(s.bigJumps).toBe(2);
     expect(s.longestAirS).toBe(1.4);
     expect(s.handbrakeUses).toBe(2);
@@ -167,7 +167,7 @@ describe('achievements', () => {
 
   it('run-based and hidden achievements read the run stats', () => {
     const s = defaultSave();
-    const run = { ...newRunStats(), longestAirS: 1.2, topSpeedKmh: 165, hood: 'detached' as const, autoRights: 1 };
+    const run = { ...newRunStats(), longestAirS: 1.2, topSpeedKmh: CONFIG.achievements.tonKmh + 5, hood: 'detached' as const, autoRights: 1 };
     const ids = evaluateAchievements({ event: 'finish', save: s, finish: fin({ run }) }).map((a) => a.id);
     expect(ids).toEqual(expect.arrayContaining(['big_air', 'ton', 'bonnet', 'topsy']));
     expect(ids).not.toContain('vmax');

@@ -356,7 +356,7 @@ export class Hud {
       this.respawnMsg.classList.remove('on');
       this.respawnUntil = 0;
     }
-    const kmh = Math.abs(car.speed) * 3.6;
+    const kmh = Math.abs(car.speed) * 3.6 * CONFIG.hud.speedShown;
     const shown = Math.round(this.units === 'mph' ? kmh * 0.621371 : kmh);
     if (shown !== this.lastSpeed) {
       this.lastSpeed = shown;

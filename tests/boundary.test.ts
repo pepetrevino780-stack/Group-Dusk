@@ -84,9 +84,9 @@ describe('track limits', () => {
       vehicle.respawn({ pos: { x, y: terrainHeightAt(stage.terrain, x, z) + 1, z }, rot: { x: 0, y: 0, z: 0, w: 1 } });
       rig.tick();
     };
-    put(8);
+    put(CONFIG.boundary.warnM + 1);
     expect(race.events.respawned).toBe(false);
-    put(13);
+    put(CONFIG.boundary.resetM + 1);
     expect(race.events.respawned).toBe(true);
     expect(race.lastRespawnReason).toBe('offTrack');
     const g = (d.gates[0] ?? 0) * 3;

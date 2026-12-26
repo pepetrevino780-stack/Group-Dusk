@@ -53,7 +53,7 @@ export interface SaveData {
   layoutV: number;
 }
 
-export const LAYOUT_VERSION = 2;
+export const LAYOUT_VERSION = 3;
 
 export const SAVE_VERSION = 2;
 

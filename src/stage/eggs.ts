@@ -14,15 +14,15 @@ export interface EggDef {
 }
 
 export const EGGS: Readonly<Record<string, EggDef>> = {
-  'forest-02': { kind: 'ufo', name: 'THE MOO-F-O', path: 1, at: 0.7 },
-  'forest-03': { kind: 'bear', name: 'CO-DRIVER BEAR', path: 1, at: 0.66 },
-  'forest-04': { kind: 'duck', name: 'THE BIG DUCK', path: 2, at: 0.7 },
-  'desert-01': { kind: 'cactus', name: 'SPIKE UNPLUGGED', path: 1, at: 0.66 },
-  'desert-02': { kind: 'dino', name: 'OLD BONES', path: 1, at: 0.68 },
-  'desert-04': { kind: 'rocket', name: 'WRONG PLANET', path: 2, at: 0.66 },
-  'snow-01': { kind: 'snowman', name: 'SNOW DRIVER', path: 1, at: 0.66 },
-  'snow-03': { kind: 'yeti', name: 'YETI ON A BREAK', path: 1, at: 0.68 },
-  'snow-04': { kind: 'penguins', name: 'PENGUIN DISCO', path: 1, at: 0.66 },
+  'forest-02': { kind: 'ufo', name: 'THE MOO-F-O', path: 1, at: 0.55 },
+  'forest-03': { kind: 'bear', name: 'CO-DRIVER BEAR', path: 1, at: 0.55 },
+  'forest-04': { kind: 'duck', name: 'THE BIG DUCK', path: 2, at: 0.55 },
+  'desert-01': { kind: 'cactus', name: 'SPIKE UNPLUGGED', path: 1, at: 0.55 },
+  'desert-02': { kind: 'dino', name: 'OLD BONES', path: 1, at: 0.55 },
+  'desert-04': { kind: 'rocket', name: 'WRONG PLANET', path: 2, at: 0.55 },
+  'snow-01': { kind: 'snowman', name: 'SNOW DRIVER', path: 1, at: 0.55 },
+  'snow-03': { kind: 'yeti', name: 'YETI ON A BREAK', path: 1, at: 0.55 },
+  'snow-04': { kind: 'penguins', name: 'PENGUIN DISCO', path: 1, at: 0.55 },
 };
 
 export const EGG_COUNT = Object.keys(EGGS).length;
@@ -41,8 +41,8 @@ export function eggSpot(stageId: string, sides: readonly SideRoad[]): EggSpot | 
   if (!def || !s) return null;
   const l = s.line;
   const i = Math.round(def.at * (l.count - 1));
-  // Beyond the path as seen from the main road; short cuts: on their right.
-  const side = s.def.kind === 'loop' ? Math.sign(s.def.bulge ?? 1) : 1;
+  // Beyond the path as seen from the main road
+  const side = s.away;
   const off = side * ((l.width[i] ?? 7) / 2 + CONFIG.eggs.offM);
   const rx = l.right[i * 3] ?? 0;
   const rz = l.right[i * 3 + 2] ?? 1;

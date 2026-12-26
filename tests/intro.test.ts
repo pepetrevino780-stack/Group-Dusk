@@ -76,7 +76,7 @@ describe('loading tips', () => {
   });
 
   it('start with the basics, then talk about the race ahead', () => {
-    expect(pickTip(base).id).toBe('brake');
+    expect(pickTip(base).id).toBe(base.easy ? 'flat' : 'brake');
     expect(pickTip({ ...base, races: 2 }).id).toBe('drift');
     const seen = new Set<string>();
     for (let r = 10; r < 40; r++) {

@@ -39,6 +39,22 @@ export function roadSteer(road: RoadLine, sample: number, lateral: number, car: 
   return Math.max(-1, Math.min(1, yaw / max));
 }
 
+/** How fast the car is crossing this road (m/s, + = to the right), seen a moment ahead. */
+export function crossing(road: RoadLine, sample: number, car: HelpCar): number {
+  const k = sample + Math.round((car.speed * 0.12) / CONFIG.stage.sampleM);
+  const i = road.closed ? k % road.count : Math.min(road.count - 1, k);
+  return car.speed * (car.fx * (road.right[i * 3] ?? 0) + car.fz * (road.right[i * 3 + 2] ?? 0));
+}
+
+/** Where a path leaves there is reason to cross the road quickly toward it: more of it is allowed. */
+export function forkRoom(sides: readonly SideRoad[], s: number, cross: number): number {
+  const [before, after] = S.forkM;
+  for (const { def, away } of sides) if (cross * away > 0 && s > def.from - before && s < def.from + after) return S.crossFork;
+  return 1;
+}
+
+const share = (x: number, a: number, b: number): number => Math.max(0, Math.min(1, (x - a) / (b - a)));
+
 export interface BendHelp {
   /** 0..1: extra grip, the car is running wide. */
   hold: number;
@@ -58,7 +74,6 @@ export function bendHelp(road: RoadLine, curvature: Float32Array, sample: number
   const now = (at(speed * 0.12) * speed) / maxYaw;
   let ahead = Math.abs(now);
   for (const s of S.lookS) ahead = Math.max(ahead, Math.abs(at(speed * s) * speed) / maxYaw);
-  const share = (x: number, a: number, b: number): number => Math.max(0, Math.min(1, (x - a) / (b - a)));
   // Curvature + = left, so the outside is on the right (+ lateral); steering + = right.
   const wide = share((lateral * Math.sign(now)) / Math.max(1, (road.width[sample] ?? 8) / 2), S.wide[0], S.wide[1]);
   const from = (p: typeof S.hold | typeof S.ease, k: 0 | 1): number => p[0][k] + (p[1][k] - p[0][k]) * wide;
@@ -75,8 +90,15 @@ export function easeHelp(mods: BendHelp, want: BendHelp, dt: number): void {
   }
 }
 
-/** What the car gets for what the player presses. */
-export function helpedSteer(steer: number, road: number, speed: number): number {
+/** What the car gets for what the player presses. `cross` = crossing(): a key held at high speed takes the
+ *  car across the road, not off it; `room` = forkRoom(). */
+export function helpedSteer(steer: number, road: number, speed: number, cross = 0, room = 1): number {
+  const s = pressed(steer, road, speed);
+  if (s * cross <= 0) return s;
+  return s + (road - s) * share(speed, S.crossFrom[0], S.crossFrom[1]) * share(Math.abs(cross), S.crossMs[0] * room, S.crossMs[1] * room);
+}
+
+function pressed(steer: number, road: number, speed: number): number {
   const a = Math.abs(steer);
   if (a < S.idleBelow) return steer + (road * S.idle - steer) * (1 - a / S.idleBelow) ** 0.5;
   if (steer * road <= 0) {

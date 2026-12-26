@@ -5,7 +5,7 @@ export const CONFIG = {
     step: 1 / 60,
     gravity: -9.81,
     /** Bumped when vehicle/physics behaviour changes; ghosts from older versions are "legacy". */
-    version: 5, // 5: gears, grounds, tyre-based drifts, drivetrains; 4: 4: bigger stages, steering help; 3: held drifts; 2: easier handling, nitro, faster reverse
+    version: 6, // 6: flat-out tracks, faster cars; 5: gears, grounds, tyre-based drifts, drivetrains; 4: 4: bigger stages, steering help; 3: held drifts; 2: easier handling, nitro, faster reverse
   },
   loop: {
     maxFrameS: 0.25, // clamp after tab switch (spiral-of-death guard)
@@ -32,7 +32,7 @@ export const CONFIG = {
     reverseMax: 0.85,
     reverseBelowSpeed: 0.5, // m/s
     handbrakeRearGripMul: 0.5, // spec value
-    dragK: 0.42, // N per (m/s)^2 aerodynamic drag
+    dragK: 0.3, // N per (m/s)^2 aerodynamic drag
     rollingResistanceN: 180, // applied as a light brake when coasting
     airYawShare: 0.6, // air steer -> yaw vs roll split
     airRollShare: 0.4,
@@ -62,8 +62,9 @@ export const CONFIG = {
    *  goes where it points; big slides only happen on purpose, with the handbrake. */
   easy: {
     grip: 1.36, // all tyres
-    speedGrip: [6, 36, 2.1], // x this from 6 to 36 m/s: as much movement per key press at speed
-    maxG: 2.95, // cornering at speed ends here, or the nimble cars get twitchy
+    speedGrip: [6, 76, 3.6], // x this from 6 to 76 m/s: bends taken at 300 km/h without a fight
+    downforce: 1.7, // x handling.downforceK
+    maxG: [36, 3.2, 74, 4.3], // cornering ends here (m/s, g, m/s, g), or the nimble cars get twitchy
     steerRateFast: 13, // full lock per second at top speed (handling.steerRateFast is SPORT)
     rearGripMin: 1.04, // rear axle at least this much of the front (no surprise spins)
     throttleLossMul: 0.4, // power oversteer left over
@@ -89,13 +90,19 @@ export const CONFIG = {
   steerHelp: {
     aheadM: 6, // aims this far ahead...
     aheadS: 0.42, // ...plus this many seconds
-    edgeM: 1.6, // brings the car back this far inside the road edge
+    edgeM: 2.6, // brings the car back this far inside the road edge
     idle: 0.85, // share of the work it does with no key pressed
     idleBelow: 0.3,
     against: 1, // steering away from the road's direction at speed: all yours (was 0.62: the car felt stuck)
     againstMs: [12, 30],
     blend: 0.2, // while steering the same way as the road
     minSpeed: 5,
+    // Holding a key at speed: the car crosses the road up to this fast (m/s), then runs along it again.
+    // Comes in between these car speeds (m/s); a nudge never gets there.
+    crossMs: [6, 13],
+    crossFrom: [34, 58],
+    crossFork: 1.8, // x crossMs toward an alternative path where it leaves...
+    forkM: [30, 190], // ...from this far before that point to this far after
     leaveM: -1.2, // main road edge distance from which a side road takes over
     // Too fast for the bend: the tyres hold on harder and the car eases off by itself.
     // Turn the road asks for / fastest turn of this car: [starts, all of it]. First pair on a good line,
@@ -216,7 +223,7 @@ export const CONFIG = {
   cars: {
     comet: {
       name: 'Hartwell Comet', layout: 'FR', drive: 'RWD',
-      engine: 'na', steer: 1.0, engineBrake: 1.0, spring: 1.0, damper: 1.0, lean: 0.95, driftAngle: 1.0, driftGrip: 1.0, massKg: 1000, engineForce: 2600, vmax: 46,
+      engine: 'na', steer: 1.0, engineBrake: 1.0, spring: 1.0, damper: 1.0, lean: 0.95, driftAngle: 1.0, driftGrip: 1.0, massKg: 1000, engineForce: 2600, vmax: 62.1,
       turbo: false, supercharged: false, lagS: 0, lagMin: 1, wheelX: 1.3, eraMul: 1,
       baseGrip: 1.5, gripFront: 1.0, gripRear: 0.9, driftMaxDeg: 26, rotation: 1.0, throttleRearLoss: 0.26, gravelMul: 1.0, brakeForce: 9500, handbrakeForce: 5200,
       comOffsetY: -0.1, comShiftX: 0, dims: { hx: 1.95, hy: 0.3, hz: 0.8 }, track: 0.78,
@@ -226,7 +233,7 @@ export const CONFIG = {
     },
     vagn: {
       name: 'Boreal Vagn', layout: 'FF', drive: 'FWD',
-      engine: 'lazy', steer: 0.82, engineBrake: 1.1, spring: 0.8, damper: 0.9, lean: 1.35, driftAngle: 0.86, driftGrip: 0.94, massKg: 1150, engineForce: 3000, vmax: 48,
+      engine: 'lazy', steer: 0.82, engineBrake: 1.1, spring: 0.8, damper: 0.9, lean: 1.35, driftAngle: 0.86, driftGrip: 0.94, massKg: 1150, engineForce: 3000, vmax: 64.8,
       turbo: false, supercharged: false, lagS: 0, lagMin: 1, wheelX: 1.3, eraMul: 1.25,
       baseGrip: 1.56, gripFront: 0.98, gripRear: 0.95, driftMaxDeg: 20, rotation: 0.85, throttleRearLoss: 0.16, gravelMul: 1.02, brakeForce: 10200, handbrakeForce: 5600,
       comOffsetY: -0.1, comShiftX: 0, dims: { hx: 2.05, hy: 0.3, hz: 0.81 }, track: 0.79,
@@ -236,7 +243,7 @@ export const CONFIG = {
     },
     lucciola: {
       name: 'Vesper Lucciola', layout: 'MR', drive: 'RWD',
-      engine: 'peaky', steer: 1.25, engineBrake: 1.15, spring: 1.12, damper: 1.0, lean: 0.85, driftAngle: 1.2, driftGrip: 1.04, massKg: 950, engineForce: 3000, vmax: 50,
+      engine: 'peaky', steer: 1.25, engineBrake: 1.15, spring: 1.12, damper: 1.0, lean: 0.85, driftAngle: 1.2, driftGrip: 1.04, massKg: 950, engineForce: 3000, vmax: 67.5,
       turbo: false, supercharged: false, lagS: 0, lagMin: 1, wheelX: 1.1, eraMul: 1.5,
       baseGrip: 1.52, gripFront: 1.04, gripRear: 0.84, driftMaxDeg: 36, rotation: 1.3, throttleRearLoss: 0.32, gravelMul: 1.0, brakeForce: 9800, handbrakeForce: 5000,
       comOffsetY: -0.14, comShiftX: -0.2, dims: { hx: 1.8, hy: 0.3, hz: 0.8 }, track: 0.78,
@@ -246,7 +253,7 @@ export const CONFIG = {
     },
     mule: {
       name: 'Calloway Mule', layout: 'FR', drive: 'RWD',
-      engine: 'v8', steer: 0.84, engineBrake: 1.25, spring: 0.74, damper: 0.85, lean: 1.5, driftAngle: 1.14, driftGrip: 0.92, massKg: 1200, engineForce: 3700, vmax: 50,
+      engine: 'v8', steer: 0.84, engineBrake: 1.25, spring: 0.74, damper: 0.85, lean: 1.5, driftAngle: 1.14, driftGrip: 0.92, massKg: 1200, engineForce: 3700, vmax: 67.5,
       turbo: false, supercharged: false, lagS: 0, lagMin: 1, wheelX: 1.3, eraMul: 1.5,
       baseGrip: 1.55, gripFront: 1.0, gripRear: 0.86, driftMaxDeg: 34, rotation: 1.05, throttleRearLoss: 0.3, gravelMul: 1.04, brakeForce: 11000, handbrakeForce: 5600,
       comOffsetY: -0.13, comShiftX: 0, dims: { hx: 2.05, hy: 0.32, hz: 0.83 }, track: 0.81,
@@ -256,7 +263,7 @@ export const CONFIG = {
     },
     ferro: {
       name: 'Vesper Ferro', layout: 'MR', drive: 'RWD',
-      engine: 'charged', steer: 1.16, engineBrake: 1.1, spring: 1.26, damper: 1.1, lean: 0.72, driftAngle: 1.06, driftGrip: 1.0, massKg: 1000, engineForce: 3300, vmax: 53,
+      engine: 'charged', steer: 1.16, engineBrake: 1.1, spring: 1.26, damper: 1.1, lean: 0.72, driftAngle: 1.06, driftGrip: 1.0, massKg: 1000, engineForce: 3300, vmax: 71.6,
       turbo: false, supercharged: true, lagS: 0, lagMin: 1, wheelX: 1.3, eraMul: 1.5,
       baseGrip: 1.55, gripFront: 1.0, gripRear: 0.88, driftMaxDeg: 30, rotation: 1.1, throttleRearLoss: 0.36, gravelMul: 0.9, brakeForce: 10200, handbrakeForce: 5200,
       comOffsetY: -0.14, comShiftX: -0.2, dims: { hx: 1.95, hy: 0.3, hz: 0.82 }, track: 0.8,
@@ -266,7 +273,7 @@ export const CONFIG = {
     },
     blitz: {
       name: 'Kessler Blitz', layout: 'FR', drive: 'AWD',
-      engine: 'turbo', steer: 0.86, engineBrake: 0.85, spring: 1.12, damper: 1.05, lean: 0.95, driftAngle: 0.86, driftGrip: 1.03, massKg: 1150, engineForce: 3600, vmax: 55,
+      engine: 'turbo', steer: 0.86, engineBrake: 0.85, spring: 1.12, damper: 1.05, lean: 0.95, driftAngle: 0.86, driftGrip: 1.03, massKg: 1150, engineForce: 3600, vmax: 74.2,
       turbo: true, supercharged: false, lagS: 0.8, lagMin: 0.4, wheelX: 1.3, eraMul: 2.25,
       baseGrip: 1.68, gripFront: 0.92, gripRear: 1.0, driftMaxDeg: 12, rotation: 0.55, throttleRearLoss: 0.08, gravelMul: 1.0, brakeForce: 11500, handbrakeForce: 6000,
       comOffsetY: -0.1, comShiftX: 0, dims: { hx: 2.0, hy: 0.32, hz: 0.84 }, track: 0.82,
@@ -276,7 +283,7 @@ export const CONFIG = {
     },
     zero: {
       name: 'Marceau Zero', layout: 'MR', drive: 'AWD',
-      engine: 'turbo', steer: 1.2, engineBrake: 0.95, spring: 1.32, damper: 1.12, lean: 0.7, driftAngle: 1.0, driftGrip: 1.08, massKg: 950, engineForce: 3600, vmax: 56,
+      engine: 'turbo', steer: 1.2, engineBrake: 0.95, spring: 1.32, damper: 1.12, lean: 0.7, driftAngle: 1.0, driftGrip: 1.08, massKg: 950, engineForce: 3600, vmax: 75.6,
       turbo: true, supercharged: false, lagS: 0.5, lagMin: 0.45, wheelX: 1.3, eraMul: 2.25,
       baseGrip: 1.62, gripFront: 1.0, gripRear: 0.93, driftMaxDeg: 22, rotation: 1.0, throttleRearLoss: 0.26, gravelMul: 1.0, brakeForce: 11000, handbrakeForce: 5400,
       comOffsetY: -0.14, comShiftX: -0.2, dims: { hx: 1.9, hy: 0.3, hz: 0.82 }, track: 0.8,
@@ -286,7 +293,7 @@ export const CONFIG = {
     },
     kaze: {
       name: 'Hoshi Kaze', layout: 'FR', drive: 'AWD',
-      engine: 'turbo', steer: 1.02, engineBrake: 0.9, spring: 1.2, damper: 1.1, lean: 0.85, driftAngle: 0.94, driftGrip: 1.05, massKg: 1200, engineForce: 3700, vmax: 57,
+      engine: 'turbo', steer: 1.02, engineBrake: 0.9, spring: 1.2, damper: 1.1, lean: 0.85, driftAngle: 0.94, driftGrip: 1.05, massKg: 1200, engineForce: 3700, vmax: 77,
       turbo: true, supercharged: false, lagS: 0.4, lagMin: 0.5, wheelX: 1.3, eraMul: 3.0,
       baseGrip: 1.66, gripFront: 1.0, gripRear: 0.96, driftMaxDeg: 18, rotation: 0.8, throttleRearLoss: 0.2, gravelMul: 1.0, brakeForce: 12000, handbrakeForce: 6200,
       comOffsetY: -0.11, comShiftX: 0, dims: { hx: 2.05, hy: 0.32, hz: 0.85 }, track: 0.82,
@@ -445,11 +452,11 @@ export const CONFIG = {
   raceLine: {
     autoStages: ['forest-01', 'forest-02'], // "AUTO" shows it on these
     gripUse: 0.86,
-    halfWidthM: 0.75,
+    halfWidthM: 0.95,
     liftM: 0.16,
     fromM: -5, // starts beside the car
-    toM: 95,
-    chevronM: 3.2,
+    toM: 190,
+    chevronM: 5,
     decel: 9,
     alpha: 0.9,
     go: 0x39ff9a,
@@ -525,8 +532,8 @@ export const CONFIG = {
     turnRollMax: 0.045,
     landingDip: 0.35, // m per unit of trauma
     fovMin: 60,
-    fovMax: 84,
-    fovSpeedRef: 40, // m/s at which FOV reaches fovMax
+    fovMax: 88,
+    fovSpeedRef: 60, // m/s at which FOV reaches fovMax
     posK: 6, // pos.lerp(target, 1 - exp(-posK * dt))
     lookK: 10,
     fovDamp: 4,
@@ -577,7 +584,7 @@ export const CONFIG = {
     turbo: { gain: 0.12, dumpGain: 0.36 },
     backfire: { rpmMin: 0.55, chance: 0.4, chancePerEngineLevel: 0.1, gain: 0.7 },
     surface: { gravel: 0.42, tarmac: 0.26, snow: 0.36, speedForFull: 30 },
-    wind: { gain: 0.34, fromMs: 14, fullMs: 50 },
+    wind: { gain: 0.34, fromMs: 16, fullMs: 70 },
     rival: { gain: 0.34, hearM: 45 },
     nitro: { gain: 0.42, startGain: 0.7 },
     crowd: { gain: 0.3 },
@@ -686,17 +693,17 @@ export const CONFIG = {
     opacity: 0.4,
   },
   pace: {
-    cornerCurv: 0.004, // |curvature| above this = corner (1/m)
-    severityRadii: [15, 30, 50, 80, 130], // m: severity 1..5 below each, else 6
-    minCornerM: 6, // shorter curvature blips are ignored
-    longM: 60,
-    narrowLookM: 30,
+    cornerCurv: 0.0023, // |curvature| above this = corner (1/m)
+    severityRadii: [110, 180, 260, 310, 370], // m: severity 1..5 below each, else 6
+    minCornerM: 40, // shorter curvature blips are ignored
+    longM: 330,
+    narrowLookM: 60,
     narrowDropM: 1,
-    vertLookM: 20, // crest / jump flags look this far before the corner
-    crestVcurv: 0.012, // 1/m (negative vertical curvature)
-    jumpVcurv: 0.05,
-    leadS: 2.5, // show a note this many seconds ahead
-    minLeadM: 30,
+    vertLookM: 45, // crest / jump flags look this far before the corner
+    crestVcurv: 0.0032, // 1/m (negative vertical curvature)
+    jumpVcurv: 0.02,
+    leadS: 2.8, // show a note this many seconds ahead
+    minLeadM: 70,
     keepAfterM: 4, // keep a note on screen just after its start
     maxVisible: 2,
   },
@@ -706,48 +713,50 @@ export const CONFIG = {
     segmentM: [40, 90],
     heightMaxM: 6,
     maxGrade: 0.12,
+    heightSmoothM: 60, // hills are rounded over this much road each way
+    jumpSmoothM: 24, // where the flat of a jump meets them
     controlPoints: [12, 30],
     clearanceM: 20, // centerline must not come within width + this of itself
     maxAttempts: 60,
-    startStraightM: 98,
-    finishStraightM: 70,
+    startStraightM: 150,
+    finishStraightM: 130,
     spawnS: 6, // car spawn distance along the centerline
     spawnLift: 1.0, // chassis origin above the road surface at spawn
     startLineS: 14,
-    bankK: 3.0, // bank (rad) per curvature (1/m)
+    bankK: 26, // bank (rad) per curvature (1/m)
     maxBankDeg: 8,
-    bankSmoothM: 18,
-    curvSmoothM: 6,
-    widthBlendM: 25, // narrow sections ease in/out over this
+    bankSmoothM: 60,
+    curvSmoothM: 12,
+    widthBlendM: 70, // narrow sections ease in/out over this
     chunkM: 200, // road collider / surface chunk length
     shoulderM: 1.0, // sloped shoulder strip each side of the road
     shoulderDropM: 0.45,
     roadAboveTerrainM: 0.15,
     // Jumps: quadratic kicker up to the lip, then a gentle landing slope; base road flattened.
-    jumpLipM: 14,
-    jumpLandM: 26,
-    jumpFlatBeforeM: 12,
-    jumpFlatAfterM: 40,
+    jumpLipM: 30,
+    jumpLandM: 75,
+    jumpFlatBeforeM: 25,
+    jumpFlatAfterM: 75,
     jumpMaxBaseGrade: 0.03,
     killBelowM: 12, // respawn if the car is this far under the lowest terrain point
   },
   /** Every stage is laid out at its drawing-board size and enlarged by this (stage/stages.ts). */
-  stageScale: { length: 1.4, width: 1.45, height: 1.15 },
+  stageScale: { length: 2.1, width: 2.1, height: 1.15, minWidthM: 16, minNarrowM: 13 },
   /** Alternative paths (stage/sideRoads.ts). */
   sideRoads: {
-    widthM: 7,
+    widthM: 12,
     handle: 0.38, // how early a short cut turns off
-    ramp: 0.36, // share of a loop used to swing out (and back)
-    blendM: 12,
+    ramp: 0.5, // share of a loop used to swing out (and back)
+    blendM: 24,
     clearGroundM: 0.07, // the ground stays at least this far below a path
     sinkM: 0.04, // under the main road where they overlap
-    jumpMul: 1.25,
-    minRadiusM: 15,
+    jumpMul: 0.85,
+    minRadiusM: 185,
     maxGrade: 0.15,
-    maxOffM: 48,
-    maxSkipM: 60,
-    minIslandM: 8,
-    clearOtherM: 26,
+    maxOffM: 85,
+    maxSkipM: 170,
+    minIslandM: 9,
+    clearOtherM: 34,
     signScale: 1.45,
     signM: 4.4, // the fork sign stands where the two roads are this far apart
   },
@@ -756,8 +765,8 @@ export const CONFIG = {
   /** Sponsor boards beside the road (stage/extrasVisual.ts), knocked flat by cars. */
   boards: { lenM: 4.6, heightM: 0.86, edgeM: 3.6, hitM: 1.3 },
   terrain: {
-    cellM: 4,
-    maxCells: 380, // per side; cell size grows for very large stages
+    cellM: 5,
+    maxCells: 540, // per side; cell size grows for very large stages
     marginM: 120,
     noiseScaleM: 190,
     noiseAmpM: 16,
@@ -776,7 +785,7 @@ export const CONFIG = {
   },
   trees: {
     poissonR: { forest: 7.5, desert: 22, snow: 9 },
-    clearRoadM: 6.5, // reject within road half-width + this
+    clearRoadM: 8, // reject within road half-width + this
     corridorM: 98, // only scatter this far from the road (fog hides the rest)
     colliderFromEdgeM: 14, // trees nearer than this to the road edge get cylinder colliders
     trunkRadius: 0.35,
@@ -808,12 +817,12 @@ export const CONFIG = {
     seedSalt: 0x70c4,
   },
   gates: {
-    spacingM: 300,
+    spacingM: 620,
     min: 3,
     max: 10,
     sensorHalfX: 1.2,
     sensorHalfY: 4,
-    sensorMarginM: 10, // beyond the road edge each side (the whole width inside the track limits)
+    sensorMarginM: 14, // beyond the road edge each side (the whole width inside the track limits)
     respawnLift: 1.0, // stored gate pose above the road (the vehicle adds handling.respawnLift)
     /** See-through light gates (stage/gateVisual.ts): no colliders at all. */
     ghost: { edgeM: 1.4, heightM: 4.4, next: 0x2de2e6, start: 0xffb04a, finish: 0xffe27a, passed: 0x39ff9a, faint: 0.3, flashS: 0.6, nearFade: [2, 9], farFade: [240, 420] },
@@ -838,13 +847,13 @@ export const CONFIG = {
     bale: 0xe0b85a,
   },
   tutorial: {
-    steerAtM: 165, // step 2 trigger (first gentle bend)
-    noteLeadM: 70, // step 3: ~2.5 s before the first note at tutorial speed
-    jumpLeadM: 60,
-    jumpPassM: 40,
-    hairpinLeadM: 70,
-    barrierLeadM: 25,
-    cornerPassM: 45, // "corner passed" this far after a note starts
+    steerAtM: 275, // step 2 trigger (first gentle bend)
+    noteLeadM: 130, // step 3: ~2.5 s before the first note at tutorial speed
+    jumpLeadM: 130,
+    jumpPassM: 110,
+    hairpinLeadM: 140,
+    barrierLeadM: 60,
+    cornerPassM: 110, // "corner passed" this far after a note starts
     driveKmh: 10,
     steerMin: 0.2,
     steerS: 0.5,
@@ -868,9 +877,12 @@ export const CONFIG = {
     offTrackM: 40, // rivals, and the player after the finish: respawn when this far beyond the road edge
     aiStuckS: 2.5, // AI only: respawn after this long nearly stopped (section 13.6)
     aiStuckSpeed: 1.0,
+    wedgedS: 3.2, // the player: gas or reverse held this long...
+    wedgedM: 5, // ...without getting this far: back to the checkpoint
   },
-  minimap: { w: 190, h: 176, barH: 22, hz: 24, metresPerPx: 0.5, speedMetresPerPx: 0.32, aheadM: 330, tightCurv: 0.022, easyCurv: 0.009 },
+  minimap: { w: 190, h: 176, barH: 22, hz: 24, metresPerPx: 0.85, speedMetresPerPx: 0.6, aheadM: 700, tightCurv: 0.0042, easyCurv: 0.0025 },
   hud: {
+    speedShown: 1.2, // the speedometer (and everything that talks about speed) reads this much more than the car does
     tachoSteps: 64, // tacho arc redraws only when the step changes
   },
   ai: {
@@ -881,26 +893,28 @@ export const CONFIG = {
     brakeUse: 0.92, // share of the brakes a plan counts on
     steerGrip: 1.45, // front tyre friction assumed when turning a wanted wheel angle into steering
     profileMu: 1.05, // effective lateral mu of a stock car on gravel (calibrated by probe)
-    accelLimit: 6, // m/s^2 forward pass
+    speedGripUse: 1.4, // share of the extra grip at speed (easy.speedGrip) a plan counts on
+    flatPace: 0.7, // on roads driven flat out pace is top speed: share of what a rival's pace differs from 1
+    accelLimit: 7, // m/s^2 forward pass
     lookAheadK: 0.6,
     lookAheadMin: 6,
     pid: { kp: 0.5, ki: 0.05, kd: 0.02, iClamp: 1 },
     minSpeed: 6,
     insideFrac: 0.4, // racing line: up to 40% of half-width toward the inside
-    fullInsideCurv: 0.02, // curvature (1/m) at which the full inside offset is used
-    lineSmoothM: 24,
+    fullInsideCurv: 0.0042, // curvature (1/m) at which the full inside offset is used
+    lineSmoothM: 70,
     brakeLookS: 0.35, // target speed is read this far ahead (reaction)
     sampleM: 1.5,
     // --- phase 6: personalities, mistakes, traction control ---
     brakeMulBase: 0.9, // braking decel = mu g (brakeMulBase + (1 - base) * aggression)
-    lateZoneM: 60, // "brake late" mistake: braking zone length affected
+    lateZoneM: 120, // "brake late" mistake: braking zone length affected
     minBrakeLookS: 0.15,
     reactionLookMul: 0.5, // look-ahead shortened by reactionDelayS * this
     tcSlipStart: 3, // m/s of driven-wheel slip where traction control starts cutting throttle
     tcSlipRange: 5,
     tcMinThrottle: 0.25,
-    offLineStartM: 1.2, // cross-track error where the driver starts slowing down
-    offLineRangeM: 3,
+    offLineStartM: 2, // cross-track error where the driver starts slowing down
+    offLineRangeM: 5,
     offLineSlow: 0.35, // max target-speed cut when far off the line
   },
   /** Coins, prices, rating (section 13.4). */
@@ -965,10 +979,18 @@ export const CONFIG = {
     rallyStages: 3,
     freeRepairs: 1,
     adRepairs: 1,
-    lengthM: [1500, 2100],
-    rallyLengthM: [1250, 1800],
+    lengthM: [2900, 3600],
+    rallyLengthM: [2500, 3200],
     /** Author time = simulated profile time x this (calibrated against the autopilot). */
     authorFromSimMul: 1.0,
+  },
+  /** Two cars touching: they slide off each other, and at speed a side swipe is a shove, not a launch. */
+  carHit: {
+    nearM: 7, // between the centres
+    sideMs: 1.3, // m/s sideways a hit may add per tick
+    alongMs: 2.2, // and along the car
+    upMs: 1.2, // riding up on another car
+    spin: 0.5, // rad/s per tick
   },
   /** Overtaking and spacing in a pack (game/ai/pack.ts). */
   pack: {
@@ -983,27 +1005,27 @@ export const CONFIG = {
     easeOff: 0.92,
     minCap: 5,
     shiftRate: 1.9, // m/s sideways
-    tightCurv: 0.018, // 1/m: a full "tight corner"
+    tightCurv: 0.0045, // 1/m: a full "tight corner"
     noPassTight: 0.6,
     yieldMul: 0.93, // outside car slows to this share of the other's speed
     outsideHold: 0.75, // how much a tight corner cancels a move to the outside
     curvLookS: 1.6,
     stuckS: 3, // less than stuckM of progress in this time: put back on the road
     stuckM: 7,
-    defendM: [6, 24], // covers the line of a player this close behind...
+    defendM: [6, 36], // covers the line of a player this close behind...
     defendMax: 1.5, // ...by moving over at most this far (m, x aggression)
-    nitroFightM: 35, // closer to the player than this: nitro is used sooner
-    rubberFreeM: 18,
-    rubberFullM: 90,
+    nitroFightM: 55, // closer to the player than this: nitro is used sooner
+    rubberFreeM: 30,
+    rubberFullM: 160,
     rubberSlow: 0.09,
     rubberFast: 0.07,
   },
   /** Catch-up: whoever is behind the leader (player or rival) gets more engine, nobody is moved. */
-  catchUp: { freeM: 15, fullM: 130, rise: 0.7, fall: 1.4, engineAdd: 0.3, vmaxAdd: 0.1, nitroRefill: 1.8 },
+  catchUp: { freeM: 25, fullM: 230, rise: 0.7, fall: 1.4, engineAdd: 0.3, vmaxAdd: 0.1, nitroRefill: 1.8 },
   /** Grids (game/field.ts). */
   field: {
     career: { high: 5, low: 3 }, // rivals on a Career stage, by quality
-    careerPace: [0.89, 0.975], // slowest .. fastest rival, grip use of the player's car
+    careerPace: [0.87, 0.955], // slowest .. fastest rival, grip use of the player's car
     careerPacePerTier: 0.015,
     challengeCars: [4, 5, 6, 6, 8], // cars on the grid per tier, player included
     challengeLowMax: 5,
@@ -1050,15 +1072,15 @@ export const CONFIG = {
     lateTo: 1.06,
   },
   /** Rivals on the alternative paths (game/ai/opponent.ts). */
-  rivalPaths: { fox: 0.85, others: 0.12, enterM: 8, leaveM: 6, lostM: 9, lostDot: 0.45, latAcc: 15, brake: 6, lookS: 0.3, speed: [14, 36] },
+  rivalPaths: { fox: 0.85, others: 0.12, enterM: 8, leaveM: 6, lostM: 9, lostDot: 0.45, latAcc: 21, brake: 8, lookS: 0.3, speed: [20, 72] },
   /** Names over the cars. */
   nameTags: { nearM: 5, farM: 62, liftM: 1.45 },
   /** Slipstream: tuck in behind a rival for a tow. */
-  draft: { minM: 3.5, maxM: 22, widthM: 1.7, minSpeed: 17, rise: 1.6, fall: 2.5, dragCut: 0.85, engineAdd: 0.14, vmaxAdd: 0.05 },
+  draft: { minM: 3.5, maxM: 34, widthM: 2, minSpeed: 17, rise: 1.6, fall: 2.5, dragCut: 0.85, engineAdd: 0.14, vmaxAdd: 0.05 },
   /** Sense of speed. */
   speedFx: {
-    fromMs: 13, // effects start here...
-    fullMs: 42, // ...and are full here
+    fromMs: 16, // effects start here...
+    fullMs: 60, // ...and are full here
     streaks: { count: 150, boxM: 44, boxHighM: 16, widthM: 0.012, stretchS: 0.075, alpha: 0.4, damp: 4, color: 0xffe2c4 },
     blur: { samples: 8, clearRadius: 0.42, length: 0.13, darken: 0.12, centreY: 0.55, max: 0.95 },
     shake: { pos: 0.022, rot: 0.0042, roughPos: 0.03, roughRot: 0.0045, hz: 13 },
@@ -1068,9 +1090,9 @@ export const CONFIG = {
   },
   /** Track limits (stage/boundary.ts): cross the tape and you go back to the last checkpoint. */
   boundary: {
-    edgeM: 11, // the line runs this far beyond the road edge
-    resetM: 12, // the player goes back once the car's centre is this far out (fully across)
-    warnM: 6, // "turn back" from here on
+    edgeM: 14, // the line runs this far beyond the road edge
+    resetM: 15, // the player goes back once the car's centre is this far out (fully across)
+    warnM: 8, // "turn back" from here on
     searchM: 40,
     foldM: 0.3,
     stepM: 2,
@@ -1086,7 +1108,7 @@ export const CONFIG = {
   },
   /** Roadside dressing (stage/roadside.ts): visual only. */
   roadside: {
-    posts: { everyM: 13.5, edgeM: 0.75, heightM: 0.95, hitM: 1.15, binSamples: 10, fallS: 0.75, slideM: 5, hopM: 1.3 },
+    posts: { everyM: 18, edgeM: 0.75, heightM: 0.95, hitM: 1.15, binSamples: 10, fallS: 0.75, slideM: 5, hopM: 1.3 },
     tufts: { chance: 0.62, nearM: 0.5, farM: 5, scale: [0.6, 1.35] },
     people: { group: [7, 13], nearM: 5, farM: 9.5, spreadSamples: 11, gapM: 45, maxSeverity: 2, cheerM: 45 },
     coats: [0xe8604c, 0x2de2e6, 0xffd166, 0xf7f3ea, 0x6a4bd8, 0xff5a8a, 0x3f7d4e, 0xff9a2e],
@@ -1134,7 +1156,7 @@ export const CONFIG = {
   contracts: {
     jumpAirS: 0.6, // a "big jump" lands after at least this much air time
     jumpsTarget: 3,
-    topSpeedKmh: [110, 125, 140] as readonly number[], // by stage tier
+    topSpeedKmh: [240, 260, 280] as readonly number[], // by stage tier
     twoContractsChance: 0.5, // otherwise one contract
     bonusFrac: 0.5, // +50% coins per fulfilled contract
   },
@@ -1146,8 +1168,8 @@ export const CONFIG = {
     coinsHeld: 10_000,
     bigAirS: 1.0,
     flyerJumps: 5, // big jumps (contracts.jumpAirS) in one stage
-    tonKmh: 160,
-    vmaxKmh: 190,
+    tonKmh: 240,
+    vmaxKmh: 322,
     handbrakeUses: 20,
     scrapParts: 3,
     toastS: 3.2, // each achievement toast
@@ -1225,8 +1247,8 @@ export const CONFIG = {
   },
   quality: {
     // farM / fogFarM: view distance (fog fully covers the cut); treeShadows: trees in the shadow pass.
-    low: { pixelRatioCap: 1, shadowMap: 512, antialias: false, maxFullAI: 4, treeDensity: 0.5, farM: 700, fogFarM: 620, treeShadows: false },
-    high: { pixelRatioCap: 2, shadowMap: 1024, antialias: true, maxFullAI: 7, treeDensity: 1, farM: 1400, fogFarM: 900, treeShadows: true },
+    low: { pixelRatioCap: 1, shadowMap: 512, antialias: false, maxFullAI: 4, treeDensity: 0.4, farM: 700, fogFarM: 620, treeShadows: false },
+    high: { pixelRatioCap: 2, shadowMap: 1024, antialias: true, maxFullAI: 7, treeDensity: 0.8, farM: 1400, fogFarM: 900, treeShadows: true },
   },
   render: {
     near: 0.1,

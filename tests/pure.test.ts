@@ -35,31 +35,31 @@ function track(pieces: Array<{ len: number; r?: number; width?: number; vcurv?: 
 
 describe('pace notes', () => {
   it('severity by radius', () => {
-    expect([10, 20, 40, 60, 100, 200].map(severityForRadius)).toEqual([1, 2, 3, 4, 5, 6]);
+    expect([80, 150, 230, 290, 340, 500].map(severityForRadius)).toEqual([1, 2, 3, 4, 5, 6]);
   });
 
   it('hand-made curve: corners, directions, severities, extras', () => {
     const inp = track([
       { len: 100 },
-      { len: 31.4, r: 20 }, // 90 deg LEFT, r 20 -> L2
+      { len: 200, r: 150 }, // LEFT, r 150 -> L2
       { len: 80 },
-      { len: 78.5, r: -100 }, // 45 deg RIGHT, r 100 -> R5, long (> 60 m)
-      { len: 60 },
-      { len: 30, vcurv: -0.08 }, // a sharp crest on a straight -> S jump
-      { len: 60 },
+      { len: 360, r: -340 }, // RIGHT, r 340 -> R5, long
+      { len: 100 },
+      { len: 60, vcurv: -0.08 }, // a sharp crest on a straight -> S jump
+      { len: 100 },
       { len: 10, width: 5 }, // width drops on approach
-      { len: 21, r: -12, width: 5 }, // hairpin right, narrows
+      { len: 90, r: -80, width: 5 }, // hairpin right, narrows
       { len: 50 },
     ]);
     const notes = buildPaceNotes(inp);
     const brief = notes.map((n) => `${n.dir}${n.severity}${n.extras.length ? ':' + n.extras.join(',') : ''}`);
     expect(brief).toEqual(['L2', 'R5:long', 'S6:jump', 'R1:narrows']);
     expect(notes[0]?.distanceM).toBeCloseTo(100.5, 0);
-    expect(notes[1]?.distanceM).toBeCloseTo(211.5, 0);
+    expect(notes[1]?.distanceM).toBeCloseTo(379.5, 0);
   });
 
   it('ignores curvature noise and splits S-bends into two notes', () => {
-    const inp = track([{ len: 50 }, { len: 3, r: 40 }, { len: 50 }, { len: 30, r: 45 }, { len: 30, r: -45 }, { len: 30 }]);
+    const inp = track([{ len: 50 }, { len: 12, r: 200 }, { len: 80 }, { len: 90, r: 230 }, { len: 90, r: -230 }, { len: 30 }]);
     const notes = buildPaceNotes(inp);
     expect(notes.map((n) => n.dir + n.severity)).toEqual(['L3', 'R3']);
   });
