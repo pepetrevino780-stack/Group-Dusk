@@ -32,6 +32,8 @@ export class RaceState {
   readonly progress: ProgressTracker;
   readonly events: RaceEvents = { countdown: -1, gate: -1, gateResult: 'ignored', finished: false, respawned: false, fellThrough: false };
   phase: RacePhase = 'countdown';
+  /** The countdown waits (opening shots). */
+  hold = false;
   /** Race ticks since GO (the timer). */
   ticks = 0;
   /** Time penalties (Challenge auto-right), in ticks; added to the timer and the splits. */
@@ -102,6 +104,7 @@ export class RaceState {
   /** Start of a fixed tick, before the vehicle update. */
   preTick(): void {
     this.clearEvents();
+    if (this.hold) return;
     if (this.phase === 'countdown') {
       const before = this.countdownTicks - this.countTicks;
       this.countTicks++;

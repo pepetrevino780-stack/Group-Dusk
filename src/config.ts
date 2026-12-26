@@ -587,6 +587,29 @@ export const CONFIG = {
     resumeSpinS: 2.5,
     viewShift: 0.17, // fraction of the width the car is moved right
   },
+  /** Shots before a race (camera/flyby.ts) and the loading screen (ui/loadingScreen.ts). */
+  flyby: {
+    glideS: 1.9,
+    runS: 1.7,
+    gridS: 2.6,
+    stretchM: 120,
+    glideFromM: -110,
+    glideM: 62,
+    glideHigh: 21,
+    glideLow: 9,
+    glideLookM: 62,
+    runFromM: -45,
+    runM: 135, // ~80 m/s
+    runUp: 1.5,
+    runLookM: 26,
+    bank: 0.42,
+    bankMax: 0.38,
+    gridAheadM: 7.5,
+    gridSideM: 3.1,
+    blend: 0.42, // last share of the grid shot: into the driving camera
+    overM: 0.9,
+    artMinS: 1.5, // the drawn screen stays at least this long, unless a key is pressed
+  },
   menuCam: {
     // Main-menu fly-by along the loaded stage
     speedMs: 11,

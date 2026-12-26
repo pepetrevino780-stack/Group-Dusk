@@ -176,6 +176,7 @@ function migrateSettings(x: unknown, isMobile: boolean, lowEnd: boolean): Settin
     rivals: bool(o.rivals, d.rivals),
     handling: oneOf(o.handling, ['easy', 'sport'] as const, d.handling),
     steerHelp: bool(o.steerHelp, d.steerHelp),
+    intro: bool(o.intro, d.intro),
     raceLine: oneOf(o.raceLine, ['auto', 'on', 'off'] as const, d.raceLine),
     volume: num(o.volume, d.volume, 0, 1),
     camera: oneOf(o.camera, CAMERA_MODES, d.camera),

@@ -13,6 +13,8 @@ export interface Settings {
   steerHelp: boolean;
   /** Racing line on the road: 'auto' = the first stages only. */
   raceLine: 'auto' | 'on' | 'off';
+  /** Opening shots of the track before a race. */
+  intro: boolean;
   volume: number; // 0..1
   camera: CameraMode;
   autoAccel: boolean;
@@ -37,6 +39,7 @@ export function defaultSettings(isMobile: boolean, lowEnd = false): Settings {
     handling: 'easy',
     steerHelp: true,
     raceLine: 'auto',
+    intro: true,
     volume: 0.8,
     camera: 'chase',
     autoAccel: isMobile,

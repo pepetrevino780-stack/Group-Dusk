@@ -22,6 +22,7 @@ import { buildStagePhysics } from '../stage/stagePhysics';
 import { buildStageVisual } from '../stage/stageVisual';
 import { findStage, getStage, isCareer, type StageParams } from '../stage/stages';
 import { sampleAtDist } from '../stage/stageGen';
+import { SIDE_ROADS } from '../stage/sideRoadTable';
 import { Router } from '../ui/router';
 import { BannerManager } from '../ui/banner';
 import { TouchPad } from '../ui/touch';
@@ -48,6 +49,7 @@ import { evaluateAchievements, type AchEvent, type FinishInfo } from './achievem
 import { Replay, type ReplayCam } from './replay';
 import type { AutoDriver } from './ai/driver';
 import type { Opponent } from './ai/opponent';
+import { RaceIntro } from './intro';
 import * as menus from '../ui/menus';
 import * as race from '../ui/raceScreens';
 
@@ -99,6 +101,9 @@ type View = 'menu' | 'garage' | 'drive';
 
 const _look = new THREE.Vector3();
 
+/** Two steps on: the browser has drawn what was just put on the page. */
+const paint = (): Promise<void> => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
+
 export class App {
   readonly platform: Platform;
   readonly save: SaveStore;
@@ -142,6 +147,8 @@ export class App {
   private readonly kin = { x: 0, z: 0, fx: 1, fz: 0, speed: 0, slip: 0 };
   private readonly walletEls = new Set<HTMLElement>();
   private loadingEl: HTMLDivElement | null = null;
+  /** Loading screen + opening shots of the race that is starting. */
+  private intro: RaceIntro | null = null;
   private readonly achToasts: AchToasts;
   /** Finish screen of the current run (re-opened after the replay; keeps its 2x state). */
   private finishModal: Screen | null = null;
@@ -479,11 +486,15 @@ export class App {
 
   private async loadStage(p: StageParams): Promise<LoadedStage> {
     if (this.stage && this.stage.params.def.id === p.def.id) return this.stage;
-    this.showLoading(true);
-    await new Promise<void>((r) => requestAnimationFrame(() => setTimeout(r, 0))); // let the overlay paint
+    if (!this.intro) this.showLoading(true);
+    await paint(); // let the overlay paint
     this.stage?.dispose();
     this.stage = null;
     const physics = buildStagePhysics(this.pw, p);
+    if (this.intro) {
+      this.intro.progress(0.5);
+      await paint();
+    }
     const q = CONFIG.quality[this.settings.quality];
     const visual = buildStageVisual(this.rc.scene, physics, q.treeDensity, q.treeShadows);
     this.stage = {
@@ -524,10 +535,38 @@ export class App {
 
   /** Start a drive: load the stage (if needed), build the session, show the driving screen. */
   async drive(plan: DrivePlan): Promise<void> {
+    if (this.intro) return; // already on the way
     this.disposeSession();
     this.hideGarageView();
     this.disposePreview();
+    const intro = new RaceIntro(this, plan);
+    this.intro = intro;
+    try {
+      await this.build(plan, intro);
+    } catch (e) {
+      intro.end();
+      throw e;
+    }
+  }
+
+  /** The opening shots are over (or were skipped). */
+  introOver(i: RaceIntro): void {
+    if (this.intro !== i) return;
+    this.intro = null;
+    this.input.clear();
+    this.loop.resetAccumulator();
+  }
+
+  /** Alternative paths of a stage, for the tips. */
+  sidePathsOf(p: StageParams): number {
+    return (p.sideRoads ?? SIDE_ROADS[p.def.id] ?? []).length;
+  }
+
+  private async build(plan: DrivePlan, intro: RaceIntro): Promise<void> {
+    intro.progress(0.2);
     const st = await this.loadStage(plan.params);
+    intro.progress(0.75);
+    await paint();
     const s = this.save.data;
     if (plan.mode === 'dailyRally') {
       const day = this.day;
@@ -585,6 +624,7 @@ export class App {
     }
     const damageStart = plan.mode === 'dailyRally' ? (s.dailyRally?.damage ?? null) : null;
     this.plan = plan;
+    this.loop.paused = true; // until the opening shots or the countdown begin
     this.session = new RaceSession(
       { rc: this.rc, pw: this.pw, rig: this.rig, audio: this.audio, settings: this.settings, damage: this.damage, uiRoot: this.uiRoot, save: this.save, platform: this.platform },
       st,
@@ -619,11 +659,17 @@ export class App {
     this.music.play(this.settings.musicWhileDriving ? 'drive' : null);
     this.audio.duckMusic(CONFIG.audio.duckDrivingDb);
     this.input.clear();
-    this.loop.paused = false;
+    intro.progress(0.92);
+    // Shaders ready before the first frame, so nothing stutters at the start.
+    await Promise.race([this.rc.renderer.compileAsync(this.rc.scene, this.rc.camera), new Promise((r) => setTimeout(r, 1500))]).catch(() => {});
+    if (!this.session) return;
+    intro.start(this.session);
     this.loop.resetAccumulator();
+    this.loop.paused = false;
   }
 
   private disposeSession(): void {
+    this.intro?.end();
     this.endCinematic();
     this.finishModal = null;
     this.session?.dispose();
@@ -639,6 +685,8 @@ export class App {
   pause(report = true): boolean {
     const s = this.session;
     if (!s || this.router.modalScreen || this.router.top?.passive !== true) return false;
+    if (this.intro && !this.intro.started) return false; // still building
+    this.intro?.end();
     this.loop.paused = true;
     s.setPaused(true, report);
     this.input.clear();
@@ -1038,7 +1086,7 @@ export class App {
       return;
     }
     const s = this.session;
-    this.touchPad?.setVisible(s !== null && !s.finished && !this.loop.paused && this.router.modalScreen === null);
+    this.touchPad?.setVisible(s !== null && !s.finished && !this.loop.paused && !this.intro && this.router.modalScreen === null);
     if (s && this.replay) {
       this.loop.timeScale = 1;
       this.replay.update(dt);
@@ -1046,12 +1094,13 @@ export class App {
       rc.followShadow(p.x, p.y, p.z);
     } else if (s) {
       this.loop.timeScale = s.render(dt, alpha);
+      this.intro?.render(dt);
       if (this.photoOrbit) this.photoOrbit.apply(rc.camera, this.liveFocus(s), dt, this.pw.world);
     } else {
       this.menuCamera(dt);
     }
     rc.renderer.render(rc.scene, rc.camera);
-    if (s && !this.replay && !this.photoOrbit && rc.quality === 'high') this.speedBlur.render(rc.renderer, s.speedFeel * CONFIG.speedFx.blur.max);
+    if (s && !this.replay && !this.photoOrbit && rc.quality === 'high') this.speedBlur.render(rc.renderer, Math.max(s.speedFeel, this.intro?.rush ?? 0) * CONFIG.speedFx.blur.max);
   }
 
   /** Main-menu backdrop: a slow fly-by along the loaded stage. */

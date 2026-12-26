@@ -395,6 +395,24 @@ export class RaceSession {
     }
   }
 
+  /** Opening shots: the race waits on the grid and the HUD stays away. */
+  setIntro(on: boolean): void {
+    this.race.hold = on;
+    this.hud.root.style.display = on ? 'none' : '';
+  }
+
+  /** Where the front car of the grid stands. */
+  gridFront(): THREE.Vector3 {
+    let best = this.vehicle.currPos;
+    let u = this.playerU;
+    for (const o of this.opponents) {
+      if (o.u <= u) continue;
+      u = o.u;
+      best = o.position;
+    }
+    return best.clone();
+  }
+
   get stageId(): string {
     return this.stage.params.def.id;
   }
