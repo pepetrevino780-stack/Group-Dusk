@@ -610,6 +610,17 @@ export const CONFIG = {
     overM: 0.9,
     artMinS: 1.5, // the drawn screen stays at least this long, unless a key is pressed
   },
+  /** Podium after a race (podium/ceremony.ts). */
+  podium: {
+    steps: [{ x: 0, h: 0.95 }, { x: -1.78, h: 0.62 }, { x: 1.78, h: 0.4 }], // 1st, 2nd, 3rd
+    stepW: 1.7,
+    stepD: 1.35,
+    wallZ: -1.55,
+    introS: 1.7, // third and second...
+    winnerS: 2.6, // ...and the winner
+    hopS: 0.42,
+    wideS: 5.5, // wide shot before the results open by themselves
+  },
   menuCam: {
     // Main-menu fly-by along the loaded stage
     speedMs: 11,

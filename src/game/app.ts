@@ -50,6 +50,7 @@ import { Replay, type ReplayCam } from './replay';
 import type { AutoDriver } from './ai/driver';
 import type { Opponent } from './ai/opponent';
 import { RaceIntro } from './intro';
+import type * as PodiumModule from '../podium/show';
 import * as menus from '../ui/menus';
 import * as race from '../ui/raceScreens';
 
@@ -149,6 +150,9 @@ export class App {
   private loadingEl: HTMLDivElement | null = null;
   /** Loading screen + opening shots of the race that is starting. */
   private intro: RaceIntro | null = null;
+  /** Podium after the race; its code is loaded while the race is built. */
+  private podium: PodiumModule.PodiumShow | null = null;
+  private podiumCode: typeof PodiumModule | null = null;
   private readonly achToasts: AchToasts;
   /** Finish screen of the current run (re-opened after the replay; keeps its 2x state). */
   private finishModal: Screen | null = null;
@@ -660,6 +664,7 @@ export class App {
     this.audio.duckMusic(CONFIG.audio.duckDrivingDb);
     this.input.clear();
     intro.progress(0.92);
+    if (!this.podiumCode && opponents.length > 0) void import('../podium/show').then((m) => (this.podiumCode = m)).catch(() => {}); // without it: straight to the results
     // Shaders ready before the first frame, so nothing stutters at the start.
     await Promise.race([this.rc.renderer.compileAsync(this.rc.scene, this.rc.camera), new Promise((r) => setTimeout(r, 1500))]).catch(() => {});
     if (!this.session) return;
@@ -670,6 +675,7 @@ export class App {
 
   private disposeSession(): void {
     this.intro?.end();
+    this.endPodium();
     this.endCinematic();
     this.finishModal = null;
     this.session?.dispose();
@@ -712,6 +718,7 @@ export class App {
       return;
     }
     this.endCinematic();
+    this.endPodium();
     this.finishModal = null;
     this.router.closeModal();
     this.input.clear();
@@ -815,7 +822,13 @@ export class App {
     this.music.play('finish');
     this.audio.duckMusic(0);
     this.finishModal = race.finishScreen(this, plan, r, applied, goals);
-    this.router.openModal(this.finishModal);
+    const results = this.finishModal;
+    if (this.podiumCode?.hasPodium(this, plan, r)) {
+      this.podium = new this.podiumCode.PodiumShow(this, plan, r, () => this.router.openModal(results));
+      this.session?.setPodium(true);
+      document.documentElement.classList.add('podium-on');
+      this.router.openModal(this.podium.screen());
+    } else this.router.openModal(results);
     // The session is finished here, so toasts may show over the finish screen.
     this.checkAchievements('finish', {
       mode: plan.mode,
@@ -834,6 +847,22 @@ export class App {
     this.save.saveNow(); // always save on stage finish
   }
 
+  /** Back from the podium to the race view (retry, replay, leaving). */
+  private endPodium(): void {
+    const p = this.podium;
+    if (!p) return;
+    this.podium = null;
+    p.dispose();
+    document.documentElement.classList.remove('podium-on');
+    this.session?.setPodium(false);
+    this.rig.snap();
+  }
+
+  /** Cheering at the podium, 0..1. */
+  crowdNoise(level: number): void {
+    this.session?.cheer(level);
+  }
+
   // ---------------------------------------------------------------- replay / photo
 
   /** Finish screen [Watch replay]: this run's ghost recording with chase / trackside / free
@@ -846,6 +875,7 @@ export class App {
       this.toast('No replay for this run.');
       return;
     }
+    this.endPodium();
     this.loop.paused = true;
     s.setPaused(true, false);
     s.setReplayView(true);
@@ -1087,6 +1117,11 @@ export class App {
     }
     const s = this.session;
     this.touchPad?.setVisible(s !== null && !s.finished && !this.loop.paused && !this.intro && this.router.modalScreen === null);
+    if (s && this.podium) {
+      this.loop.timeScale = 1;
+      this.podium.frame(dt);
+      return;
+    }
     if (s && this.replay) {
       this.loop.timeScale = 1;
       this.replay.update(dt);

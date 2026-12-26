@@ -94,8 +94,8 @@ export function pickTip(c: TipContext, n = 0): Tip {
   const first = basics[k];
   if (first && c.races < basics.length) return first;
   const own = fits.filter((t) => t.when && t.early === undefined);
-  const any = fits.filter((t) => !t.when || t.early !== undefined);
-  const list = own.length > 0 && k % 3 !== 2 ? own : any;
+  const common = fits.filter((t) => !t.when || t.early !== undefined);
+  const list = own.length > 0 && k % 3 !== 2 ? own : common;
   // Steps of 5 through the list, so tips about one subject do not come in a row.
   const step = list.length % 5 === 0 ? 3 : 5;
   return list[(k * step) % list.length] ?? (TIPS[0] as Tip);

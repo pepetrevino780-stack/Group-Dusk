@@ -124,7 +124,15 @@ export interface SessionOptions {
 }
 
 export interface RivalResult {
+  /** One of the rivals who remember. */
+  id?: RivalId;
   name: string;
+  /** Car colours, for the podium. */
+  primary: string;
+  secondary: string;
+  number: number;
+  /** Metres driven so far. */
+  u: number;
   carId: CarId;
   /** -1 = had not finished when the result was decided (behind the player). */
   finishMs: number;
@@ -393,6 +401,18 @@ export class RaceSession {
       if (this.line) this.line.mesh.visible = false;
       this.carSound?.silence();
     }
+  }
+
+  /** Podium: the world is not drawn, only the crowd is heard. */
+  setPodium(on: boolean): void {
+    this.hud.root.style.display = on ? 'none' : '';
+    this.hoodOverlay.update(false, 0, this.vehicle.setup.look.primary);
+    this.carSound?.silence();
+  }
+
+  /** Crowd at the podium, 0..1. */
+  cheer(level: number): void {
+    this.carSound?.ambience(level, null, true);
   }
 
   /** Opening shots: the race waits on the grid and the HUD stays away. */
@@ -1273,7 +1293,10 @@ export class RaceSession {
     const p2 = this.pending;
     if (p2 && !this.reported && this.finishShowIn < 0 && (this.opponents.length === 0 || p2.won !== null)) {
       this.reported = true;
-      p2.rivals = this.opponents.map((o) => ({ name: o.name, carId: o.setup.carId, finishMs: o.finished ? o.finishMs : -1 }));
+      p2.rivals = this.opponents.map((o, i) => {
+        const id = this.opts.opponents[i]?.grudge?.id;
+        return { ...(id ? { id } : {}), name: o.name, carId: o.setup.carId, primary: o.setup.look.primary, secondary: o.setup.look.secondary, number: o.setup.look.raceNumber, u: o.u, finishMs: o.finished ? o.finishMs : -1 };
+      });
       p2.grudges = this.meet.map((m) => {
         const o = this.opponents[m.i];
         const beat = !o?.finished || o.finishTick > this.playerFinishTick + this.race.penaltyTicks;

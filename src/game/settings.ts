@@ -15,6 +15,8 @@ export interface Settings {
   raceLine: 'auto' | 'on' | 'off';
   /** Opening shots of the track before a race. */
   intro: boolean;
+  /** Podium after a race against rivals. */
+  podium: boolean;
   volume: number; // 0..1
   camera: CameraMode;
   autoAccel: boolean;
@@ -40,6 +42,7 @@ export function defaultSettings(isMobile: boolean, lowEnd = false): Settings {
     steerHelp: true,
     raceLine: 'auto',
     intro: true,
+    podium: true,
     volume: 0.8,
     camera: 'chase',
     autoAccel: isMobile,

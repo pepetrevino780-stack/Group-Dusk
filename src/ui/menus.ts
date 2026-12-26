@@ -554,6 +554,7 @@ export function settings(app: App, onBack: () => void, modal: boolean): Screen {
       choice(rac, 'HANDLING', ['easy', 'sport'] as const, () => st.handling, (v) => (st.handling = v), { easy: 'EASY', sport: 'SPORT' });
       choice(rac, 'RACING LINE', ['auto', 'on', 'off'] as const, () => st.raceLine, (v) => (st.raceLine = v), { auto: 'FIRST STAGES', on: 'ALWAYS', off: 'OFF' });
       toggle(rac, { label: 'OPENING SHOTS', get: () => st.intro, set: (v) => (st.intro = v) });
+      toggle(rac, { label: 'PODIUM', get: () => st.podium, set: (v) => (st.podium = v) });
       // Units
       const un = section('UNITS');
       choice(un, 'SPEED', ['kmh', 'mph'] as const, () => st.units, (v) => (st.units = v), { kmh: 'KM/H', mph: 'MPH' });
