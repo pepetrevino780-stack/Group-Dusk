@@ -817,3 +817,215 @@ rays use membership CAR / filter WORLD.
 - **Achievement balance:** the reward coins (50–1000) are first guesses; check them against
   playtest economy data.
 
+
+## Racing update (2026-12-23, requested by the owner; overrides CLAUDE.md where they differ)
+- **8 cars** (spec: 6). New: Boreal Vagn (AWD wagon) and Calloway Mule (RWD
+  pickup). All bodies are rebuilt in `car/bodyShape.ts` + `car/carModel.ts`: lofted shell, real wheel
+  openings, pillars, lamps. The owner's two reference models (box-built hatchback and rally coupe)
+  set the style; no geometry from them is used. The car of the day now rotates through 8.
+- **Visible suspension** (`car/bodyMotion.ts`): the body sits in a `sprung` group on springs (dive,
+  squat, lean, landing drop, road bumps); wheels, coils and arms move apart from it. Visual only:
+  physics, ghosts and `physics.version` are unchanged. Doors, hood and bumpers hang in `sprung`.
+- **Speed feel**: the chase camera used to smooth its WORLD position, so it trailed by v / posK
+  (5 m at 108 km/h) and the car shrank as it sped up. It now smooths the offset from the car, and
+  drops, closes in and widens with speed. Plus fine speed / gravel shake, air streaks, edge blur
+  (`render/speedBlur.ts`, high quality only), wind sound. All of it is off with "reduce motion".
+- **Rivals**: Career has 5 rivals (3 on low), Challenge grids are 4/5/6/6/8 cars; the player starts
+  last. Challenge ghost rivals (tiers 1-2) are replaced by real cars. Career medals still go by
+  time; "Rivals in Career" can be turned off in Settings. The PB ghost is not drawn when rivals are
+  on the road (splits still compare). Fillers (`game/field.ts`) have a mild rubber band; the named
+  Challenge rivals do not. `game/ai/pack.ts`: passing side, following, giving way in corners.
+  `npm run probe -- pack` runs full grids on every stage (off-road time per car 3.2 s without the
+  pack logic, 1.8 s with it).
+- **Slipstream**: `mods.draft` cuts drag and adds up to 14% shove behind a rival. Player only.
+- **Roadside** (`stage/roadside*.ts`): marker posts that fall over, grass, spectators. No colliders;
+  spectators step away from cars. Nothing here affects physics.
+- Medal times were NOT re-measured with traffic: needs human playtests.
+
+### Handling, nitro, buying cars, dents (2026-12-23, requested by the owner)
+- **`physics.version` is 2**: ghosts and best runs recorded before this are not comparable.
+- **Easy handling** (`CONFIG.easy`, Settings > HANDLING, default on): more grip, the car lines up with
+  its travel by itself, the handbrake still slides. "Sport" is the old handling. `npm run probe -- easy`
+  prints slide and settle times (before: 5 of 8 cars never recovered from full lock at 90 km/h).
+- **Nitro** (`CONFIG.nitro`; E / N / Shift, gamepad B or RB, touch button): refills over time, faster
+  while sliding or in a slipstream. It cannot burn during the countdown. Rivals use it too.
+  `npm run probe -- nitro` prints launches with and without it.
+- **Cars are bought with coins** (`price`), no longer unlocked by golds; each has one `perk`.
+  Podium places pay `economy.placeCoins`.
+- **Dents** (`car/dents.ts`): crashes push the bodywork in and scuff it; visual only, reset by repair.
+- **Racing line** (`stage/raceLine.ts`): shown on the first two stages, or always / never in Settings.
+- **Ground effects** (`fx/dust.ts`, `fx/ambience.ts`, `CONFIG.groundFx`): clouds and bits per surface,
+  leaves / sand / snow in the air. Rivals' clouds are thinner and vanish near the camera.
+- Reverse goes to 49-69 km/h by car.
+- Medal times were NOT re-measured: nitro and grip make them easier. Needs human playtests.
+
+### Track limits (2026-12-23, requested by the owner)
+- Red and white tape runs 11 m beyond the road edge on every stage (`CONFIG.boundary`,
+  `stage/boundary.ts` pure, `stage/boundaryVisual.ts`). Past 12 m the player goes back to the last
+  checkpoint (reason `offTrack`); from 6 m the HUD says "TURN BACK TO THE ROAD". The limit is
+  measured to the nearest road of any part of the stage, so there is never a reset without a line.
+- Rivals keep the old 40 m limit (`race.offTrackM`), as does the player after the finish.
+- Bent steering after heavy front damage (`damage.steerPullRad`) only applies in Sport handling.
+- Garage: changing an option keeps the scroll position; the race number can be typed.
+
+### Body shop, damage view, catch-up, coins (2026-12-23, requested by the owner)
+- **Body kit** (`car/kit.ts`): 8 slots of bolt-on parts, sold as shop items (category `body`), saved in
+  `CarLook.kit`. Looks only, no colliders. The Comet is now plain (no spots, no lip) so there is
+  something to build on. Garage: first press previews, second press buys. Rivals wear random parts.
+- **Damage view** (HUD, bottom left; top left on phones): part colours + what the damage costs.
+- **Catch-up** (`CONFIG.catchUp`, `mods.catchUp`): any car behind the leader, player or rival, gets up
+  to +30% engine, +10% top speed and faster nitro refill. No car is ever moved. Rivals in front slow
+  down less than before (`pack.rubberSlow` 5%, was 12%). Career times are helped by it too.
+- **Coins**: first finish of a stage pays 120 x tier; the first new car (800) comes after 2-4 races
+  (tested). The finish screen shows the next car and how far away it is.
+- Main menu and Achievements page have a progress bar.
+
+### Light gates and earned nitro (2026-12-23, requested by the owner)
+- **Checkpoints are light only** (`stage/gateVisual.ts`): the gate posts and banners are gone, and so
+  are their colliders (`tests/gates.test.ts`). Next gate glows, passed gates flash green.
+- **Nitro is bought**: after `nitro.unlockRaces` (2) finishes the finish screen, R and the menu all
+  lead to `nitroShop` (garage chunk); it cannot be skipped and never costs more than the player has.
+  Before that the player has no nitro and rivals do not use it either. Engine boost cut 1.75 -> 1.6.
+- First finish of a stage now pays 160 x tier, so the first new car still comes after 2-4 races.
+- Garage preview: drag to turn, wheel / pinch to zoom, spins by itself again after a pause (the menu
+  layer used to swallow the drag). Kit flares are clearly different from stock and push the drawn
+  wheels out; parts identical to stock on a car are not offered (`sameAsStock`). Nitro has its own row
+  in UPGRADES.
+- **Race map** (`ui/minimap.ts`) replaces the road-ahead strip: heading-up road, colour = corner
+  tightness, checkpoint bars, rivals in their paint with their place, distance to the next checkpoint
+  and a start-to-finish bar.
+- **Racing bonuses** (`applyRunBonuses`): 2 coins per second in 1st (max 60) and 40 for no crash / no
+  respawn, x tier, in any race with real rivals. Shown live under the timer.
+
+### Real car sound, six maps, goals and boxes (2026-12-23, requested by the owner)
+- **Sound**: `src/assets/sound/*.mp3` are built by `tools/sound/make_sounds.py` (own engine model
+  `engine.c`, exhaust responses from engine-sim, MIT; a few CC0 recordings; licences in
+  `tools/sound/src`). `fx/samples.ts` loads them, `fx/engineVoice.ts` blends 7 engine speeds x
+  pulling / lifted per car. Menu blips are still synthesised. `tools/sound/demo.py` mixes a listen.
+- **Maps** (`stage/layouts.ts`): every region gained a 2-lap circuit (-05) and a mountain (-06).
+  Career is now 18 stages (`isCareer`); the old `loop-` circuits stay in Time Attack / Challenge.
+- **Daily goals and mystery box** (`game/rewards.ts`, `ui/mystery.ts`): 3 goals a day, a free box, one
+  more for an ad, one for finishing all goals. Never sold; the odds are shown.
+- **Car detail pass**: clear glass over a cabin (seats, driver in the car's colours, cage, dashboard),
+  lamps with bowls, bulbs and lenses, tail lamps by `sil.lamps`, brake discs and calipers, panel lines,
+  flank ridge (`carModel.ridge*`), clear-coat paint (high quality only) and strip lights in the shared
+  reflection map (`render/renderer.ts`). The driver and seats (`interior`) hide in the in-car camera.
+  Cost, same scenes before/after: +25-47% triangles, +8-10% draw calls, CPU frame time unchanged.
+  GPU time on real phones is not measured.
+
+## Cars, third generation (24 Dec)
+
+- Every car has its own body in `car/bodySpec.ts` (profile, plan, flank folds, roof line, posts, arches,
+  lamp / tail / bumper kind): original shapes in the style of 80s and 90s rally cars, no real cars or
+  logos. `bodyShape.ts` turns it into surfaces (`deckY`, `sideZ`, `topY`, `hoodY`, `warpX` = lean and
+  bow of nose and tail), `carCabin.ts` builds the greenhouse, `carFaces.ts` noses, tails and bumpers as
+  strips along the outline, `parts.ts` bakes soft shading into the paint. Colliders are unchanged.
+- Liveries: 1024 px atlas, left and right drawn apart so text reads both ways; roof number, sun strip,
+  door plate, invented sponsors. No livery bought = the car's works colours; `livery-plain` is free.
+- Cost against the last version (same scenes): about 30% more triangles.
+
+## Drift
+
+- Easy handling only (`CONFIG.drift`). Handbrake + steering above 34 km/h starts a held slide
+  (`Vehicle.updateDrift` / `holdDrift`): steering sets angle (17-40 deg) and radius, the gas keeps the
+  entry speed. Opposite lock, hands off, lifting, braking or a jump ends it; 0.7 / 1.3 / 2.1 s earn a kick.
+- `game/driftScore.ts` (pure): rating, points, chain (only drifts of 0.7 s or more chain, so wiggling does
+  not pay), crash loses it, verge = scrappy. Coins capped per race. Two daily goals use it.
+- Physics version 3: older ghosts show as legacy. `npm run probe -- drift` measures every car.
+
+## Competitive rivals (24 Dec)
+
+- Rivals drive with the player's Easy grip and yaw help (`easy: true`), planned at `ai.racePace`; before,
+  they had 45% less grip than the player. They use the slipstream (`pack.inTow`), cover their line
+  (`pack.defend`, not in corners) and use nitro sooner when fighting the player.
+- `save.form` (-3..6): a Career win makes the grid one step (3% grip) faster, the lower half one slower.
+- `npm run probe -- rivals` (HEAT = form) races three stand-in drivers on eight stages. Before -> form -2:
+  last rival +6.0 -> +2.2 s behind the middling one, someone within 25 m 81 -> 92% of the race.
+
+## Bigger world, side roads, grudges (25 Dec)
+
+- `STAGES = DRAFTS.map(enlarge)`: every draft is 1.4x longer and 1.45x wider (`CONFIG.stageScale`); daily stages
+  match. Jump lips are in `JUMPS` (straight landings only). Times and ghosts from the old size are dropped
+  once (`save.layoutV`), medals stay. Author times re-measured. `physics.version` 4.
+- **Alternative paths**: `stage/sideRoads.ts` (geometry, ground, limits), `sideRoadTable.ts` (62 of them, chosen by
+  `npm run probe -- sideroads`), always between two checkpoints. `npm run probe -- poke` looks for ground
+  showing through; `SIDES=1 npm run probe -- help` drives every one. Rivals stay on the main road.
+- **Steering help** (`game/steerHelp.ts`, Settings > STEERING HELP, Easy handling only): follows the road with the
+  keys released, trims while steering with the road, never helps in drifts. Easy cars level themselves
+  and can steer in the air. `npm run probe -- help`: a late, keys-only driver over 22 stages.
+- **Hidden finds**: `stage/eggs.ts` (9), drawn in `extrasVisual.ts` with the fork signs and sponsor boards.
+- **Rivals who remember**: `game/grudge.ts` (heat -3..5, lines, portraits, duels), `field.ts addGrudges`, in the race
+  `session.ts watchRivals / lean / greet`, `ui/rivalHud.ts`. Career pace raised for the wider roads.
+
+### After full launch (owner's decision, 25 Dec)
+- Online races
+- Track editor
+- The other three named rivals, if the first two prove fun
+
+## Five rivals (25 Dec, evening)
+
+- `RIVAL_IDS`: roxy (leans), silas (tidy, faster when angry), wren (takes the alternative paths), juno (waits in front, tucks
+  into your slipstream, then nitro), greta (starts at 95% pace, ends at 106%). They join after 1, 1, 4, 7, 10 races.
+  `lineUp()` picks three per grid (two on low quality): newcomers, strong feelings, and a rotation so all get a turn.
+- Rivals on alternative paths: `opponent.ts followPath` (fillers 12% of paths, Wren 85%). Knocked off = back to the main road,
+  and that path is not tried again on that lap. `npm run probe -- fox` drives all 62.
+- Author times of five stages are lower because the short cuts are so much quicker there.
+- `ui/rivalCards.ts`: the RIVALS screen (menu) with prize, mood and duel button.
+
+## Driving overhaul (25 Dec, night)
+
+- `car/engine.ts`: torque curves (six engine kinds), five gears with a short cut at each change, engine braking.
+  `vehicle.ts`: brake force and weight transfer, grip per wheel from load and ground, wheel angle from the yaw the tyres can give
+  (`steerLimit`, `yawLimit`), nitro as a push on the body that swells and fades (`boostLevel`).
+- **Grounds** (`CONFIG.grounds`): tarmac, gravel, dirt, sand, mud, snow, each with its own grip, bite, brakes, drag and slide.
+  `Surface` (three kinds) still decides tyres and prices. Stretches are set in `stages.ts` (`surfaces[].ground`).
+- **Drifts** follow steering, gas, drivetrain (`CONFIG.drift.drive`) and ground. The Boreal Vagn is front-wheel drive now.
+- **Chase camera**: leads into the next bend (`session.bendAhead`), swings out in slides, lifts in jumps, a sprung knock on impacts.
+- Rivals plan with the real brakes, grip and steering limits. Author times = 1.05 x a fast rival. `physics.version` 5.
+- Probes: `feel` (every car: acceleration, braking, corners, drifts, jumps, walls), `cam` (road in view), `stuck` (one ladder run).
+  Comet before -> after: corner grip at 54 / 151 km/h 1.34 / 1.73 g -> 1.45 / 1.11 g; 100-0 km/h 38.9 m on every ground ->
+  27.9 m tarmac, 36.6 gravel, 49.4 snow; drift 37 deg for every car -> 27 (Vagn) to 47 (Lucciola).
+
+## Loading screens, podium, mystery box (25 Dec, night)
+
+- **Loading** (`game/intro.ts`): DRIVE -> `ui/loadingScreen.ts` (drawn dusk strips moved by CSS, so they glide while the track
+  is built; the player's own car from `render/carShot.ts`; a tip from `game/tips.ts`) -> opening shots (`camera/flyby.ts`: glide
+  over the best stretch, fast low run, grid, into the driving camera). Any key, tap or pad button goes to the countdown; the race
+  is held with `RaceState.hold`. Not on retries, in the tutorial or on test drives. Settings > OPENING SHOTS.
+- **Podium** (`src/podium/`, its own chunk, loaded while the race is built): `acts.ts` = key poses per rival and place (pure),
+  `figure.ts` = jointed low-poly drivers, `cast.ts` = who stands where, `ceremony.ts` = scene and cameras, `show.ts` = captions and
+  sounds. The player keeps the helmet on, in the car's colours; fourth and lower applaud beside it. The results open next to it.
+  R retries at once. Settings > PODIUM. Only our invented brands are on the wall.
+- **Mystery box** (`ui/crateScene.ts`, own chunk): 3D crate, knocks, burst, a model per prize. Rarity names and colours are in
+  `CONFIG.crate` (looks only); prizes and odds stay in `CONFIG.rewards`.
+
+## Bends taken too fast (25 Dec, late)
+
+- `steerHelp.ts bendHelp / easeHelp` (Easy handling + STEERING HELP): when the road asks for more turn than the car has, and more so the
+  further outside it already is, the tyres hold on harder (`mods.hold`) and the car comes off the gas and slows (`mods.ease`).
+  Rivals and SPORT do not get it.
+- `CAR=blitz npm run probe -- help`, a late keys-only driver, 22 stages x 8 cars: off the road 250 -> 91 s, resets 50 -> 6, not finished 2 -> 0.
+  `npm run probe -- tidy`: a good driver loses 0.1%. Weakest left: Blitz and Kaze on snow.
+
+## More turning at speed (25 Dec, late; the owner found the overhaul too stiff)
+
+- One second of a key at 140 km/h: 21 deg before the overhaul, 9 deg after it, 26 deg now (Comet; `npm run probe -- nudge`).
+  Easy handling only: `easy.speedGrip` (tyres hold harder with speed), `easy.maxG`, quicker wheel (`steerRateFast`, `steerRampUp`,
+  `yawGainMul`). Steering help no longer cuts steering away from the road (`against` 1) and trims less (`blend` 0.2).
+  Drifts, SPORT handling and rival pace unchanged.
+- Late keys-only driver, 8 cars x 22 stages: 70 s off the road, 3 resets. `tests/driving.test.ts` guards the movement per key press.
+- Same evening, asked for more again: `speedGrip` [6, 36, 2.1], `maxG` 2.95. Comet, one second of a key: 59 / 46 / 33 deg at
+  60 / 100 / 140 km/h (was 46 / 35 / 26). Late driver: 113 s off the road, 8 resets (Lucciola, Ferro and Zero most of it).
+
+
+## Flat out (physics.version 6, layoutV 3)
+
+Wish: complete the tracks at full speed, around 200 mph, and turn comfortably.
+
+- **Tracks** (`stage/openUp.ts`): every bend keeps its place and direction but is stretched to a radius of 220 m or more (Stadium 191 m; before: 13-25 m at the tightest). Circuits are rounded off to a set lap length (`OPEN` in `stages.ts`). Roads are at least 16 m wide (13 m in narrow parts). Hilltops are rounded (`stage.heightSmoothM`) so only the jumps make a car fly. `LENGTH_M` holds the real lengths (checked by `tests/stage.test.ts`; refill from `npm run probe -- flat`). After any change to a layout: `npm run probe -- sideroads` for `JUMPS` and `sideRoadTable.ts`.
+- **Cars**: `vmax` x1.35, less drag, grip grows up to 76 m/s (`easy.speedGrip`), cornering limit by speed (`easy.maxG`), more downforce. Real top speed 222-276 km/h stock, 307 with everything upgraded and nitro. The speedometer reads x1.2 (`hud.speedShown`), and so do the garage, goals, contracts and achievements.
+- **Steering** (`steerHelp.crossing`, `crossMs`): above ~120 km/h a key that is held takes the car across the road at up to 13 m/s and then along it; a nudge is untouched. Toward an alternative path more is allowed (`forkRoom`). This is what makes the light cars drivable flat out: Zero went from 523 s off the road over 22 tracks to 19 s.
+- **Rivals**: pace is top speed now (`ai.flatPace`, `FieldEntry.topMs`, measured against the player's car). They no longer brake for jumps or before the finish line (`aiSetup.crests`).
+- **Car against car** (`carHit`, `Vehicle.softenHit`): bodies slide off each other, and a side swipe shoves instead of launching. Not when the car is also against a tree or rock.
+- **Wedged** (`race.wedgedS`): gas or reverse held for 3.2 s without getting 5 m: back to the checkpoint.
+- Proof: `FLAT=1 CAR=.. npm run probe -- help` holds the gas from start to finish with keys 0.23 s late: 8 cars x 22 tracks = 176 runs, 0 unfinished, 5 resets, 58 s off the road in all. `SIDES=1` does the same for the 62 paths. With SPORT handling or steering help off you still have to slow down.

@@ -1,15 +1,18 @@
 // Menu screens (section 19): main menu, first run, career (biomes + medal grid), time attack
 // (+ ghost picker), daily (record + rally), challenge (ladder + race card), settings.
 // Garage and shop live in garage.ts (re-exported here).
+import { EGG_COUNT } from '../stage/eggs';
+import { RIVAL_IDS } from '../game/grudge';
+import { rivals } from './rivalCards';
 import './screens.css';
 import { CONFIG } from '../config';
-import type { Biome } from '../types';
+import { CAR_IDS, type Biome } from '../types';
 import type { App } from '../game/app';
 import type { Screen } from './router';
 import { button, h, medalIcon } from './dom';
 import { formatTime } from '../game/medals';
 import { BIOMES, CAREER_IDS, LOOP_IDS, careerStages, findStage, getStage } from '../stage/stages';
-import { medalPoints, stageUnlocked, unlockText } from '../game/progression';
+import { carPrice, nextCar, medalPoints, stageUnlocked, unlockText } from '../game/progression';
 import { applyChallenge, progressView } from '../game/results';
 import { TIERS, challengeRace, offerHelp, raceId, raceUnlocked, ladderComplete } from '../game/challenge';
 import { dailyCar, dailyParamsFor, dailyRallyBestKey, dailyRecordId, dailyTyre, rallyFinished } from '../game/daily';
@@ -17,6 +20,7 @@ import { lapGhostKey } from '../game/session';
 import { track } from '../game/analytics';
 import { service } from './raceScreens';
 import { requestTiltPermission } from './touch';
+import { todayPanel } from './mystery';
 import { ACHIEVEMENTS, unlockedCount } from '../game/achievements';
 
 /** Garage and shop (with the turntable preview) live in their own chunk, loaded on first use. */
@@ -28,6 +32,16 @@ export async function openShop(app: App, tab: 'featured' | 'catalogue' | 'earned
   const m = await loadChunk(app, () => import('./garage'));
   if (m) app.router.show(m.shop(app, tab));
 }
+/** The forced stop where nitro is bought. If the chunk cannot load, nitro is fitted anyway. */
+export async function openNitro(app: App): Promise<void> {
+  const m = await loadChunk(app, () => import('./garage'));
+  if (m) app.router.show(m.nitroShop(app));
+  else {
+    app.save.data.nitro = true;
+    app.save.save();
+    app.showMain();
+  }
+}
 async function loadChunk<T>(app: App, load: () => Promise<T>): Promise<T | null> {
   try {
     return await load();
@@ -38,12 +52,6 @@ async function loadChunk<T>(app: App, load: () => Promise<T>): Promise<T | null>
 }
 
 const BIOME_NAME: Record<Biome, string> = { forest: 'FOREST', desert: 'DESERT', snow: 'SNOW' };
-const FORMAT_TEXT = {
-  ghost: 'Time trial against a ghost rival (no contact)',
-  duel: 'Head-to-head duel',
-  heat: '3-car heat',
-} as const;
-
 /** Standard page: top bar (back, title, coins) + a scrolling content panel. */
 export function page(root: HTMLElement, app: App, title: string, onBack: () => void, wide = false): HTMLElement {
   const bar = h('div', 'gd-topbar', '', root);
@@ -78,7 +86,13 @@ export function mainMenu(app: App): Screen {
     enter(root) {
       const s = app.save.data;
       const top = h('div', 'gd-topbar', '', root);
-      button(top, `★ ${unlockedCount(s)}/${ACHIEVEMENTS.length}`, () => app.router.show(achievements(app)), { alt: true, cls: 'back', title: 'Achievements' }).setAttribute('aria-label', 'Achievements');
+      const got = unlockedCount(s);
+      const ab = button(top, '', () => app.router.show(achievements(app)), { alt: true, cls: 'back ach-bar', title: 'Achievements' });
+      ab.setAttribute('aria-label', `Achievements: ${got} of ${ACHIEVEMENTS.length}`);
+      h('span', '', `★ ACHIEVEMENTS  ${got}/${ACHIEVEMENTS.length}`, ab);
+      h('i', '', '', h('div', 'bar', '', ab)).style.width = `${(100 * got) / ACHIEVEMENTS.length}%`;
+      const nextUp = ACHIEVEMENTS.find((a) => !a.hidden && !s.achievements.includes(a.id));
+      if (nextUp) h('small', '', `NEXT: ${nextUp.desc}  ◆ ${nextUp.reward}`, ab);
       h('div', 'spacer', '', top);
       const wallet = h('div', 'wallet', '', top);
       app.wallet(wallet);
@@ -93,13 +107,17 @@ export function mainMenu(app: App): Screen {
       }
       const career = button(col, 'CAREER', () => app.router.show(careerBiomes(app)), { alt: cont !== null });
       if (!cont) career.dataset['autofocus'] = '';
+      const duels = RIVAL_IDS.filter((id) => s.grudges[id].duel).length;
+      if (s.races > 0) button(col, duels > 0 ? `RIVALS · ${duels} DUEL${duels === 1 ? '' : 'S'} READY` : 'RIVALS', () => app.router.show(rivals(app)), { alt: duels === 0 });
       button(col, 'DAILY', () => app.router.show(daily(app)), { alt: true });
       button(col, 'CHALLENGE', () => app.router.show(challengeLadder(app)), { alt: true });
       button(col, 'TIME ATTACK', () => app.router.show(timeAttack(app)), { alt: true });
-      button(col, 'GARAGE', () => void openGarage(app, 'cars'), { alt: true });
+      const goal = nextCar(s.ownedCars);
+      button(col, goal && s.coins >= carPrice(goal) ? 'GARAGE · NEW CAR READY' : 'GARAGE', () => void openGarage(app, 'cars'), { alt: true });
       button(col, 'SHOP', () => void openShop(app, 'featured'), { alt: true });
       button(col, 'SETTINGS', () => app.router.show(settings(app, () => app.showMain(), false)), { alt: true });
-      h('div', 'muted small', `${medalPoints(s.medals)} medals · ${s.ownedCars.length}/6 cars`, col);
+      h('div', 'muted small', `${medalPoints(s.medals)} medals · ${s.ownedCars.length}/${CAR_IDS.length} cars · ${s.eggs.length}/${EGG_COUNT} secrets`, col);
+      todayPanel(app, root);
     },
     exit() {},
     back() {},
@@ -117,6 +135,7 @@ export function achievements(app: App): Screen {
       const got = new Set(s.achievements);
       const sum = h('div', 'ach-summary', '', panel);
       h('b', '', `${unlockedCount(s)} / ${ACHIEVEMENTS.length} unlocked`, sum);
+      h('i', '', '', h('div', 'bar', '', sum)).style.width = `${(100 * unlockedCount(s)) / ACHIEVEMENTS.length}%`;
       h('span', 'muted small', 'Hidden ones show as ??? until you find them.', sum);
       const list = h('div', 'ach-list', '', panel);
       // Unlocked first, then the rest in list order.
@@ -196,7 +215,7 @@ export function stageGrid(app: App, biome: Biome): Screen {
         h('span', 'small', `${p.surfaceLabel} · ${p.character}`, card);
         const best = s.bestMs[p.def.id];
         h('span', 'small', open ? (best !== undefined ? `BEST ${formatTime(best)}` : `GOLD ${formatTime(p.def.medalTimesMs.gold)}`) : `${unlockText(p, pv)} ${p.name}`, card);
-        if (hint && p.def.id === 'forest-02') {
+        if (hint && p.def.id === 'forest-05') {
           card.classList.add('hint');
           h('span', 'arrow', '▶ NEXT', card);
           card.dataset['autofocus'] = '';
@@ -350,7 +369,7 @@ export function challengeLadder(app: App): Screen {
         const row = h('div', 'tier', '', panel);
         const head = h('div', 'tier-head', '', row);
         h('b', '', `TIER ${t.tier} · ${t.name.toUpperCase()}`, head);
-        h('span', 'small', `${FORMAT_TEXT[t.format]} · Rival: ${t.rivals.map((r) => r.name).join(' & ')}`, head);
+        h('span', 'small', `${CONFIG.field.challengeCars[t.tier - 1] ?? 4}-car race · Rival: ${t.rivals.map((r) => r.name).join(' & ')}`, head);
         const races = h('div', 'gd-row', '', row);
         t.stages.forEach((sid, k) => {
           const race = k + 1;
@@ -383,7 +402,7 @@ export function raceCard(app: App, tier: number, race: number): Screen {
       const c = app.save.data.challenge;
       const p = getStage(cr.stageId);
       h('h2', '', p.name.toUpperCase(), panel);
-      h('p', 'muted', `${FORMAT_TEXT[cr.format]} · ${p.surfaceLabel} · ${p.def.laps > 1 ? `${p.def.laps} laps` : 'point to point'}`, panel);
+      h('p', 'muted', `${cr.gridCars}-car race · ${p.surfaceLabel} · ${p.def.laps > 1 ? `${p.def.laps} laps` : 'point to point'}`, panel);
       for (const r of cr.rivals) {
         const rv = h('div', 'vs', '', panel);
         h('b', '', r.name.toUpperCase(), rv);
@@ -470,8 +489,8 @@ export function settings(app: App, onBack: () => void, modal: boolean): Screen {
       // Controls
       const ctl = section('CONTROLS');
       const keys = h('p', 'small keys', app.mobile
-        ? '◀ ▶ steer · GAS · BRAKE (hold to reverse) · HANDBRAKE · CAM camera · II pause. Retry is in the pause menu.'
-        : 'W/▲ gas · S/▼ brake/reverse · A D/◀ ▶ steer · SPACE handbrake · R restart · C camera · ESC or P pause. Gamepad: RT gas, LT brake, A handbrake, Y restart, X camera, START pause.', panel);
+        ? '◀ ▶ steer · GAS · BRAKE (hold to reverse) · NITRO · HANDBRAKE to drift · CAM camera · II pause. Retry is in the pause menu.'
+        : 'W/▲ gas · S/▼ brake/reverse · A D/◀ ▶ steer · E or SHIFT nitro · SPACE handbrake (drift) · R restart · C camera · ESC or P pause. Gamepad: RT gas, LT brake, A handbrake, B nitro, Y restart, X camera, START pause.', panel);
       toggle(ctl, { label: 'AUTO-ACCELERATE', get: () => st.autoAccel, set: (v) => (st.autoAccel = v) });
       if (app.mobile) {
         // Tilt: iOS shows its motion permission prompt, which needs this tap (a user gesture).
@@ -528,6 +547,14 @@ export function settings(app: App, onBack: () => void, modal: boolean): Screen {
       toggle(acc, { label: 'COLOUR-BLIND PALETTE', get: () => st.colorBlind, set: (v) => (st.colorBlind = v) });
       choice(acc, 'TEXT SIZE', [100, 125] as const, () => st.textSize, (v) => (st.textSize = v), { '100': '100%', '125': '125%' });
       toggle(acc, { label: 'REDUCE MOTION', get: () => st.reduceMotion, set: (v) => (st.reduceMotion = v) });
+      // Racing
+      const rac = section('RACING');
+      toggle(rac, { label: 'RIVALS IN CAREER', get: () => st.rivals, set: (v) => (st.rivals = v) });
+      choice(rac, 'STEERING HELP', ['on', 'off'] as const, () => (st.steerHelp ? 'on' : 'off'), (v) => (st.steerHelp = v === 'on'), { on: 'ON', off: 'OFF' });
+      choice(rac, 'HANDLING', ['easy', 'sport'] as const, () => st.handling, (v) => (st.handling = v), { easy: 'EASY', sport: 'SPORT' });
+      choice(rac, 'RACING LINE', ['auto', 'on', 'off'] as const, () => st.raceLine, (v) => (st.raceLine = v), { auto: 'FIRST STAGES', on: 'ALWAYS', off: 'OFF' });
+      toggle(rac, { label: 'OPENING SHOTS', get: () => st.intro, set: (v) => (st.intro = v) });
+      toggle(rac, { label: 'PODIUM', get: () => st.podium, set: (v) => (st.podium = v) });
       // Units
       const un = section('UNITS');
       choice(un, 'SPEED', ['kmh', 'mph'] as const, () => st.units, (v) => (st.units = v), { kmh: 'KM/H', mph: 'MPH' });

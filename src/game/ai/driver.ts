@@ -36,6 +36,9 @@ export class AutoDriver {
   private lastErr = 0;
   /** Target speed scale (personality / variation). */
   speedMul = 1;
+  /** Sideways shift from the racing line (m, + = right) and speed limit: racing in a pack. */
+  lateral = 0;
+  speedCap = Infinity;
   /** Distance from the racing line at the last update (m). */
   lineError = 0;
 
@@ -87,7 +90,16 @@ export class AutoDriver {
     if (bestD > 30 * 30) this.relocate(k.x, k.z);
     else this.index = best;
     // Off the line (sliding wide, recovering from a mistake): slow down until back on it.
-    const cross = Math.sqrt(bestD);
+    let cross = Math.sqrt(bestD);
+    if (this.lateral !== 0) {
+      const a = this.wrap(this.index - 1);
+      const b = this.wrap(this.index + 1);
+      const tx = (L.x[b] ?? 0) - (L.x[a] ?? 0);
+      const tz = (L.z[b] ?? 0) - (L.z[a] ?? 0);
+      const l = Math.hypot(tx, tz) || 1;
+      const off = ((k.z - (L.z[this.index] ?? 0)) * tx - (k.x - (L.x[this.index] ?? 0)) * tz) / l;
+      cross = Math.abs(off - this.lateral);
+    }
     this.lineError = cross;
     const absV = Math.abs(k.speed);
     // Pure pursuit: look-ahead Ld = 0.6 v + 6.
@@ -102,8 +114,16 @@ export class AutoDriver {
       j = nj;
       if (ds >= ld) break;
     }
-    const dx = (L.x[j] ?? 0) - k.x;
-    const dz = (L.z[j] ?? 0) - k.z;
+    let dx = (L.x[j] ?? 0) - k.x;
+    let dz = (L.z[j] ?? 0) - k.z;
+    if (this.lateral !== 0) {
+      const p = this.wrap(j - 1);
+      const tx = (L.x[j] ?? 0) - (L.x[p] ?? 0);
+      const tz = (L.z[j] ?? 0) - (L.z[p] ?? 0);
+      const l = Math.hypot(tx, tz) || 1;
+      dx += (-tz / l) * this.lateral; // right of the direction of travel
+      dz += (tx / l) * this.lateral;
+    }
     const alpha = Math.atan2(k.fz * dx - k.fx * dz, k.fx * dx + k.fz * dz); // + = target to the left
     const dist = Math.hypot(dx, dz) || ld;
     const delta = Math.atan((2 * this.car.wheelbase * Math.sin(alpha)) / dist);
@@ -113,7 +133,7 @@ export class AutoDriver {
     const look = this.car.brakeLookS ?? A.brakeLookS;
     const ahead = this.wrap(this.index + Math.round((absV * look) / Math.max(0.5, A.sampleM)));
     const offLine = Math.min(1, Math.max(0, (cross - A.offLineStartM) / A.offLineRangeM));
-    const target = Math.max(A.minSpeed, (this.profile[ahead] ?? 0) * this.speedMul * (1 - A.offLineSlow * offLine));
+    const target = Math.min(this.speedCap, Math.max(A.minSpeed, (this.profile[ahead] ?? 0) * this.speedMul * (1 - A.offLineSlow * offLine)));
     const err = target - k.speed;
     const P = A.pid;
     this.integ = Math.max(-P.iClamp, Math.min(P.iClamp, this.integ + err * dt));

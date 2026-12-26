@@ -93,10 +93,15 @@ export function buildTerrain(data: StageData, index: RoadIndex, seed: number): T
   const hit2 = makeRoadHit();
   const noiseSeed = (seed ^ 0x5eed) >>> 0;
 
-  for (let c = 0; c <= ncols; c++) {
-    const x = minX + c * cell;
-    for (let r = 0; r <= nrows; r++) {
-      const z = minZ + r * cell;
+  // The base height changes slowly: worked out every few cells, straight lines in between
+  const every = 4;
+  const gc = Math.ceil(ncols / every) + 1;
+  const gr = Math.ceil(nrows / every) + 1;
+  const coarse = new Float32Array(gc * gr);
+  for (let c = 0; c < gc; c++) {
+    const x = minX + c * every * cell;
+    for (let r = 0; r < gr; r++) {
+      const z = minZ + r * every * cell;
       let sw = 0;
       let sy = 0;
       for (let k = 0; k < bx.length; k++) {
@@ -106,7 +111,20 @@ export function buildTerrain(data: StageData, index: RoadIndex, seed: number): T
         sw += w;
         sy += w * (by[k] ?? 0);
       }
-      const base = sy / sw;
+      coarse[c * gr + r] = sy / sw;
+    }
+  }
+
+  for (let c = 0; c <= ncols; c++) {
+    const x = minX + c * cell;
+    const c0 = Math.min(gc - 2, Math.floor(c / every));
+    const fc = c / every - c0;
+    for (let r = 0; r <= nrows; r++) {
+      const z = minZ + r * cell;
+      const r0 = Math.min(gr - 2, Math.floor(r / every));
+      const fr = r / every - r0;
+      const g0 = c0 * gr + r0;
+      const base = ((coarse[g0] ?? 0) * (1 - fr) + (coarse[g0 + 1] ?? 0) * fr) * (1 - fc) + ((coarse[g0 + gr] ?? 0) * (1 - fr) + (coarse[g0 + gr + 1] ?? 0) * fr) * fc;
       const found = index.nearest(x, z, reach + T.rampM, hit1);
       const dRoad = found ? hit1.dist : Infinity;
       const edge = found ? dRoad - hit1.width / 2 : Infinity;

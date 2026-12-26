@@ -2,29 +2,32 @@
 // bodies, hinges). Pure data + math: no three.js, no DOM, headless-safe.
 import { CONFIG } from '../config';
 import type { CarId, DamagePart } from '../types';
+import { BODY } from './bodySpec';
 import { getCarDef } from './carDefs';
 
-/** Shape parameters per car (silhouette only; physics dims come from CONFIG.cars). */
+export type Trait = 'rack' | 'louvres' | 'snorkel' | 'bullbar' | 'bed' | 'vents' | 'splitter' | 'spare'
+  | 'aero' | 'skirtColour' | 'skirtBlade' | 'diffuser' | 'flaps' | 'ducts' | 'lightBar' | 'roofScoop';
+
+/** What the kit slots can change (looks only; physics dims come from CONFIG.cars). */
 export interface Silhouette {
   cabinFront: number; // x of windscreen base
-  cabinRear: number; // x of rear window base
-  wsRun: number; // windscreen slope run
-  rearRun: number; // rear window slope run (negative = hatch overhang)
-  noseDrop: number; // how much the nose slopes down
-  tailUp: number;
-  wing: 0 | 1 | 2; // none / lip / big wing
-  flares: boolean;
-  lightPod: boolean;
+  wing: 0 | 1 | 2 | 3; // none / lip / big wing / two decks
+  flares: 'stock' | 'rolled' | 'blister' | 'wide'; // the car's own, then the three kits
+  lightPod: 0 | 2 | 4; // extra round lamps on the nose
   scoop: boolean;
+  traits: readonly Trait[];
 }
 
+// What each car carries (its body shape is in bodySpec.ts).
 export const SIL: Record<CarId, Silhouette> = {
-  comet: { cabinFront: 0.15, cabinRear: -1.15, wsRun: 0.55, rearRun: 0.35, noseDrop: 0.08, tailUp: 0.02, wing: 1, flares: false, lightPod: true, scoop: false },
-  lucciola: { cabinFront: 0.55, cabinRear: -0.7, wsRun: 0.6, rearRun: 0.2, noseDrop: 0.16, tailUp: 0.0, wing: 1, flares: true, lightPod: false, scoop: true },
-  ferro: { cabinFront: 0.6, cabinRear: -0.75, wsRun: 0.7, rearRun: 0.55, noseDrop: 0.18, tailUp: 0.04, wing: 2, flares: true, lightPod: true, scoop: true },
-  blitz: { cabinFront: 0.2, cabinRear: -1.0, wsRun: 0.5, rearRun: 0.15, noseDrop: 0.1, tailUp: 0.06, wing: 2, flares: true, lightPod: true, scoop: true },
-  zero: { cabinFront: 0.5, cabinRear: -0.85, wsRun: 0.62, rearRun: -0.1, noseDrop: 0.14, tailUp: 0.02, wing: 2, flares: true, lightPod: false, scoop: false },
-  kaze: { cabinFront: 0.25, cabinRear: -1.1, wsRun: 0.5, rearRun: 0.3, noseDrop: 0.1, tailUp: 0.05, wing: 2, flares: true, lightPod: true, scoop: true },
+  comet: { cabinFront: 0.8, wing: 1, flares: 'stock', lightPod: 0, scoop: false, traits: ['ducts'] },
+  vagn: { cabinFront: 0.76, wing: 0, flares: 'stock', lightPod: 4, scoop: false, traits: ['rack', 'spare'] },
+  lucciola: { cabinFront: 0.7, wing: 1, flares: 'stock', lightPod: 0, scoop: false, traits: ['louvres', 'flaps'] },
+  mule: { cabinFront: 0.74, wing: 0, flares: 'stock', lightPod: 4, scoop: true, traits: ['bed', 'snorkel', 'bullbar', 'spare'] },
+  ferro: { cabinFront: 0.98, wing: 0, flares: 'stock', lightPod: 0, scoop: false, traits: ['louvres', 'vents', 'splitter', 'lightBar'] },
+  blitz: { cabinFront: 0.72, wing: 2, flares: 'stock', lightPod: 4, scoop: false, traits: ['vents'] },
+  zero: { cabinFront: 0.85, wing: 2, flares: 'stock', lightPod: 0, scoop: false, traits: ['vents', 'splitter', 'roofScoop'] },
+  kaze: { cabinFront: 0.78, wing: 2, flares: 'stock', lightPod: 0, scoop: true, traits: ['flaps', 'ducts'] },
 };
 
 export interface V3 {
@@ -66,11 +69,12 @@ export function carLayout(carId: CarId): CarLayout {
   const xf = c.dims.hx;
   const xr = -c.dims.hx;
   const yb = m.bodyBottom;
-  const yBelt = m.beltline;
-  const hoodLen = Math.max(0.3, xf - 0.35 - sil.cabinFront);
-  const doorLen = Math.min(1.1, sil.cabinFront - sil.cabinRear - 0.1);
+  const spec = BODY[carId];
+  const yBelt = spec.belt;
+  const hoodLen = Math.max(0.3, xf - spec.noseCut - sil.cabinFront);
+  const doorLen = Math.min(1.12, sil.cabinFront - 0.1 - (spec.back[0]?.[1] ?? -1.5));
   const doorH = yBelt - (yb + 0.12);
-  const doorPivot = (side: number): V3 => ({ x: sil.cabinFront - 0.05, y: yb + 0.12, z: side * (W / 2 + 0.006) });
+  const doorPivot = (side: number): V3 => ({ x: sil.cabinFront - 0.05, y: yb + 0.12, z: side * (W / 2 + 0.03) });
   const door = (side: number): PartLayout => ({
     pivot: doorPivot(side),
     center: { x: -doorLen / 2, y: doorH / 2, z: -side * 0.03 },

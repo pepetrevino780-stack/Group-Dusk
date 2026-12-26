@@ -4,7 +4,7 @@ import { createPhysicsWorld, initRapier, type PhysicsWorld } from '../../src/cor
 import { Vehicle } from '../../src/car/vehicle';
 import { defaultSetup } from '../../src/car/setup';
 import { buildTestGround, type TestGround } from '../../src/stage/testGround';
-import type { CarId, InputState } from '../../src/types';
+import type { CarId, Ground, InputState } from '../../src/types';
 import { ScriptedInput } from '../../src/core/input';
 
 export interface Sim {
@@ -16,11 +16,11 @@ export interface Sim {
   dispose(): void;
 }
 
-export async function makeSim(carId: CarId = 'comet'): Promise<Sim> {
+export async function makeSim(carId: CarId = 'comet', easy = false): Promise<Sim> {
   await initRapier();
   const pw = createPhysicsWorld();
   const ground = buildTestGround(pw);
-  const car = new Vehicle({ world: pw.world, surfaces: pw.surfaces, setup: defaultSetup(carId), spawn: ground.spawn });
+  const car = new Vehicle({ world: pw.world, surfaces: pw.surfaces, setup: defaultSetup(carId), spawn: ground.spawn, easy });
   const input = new ScriptedInput();
   return {
     pw,
@@ -55,7 +55,7 @@ export function scriptedInput(tick: number, input: ScriptedInput): InputState {
 }
 
 /** A huge flat gravel floor with nothing on it (handling probes). */
-export async function makeOpenSim(carId: CarId = 'comet', surface: 'gravel' | 'tarmac' | 'snow' = 'gravel'): Promise<Sim> {
+export async function makeOpenSim(carId: CarId = 'comet', ground: Ground = 'gravel', easy = false): Promise<Sim> {
   await initRapier();
   const { RAPIER } = await import('../../src/core/physics');
   const { COLLISION } = await import('../../src/config');
@@ -63,11 +63,12 @@ export async function makeOpenSim(carId: CarId = 'comet', surface: 'gravel' | 't
   const pw = createPhysicsWorld();
   const body = pw.world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
   const col = pw.world.createCollider(RAPIER.ColliderDesc.cuboid(3000, 0.5, 3000).setTranslation(0, -0.5, 0).setCollisionGroups(COLLISION.world), body);
-  pw.surfaces.set(col.handle, surface);
+  const surface = CONFIG.grounds[ground].base;
+  pw.surfaces.set(col.handle, surface, false, ground);
   const spawn = poseFromYaw(0, 1.2, 0, 0);
   const setup = defaultSetup(carId);
   setup.tyre = surface;
-  const car = new Vehicle({ world: pw.world, surfaces: pw.surfaces, setup, spawn });
+  const car = new Vehicle({ world: pw.world, surfaces: pw.surfaces, setup, spawn, easy });
   const input = new ScriptedInput();
   return {
     pw,

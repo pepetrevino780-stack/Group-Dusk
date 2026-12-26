@@ -3,7 +3,9 @@
 import { CONFIG } from '../config';
 import type { Vehicle, Pose } from '../car/vehicle';
 import { GateTracker, type GateResult } from '../stage/checkpoints';
+import { trackLimitEdge } from '../stage/boundary';
 import { ProgressTracker } from '../stage/progress';
+import { makeRoadHit } from '../stage/roadIndex';
 import { makePose, type StagePhysics } from '../stage/stagePhysics';
 import { terrainHeightAt } from '../stage/terrain';
 import { ticksToMs } from './medals';
@@ -30,6 +32,8 @@ export class RaceState {
   readonly progress: ProgressTracker;
   readonly events: RaceEvents = { countdown: -1, gate: -1, gateResult: 'ignored', finished: false, respawned: false, fellThrough: false };
   phase: RacePhase = 'countdown';
+  /** The countdown waits (opening shots). */
+  hold = false;
   /** Race ticks since GO (the timer). */
   ticks = 0;
   /** Time penalties (Challenge auto-right), in ticks; added to the timer and the splits. */
@@ -41,12 +45,18 @@ export class RaceState {
   /** Total fall-through safety-net respawns (should stay 0; logged by tests). */
   fallCount = 0;
   lastRespawnReason: RespawnReason = 'manual';
+  /** Metres past the edge of the nearest road (track limits). */
+  limitEdge = 0;
+  private readonly limitHit = makeRoadHit();
   private readonly hits = new Int32Array(MAX_HITS);
   private hitCount = 0;
 
   /** Seconds nearly stopped before an automatic respawn (AI drivers); 0 = never (player). */
   private readonly stuckTicksMax: number;
   private stuckTicks = 0;
+  /** The player is on the gas or in reverse (session, every tick): wedged if the car goes nowhere. */
+  trying = false;
+  private readonly mark = { x: 0, z: 0, ticks: 0 };
 
   constructor(stage: StagePhysics, countdownS: number = CONFIG.race.countdownS, stuckRespawnS = 0) {
     this.stage = stage;
@@ -78,6 +88,7 @@ export class RaceState {
     this.hitCount = 0;
     this.fallCount = 0;
     this.stuckTicks = 0;
+    this.limitEdge = 0;
     copyPose(this.stage.spawn, this.respawnPose);
     this.progress.reset(this.stage.data.spawnIndex);
     this.clearEvents();
@@ -96,6 +107,7 @@ export class RaceState {
   /** Start of a fixed tick, before the vehicle update. */
   preTick(): void {
     this.clearEvents();
+    if (this.hold) return;
     if (this.phase === 'countdown') {
       const before = this.countdownTicks - this.countTicks;
       this.countTicks++;
@@ -145,11 +157,18 @@ export class RaceState {
     const ground = terrainHeightAt(this.stage.terrain, p.x, p.z);
     const fell = p.y < ground - CONFIG.race.fallThroughM;
     const lost = p.y < this.stage.terrain.minH - CONFIG.stage.killBelowM;
-    const offTrack = this.progress.edge > CONFIG.race.offTrackM;
+    this.limitEdge = trackLimitEdge(this.progress, this.stage.index, p.x, p.z, this.limitHit, this.stage.sides);
+    const offTrack = this.phase === 'running' ? this.limitEdge > CONFIG.boundary.resetM : this.progress.edge > CONFIG.race.offTrackM;
     if (this.stuckTicksMax > 0 && this.phase === 'running') {
       this.stuckTicks = Math.abs(v.speed) < CONFIG.race.aiStuckSpeed ? this.stuckTicks + 1 : 0;
     }
-    const stuck = this.stuckTicksMax > 0 && this.stuckTicks >= this.stuckTicksMax;
+    const m = this.mark;
+    if (!this.trying || this.phase !== 'running' || Math.hypot(p.x - m.x, p.z - m.z) > CONFIG.race.wedgedM) {
+      m.x = p.x;
+      m.z = p.z;
+      m.ticks = 0;
+    } else m.ticks++;
+    const stuck = (this.stuckTicksMax > 0 && this.stuckTicks >= this.stuckTicksMax) || m.ticks >= CONFIG.race.wedgedS / CONFIG.physics.step;
     if (fell || lost || offTrack || v.events.autoRight || stuck) {
       if (fell) {
         this.fallCount++;
@@ -163,7 +182,9 @@ export class RaceState {
     this.lastRespawnReason = reason;
     v.respawn(this.respawnPose);
     this.stuckTicks = 0;
+    this.mark.ticks = 0;
     this.progress.update(v.currPos.x, v.currPos.z);
+    this.limitEdge = this.progress.edge;
     this.events.respawned = true;
   }
 }

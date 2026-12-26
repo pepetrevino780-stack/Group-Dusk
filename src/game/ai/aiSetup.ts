@@ -4,9 +4,10 @@
 import { CONFIG } from '../../config';
 import { Rng } from '../../core/rng';
 import { getCarDef } from '../../car/carDefs';
+import { speedGrip, steerLimit, yawLimit } from '../../car/vehicle';
 import { upgradeMultipliers } from '../../car/upgrades';
 import type { StageData } from '../../stage/stageGen';
-import type { CarSetup, Surface, TyreType } from '../../types';
+import type { CarSetup, Ground, Surface, TyreType } from '../../types';
 import { buildRacingLine, type RacingLine } from './racingLine';
 import { speedProfile } from './speedProfile';
 import { AutoDriver } from './driver';
@@ -14,13 +15,18 @@ import { KinematicRunner } from './kinematic';
 import type { Personality } from '../challenge';
 
 const A = CONFIG.ai;
-const H = CONFIG.handling;
 const C = CONFIG.challenge;
 
 /** Surface of the stage chunk containing sample i. */
 export function surfaceAt(d: StageData, i: number): Surface {
   const c = Math.min(d.chunkSurface.length - 1, Math.floor((d.dist[i] ?? 0) / CONFIG.stage.chunkM));
   return d.chunkSurface[Math.max(0, c)] ?? 'gravel';
+}
+
+/** What that chunk is made of. */
+export function groundAt(d: StageData, i: number): Ground {
+  const c = Math.min(d.chunkGround.length - 1, Math.floor((d.dist[i] ?? 0) / CONFIG.stage.chunkM));
+  return d.chunkGround[Math.max(0, c)] ?? 'gravel';
 }
 
 /** The tyre that matches most of the stage's length. */
@@ -43,14 +49,29 @@ export function gripScale(d: StageData, setup: CarSetup): Float32Array {
   const out = new Float32Array(d.count);
   for (let i = 0; i < d.count; i++) {
     const s = surfaceAt(d, i);
-    const g = c.baseGrip * mul.grip * CONFIG.tyreGrip[setup.tyre][s] * CONFIG.surfaceGrip[s] * (s === 'gravel' ? c.gravelMul : 1) * stage;
+    const g = c.baseGrip * mul.grip * CONFIG.tyreGrip[setup.tyre][s] * CONFIG.surfaceGrip[s] * CONFIG.grounds[groundAt(d, i)].grip * (s === 'gravel' ? c.gravelMul : 1) * stage;
     out[i] = g / refGrip;
   }
   return out;
 }
 
+/** What the brakes really do on each sample (m/s^2), with a little in hand. */
+export function brakeDecel(d: StageData, setup: CarSetup): Float32Array {
+  const c = getCarDef(setup.carId).cfg;
+  const mul = upgradeMultipliers(setup.upgrades, setup.chassisChoice);
+  const full = (c.brakeForce * CONFIG.handling.brakeScale * mul.brakes) / (c.massKg * mul.mass);
+  const out = new Float32Array(d.count);
+  for (let i = 0; i < d.count; i++) out[i] = full * CONFIG.grounds[groundAt(d, i)].brake * A.brakeUse;
+  return out;
+}
+
+/** Pace on roads that are driven flat out: a share of the top speed. */
+export const flatPace = (pace: number): number => 1 - A.flatPace * (1 - pace);
+
 export interface AiPlanOptions {
   gripUse: number;
+  /** Top speed (m/s); default: this car's own, times flatPace(gripUse). */
+  topMs?: number;
   personality?: Personality;
   /** Seed for line noise + mistakes (per race: results repeat). */
   seed?: number;
@@ -70,6 +91,20 @@ export interface AiPlan {
   /** Mistake corners (metres along the stage), for tests / debugging. */
   mistakes: Array<{ s: number; kind: 'late' | 'wide' }>;
   brakeLookS: number;
+}
+
+/** Crests a car has to slow down for: not the jumps (they are there to be flown over, and lie on
+ *  straight road), and only what gravity and downforce cannot hold down. */
+export function crests(d: StageData, massKg: number): Float32Array {
+  const G = CONFIG.stage;
+  const held = (CONFIG.handling.downforceK * CONFIG.easy.downforce) / massKg;
+  const out = new Float32Array(d.count);
+  for (let i = 0; i < d.count; i++) {
+    const s = d.dist[i] ?? 0;
+    if (d.jumps.some((j) => s > j - G.jumpLipM - 30 && s < j + G.jumpLandM + 30)) continue;
+    out[i] = Math.min(0, (d.vcurv[i] ?? 0) + held);
+  }
+  return out;
 }
 
 export function planDriver(d: StageData, setup: CarSetup, o: AiPlanOptions): AiPlan {
@@ -114,6 +149,8 @@ export function planDriver(d: StageData, setup: CarSetup, o: AiPlanOptions): AiP
     bias: o.lineBias ?? 0,
     extra,
   });
+  // The line's last points have no neighbours to measure a bend from: the road simply goes on
+  if (!line.closed) for (let i = 1; i <= 12; i++) line.curvature[line.count - i] = line.curvature[line.count - 13] ?? 0;
   const muScale = gripScale(d, setup);
   const def = getCarDef(setup.carId);
   const mul = upgradeMultipliers(setup.upgrades, setup.chassisChoice);
@@ -122,10 +159,12 @@ export function planDriver(d: StageData, setup: CarSetup, o: AiPlanOptions): AiP
     mu: A.profileMu * o.gripUse,
     g: A.gravity,
     accel: A.accelLimit,
-    vmax: def.cfg.vmax * mul.topSpeed,
+    vmax: o.topMs ?? def.cfg.vmax * mul.topSpeed * flatPace(o.gripUse),
+    gain: (v) => 1 + (speedGrip(v) - 1) * A.speedGripUse,
     brakeMul: A.brakeMulBase + (1 - A.brakeMulBase) * aggression,
     muScale,
-    vcurv: d.vcurv,
+    vcurv: crests(d, def.cfg.massKg * mul.mass),
+    dec: brakeDecel(d, setup),
   });
   const baseProfile = profile.slice();
   const slowZones: AiPlan['slowZones'] = [];
@@ -165,10 +204,10 @@ export function makeKinematic(plan: AiPlan, gripUse: number): KinematicRunner {
 /** Driver for a plan (pure pursuit + PID + traction control). */
 export function makeAutoDriver(plan: AiPlan, setup: CarSetup): AutoDriver {
   const def = getCarDef(setup.carId);
-  const vmax = def.cfg.vmax;
+  const base = def.wheels[0].pos.x - def.wheels[2].pos.x;
   return new AutoDriver(plan.line, plan.profile, {
-    wheelbase: def.wheels[0].pos.x - def.wheels[2].pos.x,
-    maxSteerAt: (v) => H.maxSteerLow + (H.maxSteerHigh - H.maxSteerLow) * Math.min(1, v / vmax),
+    wheelbase: base,
+    maxSteerAt: (v) => steerLimit(v, yawLimit(v, A.steerGrip, true), base),
     brakeLookS: plan.brakeLookS,
   });
 }

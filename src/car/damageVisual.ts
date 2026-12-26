@@ -47,7 +47,7 @@ export class DamageVisual {
         continue;
       }
       if (n.onCar) {
-        this.scene.add(n.node); // add() detaches it from the car root
+        this.scene.add(n.node); // add() detaches it from the car
         n.onCar = false;
       }
       n.node.visible = true;
@@ -68,7 +68,7 @@ export class DamageVisual {
   }
 
   private reattach(n: PartNode): void {
-    this.visual.root.add(n.node);
+    this.visual.built.sprung.add(n.node);
     n.node.position.copy(n.homePos);
     n.node.quaternion.copy(n.homeQuat);
     n.node.visible = true;

@@ -1,13 +1,11 @@
 // Challenge ladder (CLAUDE.md sections 13.6, 13.7). Pure: no Three.js / DOM.
-// 5 tiers x 4 races. Tiers 1-2: simulated rival times + a ghost rival (no contact); tiers 3-4:
-// duel against one full-physics AI; tier 5: 3-car heat. A named rival per tier.
+// 5 tiers x 4 races, each a grid start against a named rival (two in tier 5) plus fillers from
+// game/field.ts. The grid grows from 4 to 8 cars.
 import { CONFIG } from '../config';
 import { hashString } from '../core/rng';
 import type { CarId } from '../types';
 
 const C = CONFIG.challenge;
-
-export type ChallengeFormat = 'ghost' | 'duel' | 'heat';
 
 export interface Personality {
   /** Lateral noise on the racing line (m). */
@@ -27,7 +25,6 @@ export interface Rival {
 export interface ChallengeTier {
   tier: number;
   name: string;
-  format: ChallengeFormat;
   rivals: Rival[];
   stages: readonly [string, string, string, string];
   /** Shop item granted when the tier is completed (Earned tab). */
@@ -39,8 +36,9 @@ export interface ChallengeRace {
   tier: number;
   race: number; // 1..4
   stageId: string;
-  format: ChallengeFormat;
   rivals: Rival[];
+  /** Cars on the grid, player included. */
+  gridCars: number;
   /** AI grip use for this tier (0.80 .. 0.985). */
   gripUse: number;
   seed: number;
@@ -57,7 +55,6 @@ export const TIERS: readonly ChallengeTier[] = [
   {
     tier: 1,
     name: 'Club Night',
-    format: 'ghost',
     rivals: [{ name: 'Dot Harlow', carId: 'comet', personality: P(0.6, 0.12, 0.35, 0.3) }],
     stages: ['forest-01', 'forest-02', 'loop-quarry', 'forest-03'],
     rewardItem: 'rim-fan',
@@ -65,7 +62,6 @@ export const TIERS: readonly ChallengeTier[] = [
   {
     tier: 2,
     name: 'Regional Cup',
-    format: 'ghost',
     rivals: [{ name: 'Rex Vane', carId: 'lucciola', personality: P(0.5, 0.1, 0.3, 0.45) }],
     stages: ['forest-04', 'desert-01', 'loop-mesa', 'desert-02'],
     rewardItem: null,
@@ -73,7 +69,6 @@ export const TIERS: readonly ChallengeTier[] = [
   {
     tier: 3,
     name: 'National Series',
-    format: 'duel',
     rivals: [{ name: 'Mika Sorel', carId: 'ferro', personality: P(0.4, 0.08, 0.25, 0.6) }],
     stages: ['desert-03', 'loop-stadium', 'desert-04', 'snow-01'],
     rewardItem: 'paint-gold',
@@ -81,7 +76,6 @@ export const TIERS: readonly ChallengeTier[] = [
   {
     tier: 4,
     name: 'Continental Trophy',
-    format: 'duel',
     rivals: [{ name: 'Ines Kade', carId: 'blitz', personality: P(0.3, 0.06, 0.2, 0.7) }],
     stages: ['snow-02', 'loop-lake', 'snow-03', 'loop-stadium'],
     rewardItem: 'livery-dusk',
@@ -89,7 +83,6 @@ export const TIERS: readonly ChallengeTier[] = [
   {
     tier: 5,
     name: 'Dusk Masters',
-    format: 'heat',
     rivals: [
       { name: 'Aurelio Vance', carId: 'kaze', personality: P(0.2, 0.05, 0.18, 0.85) },
       { name: 'Juno Pike', carId: 'zero', personality: P(0.25, 0.06, 0.2, 0.8) },
@@ -113,8 +106,8 @@ export function challengeRace(tier: number, race: number): ChallengeRace | null 
     tier,
     race,
     stageId,
-    format: t.format,
     rivals: t.rivals,
+    gridCars: CONFIG.field.challengeCars[tier - 1] ?? 4,
     gripUse: CONFIG.ai.gripUse[tier - 1] ?? 0.9,
     seed: hashString('challenge-' + id), // same seed every attempt: results repeat
   };

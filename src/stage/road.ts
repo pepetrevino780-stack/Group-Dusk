@@ -3,8 +3,9 @@
 // render mesh and the trimesh collider. Pure data + Rapier (no Three/DOM).
 import { CONFIG } from '../config';
 import { RAPIER } from '../core/physics';
-import type { Surface } from '../types';
+import type { Ground, Surface } from '../types';
 import type { StageData } from './stageGen';
+import type { RoadLine } from './roadIndex';
 
 const S = CONFIG.stage;
 /** Vertices across the ribbon. */
@@ -13,6 +14,7 @@ export const ROAD_COLS = 4;
 export interface RoadChunk {
   index: number;
   surface: Surface;
+  ground: Ground;
   /** First and last sample (inclusive; the last is shared with the next chunk). */
   first: number;
   last: number;
@@ -33,11 +35,11 @@ function columns(w: number, out: Float32Array): void {
   out[3] = h + S.shoulderM;
 }
 
-export function buildRoadChunks(d: StageData): RoadChunk[] {
+export function buildRoadChunks(d: RoadLine & Pick<StageData, 'up' | 'chunkSurface' | 'chunkGround'>, single = false): RoadChunk[] {
   const chunks: RoadChunk[] = [];
   const n = d.count;
   const lat = new Float32Array(ROAD_COLS);
-  const count = Math.max(1, Math.ceil(d.lengthM / S.chunkM));
+  const count = single ? 1 : Math.max(1, Math.ceil(d.lengthM / S.chunkM));
   let first = 0;
   for (let c = 0; c < count; c++) {
     let last = first;
@@ -96,7 +98,7 @@ export function buildRoadChunks(d: StageData): RoadChunk[] {
         indices[o++] = cc;
       }
     }
-    chunks.push({ index: c, surface: d.chunkSurface[c] ?? 'gravel', first, last, positions, uvs, shade, indices });
+    chunks.push({ index: c, surface: d.chunkSurface[c] ?? 'gravel', ground: d.chunkGround[c] ?? 'gravel', first, last, positions, uvs, shade, indices });
     first = last;
   }
   return chunks;

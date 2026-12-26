@@ -5,12 +5,14 @@ import type { SaveData } from '../core/save';
 import type { CarId, Medal, StageDef } from '../types';
 import { addCoins, stageReward } from './economy';
 import { MEDAL_RANK, betterMedal, medalFor } from './medals';
-import { newlyUnlockedCars, type ProgressView } from './progression';
+import { newlyAffordable, type ProgressView } from './progression';
 import { completeRallyStage, dailyRallyBestKey, rallyFinished, type CarDamageSnapshot } from './daily';
 import { recordResult } from './challenge';
 import { grantEarned } from './shop';
+import { collectEgg } from '../stage/eggs';
 import { contractBonus, contractMet, type Contract } from './contracts';
-import type { RunStats } from './runStats';
+import { driftCoins } from './driftScore';
+import { cleanRun, leadCoins, type RunStats } from './runStats';
 
 export type GameMode = 'career' | 'timeAttack' | 'dailyRecord' | 'dailyRally' | 'challenge';
 
@@ -30,6 +32,8 @@ export interface AppliedResult {
   /** Challenge only. */
   won: boolean | null;
   rewardItem: string | null;
+  /** A hidden find was collected on this run. */
+  egg: boolean;
   tierCompleted: number | null;
   /** Daily Rally only: rally total after this stage, and whether the rally is complete. */
   rallyTotalMs: number | null;
@@ -61,6 +65,7 @@ function base(): AppliedResult {
     newCars: [],
     won: null,
     rewardItem: null,
+    egg: false,
     tierCompleted: null,
     rallyTotalMs: null,
     rallyDone: false,
@@ -75,14 +80,29 @@ function pay(s: SaveData, r: AppliedResult, label: string, coins: number): void 
   r.coinLines.push({ label, coins });
 }
 
-/** Cars unlocked by the new totals become owned at once. */
-function unlockCars(s: SaveData, r: AppliedResult): void {
-  r.newCars = newlyUnlockedCars(s.ownedCars, progressView(s));
-  for (const c of r.newCars) s.ownedCars.push(c);
+/** Won a duel: their colours the first time, coins every time. */
+export function payDuel(s: SaveData, r: AppliedResult, prize: string): void {
+  pay(s, r, 'DUEL', CONFIG.grudge.duelCoins);
+  if (grantEarned(s.shop, prize)) r.rewardItem = prize;
+  noteCars(s, r);
+}
+
+/** The hidden find of this stage. */
+export function applyEgg(s: SaveData, r: AppliedResult, stageId: string): void {
+  const coins = collectEgg(s, stageId);
+  if (coins <= 0) return;
+  r.egg = true;
+  pay(s, r, 'SECRET', coins);
+  noteCars(s, r);
+}
+
+/** Cars this result made affordable (the finish screen says so). */
+function noteCars(s: SaveData, r: AppliedResult): void {
+  r.newCars = newlyAffordable(s.ownedCars, s.coins - r.coins, s.coins);
 }
 
 /** Career and Time Attack: medal, PB, lap record, coins (finish + improved-medal bonus) x tier. */
-export function applyStageResult(s: SaveData, def: StageDef, timeMs: number, lapMs: readonly number[]): AppliedResult {
+export function applyStageResult(s: SaveData, def: StageDef, timeMs: number, lapMs: readonly number[], place = 0): AppliedResult {
   const r = base();
   const id = def.id;
   r.prevMedal = s.medals[id] ?? 'none';
@@ -100,8 +120,12 @@ export function applyStageResult(s: SaveData, def: StageDef, timeMs: number, lap
   }
   const reward = stageReward(def.tier, r.prevMedal, r.medal);
   pay(s, r, 'Finish', reward.finish);
+  if (prev === undefined) pay(s, r, 'New stage', CONFIG.economy.firstFinishCoins * (CONFIG.economy.tierMul[def.tier - 1] ?? 1));
   pay(s, r, 'Medal bonus', reward.medalBonus);
-  unlockCars(s, r);
+  // Beating the pack pays too, every time.
+  const E = CONFIG.economy;
+  if (place > 0) pay(s, r, ['1st place', '2nd place', '3rd place'][place - 1] ?? '', (E.placeCoins[place - 1] ?? 0) * (E.tierMul[def.tier - 1] ?? 1));
+  noteCars(s, r);
   return r;
 }
 
@@ -145,8 +169,20 @@ export function applyChallenge(s: SaveData, tier: number, race: number, won: boo
   pay(s, r, `Tier ${tier} win`, out.coins);
   r.tierCompleted = out.tierCompleted;
   if (out.rewardItem && grantEarned(s.shop, out.rewardItem)) r.rewardItem = out.rewardItem;
-  unlockCars(s, r);
+  noteCars(s, r);
   return r;
+}
+
+/** Racing bonuses: time spent in 1st place, and a run without a crash. Paid every time. */
+export function applyRunBonuses(s: SaveData, r: AppliedResult, run: RunStats, def: StageDef): void {
+  const E = CONFIG.economy;
+  const mul = E.tierMul[def.tier - 1] ?? 1;
+  const before = s.coins;
+  pay(s, r, `${Math.round(run.leadS)} s in 1st`, leadCoins(run.leadS) * mul);
+  const drift = driftCoins(run.driftPoints) * mul;
+  if (drift > 0) pay(s, r, `Drift ${run.driftPoints} pts`, drift);
+  if (cleanRun(run)) pay(s, r, 'No crash', E.cleanCoins * mul);
+  for (const id of newlyAffordable(s.ownedCars, before, s.coins)) if (!r.newCars.includes(id)) r.newCars.push(id);
 }
 
 /** Plain finish reward of a stage (finish coins x tier), the floor for contract bonuses. */

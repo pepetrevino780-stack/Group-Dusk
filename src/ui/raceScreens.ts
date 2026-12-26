@@ -11,17 +11,22 @@ import { formatDelta, formatTime } from '../game/medals';
 import { challengeRace, TIERS } from '../game/challenge';
 import { dailyRallyBestKey, isDamaged, repair, repairAvailable } from '../game/daily';
 import { nextStageId } from '../stage/stages';
-import { stageUnlockedById } from '../game/progression';
+import { carPrice, nextCar, stageUnlockedById } from '../game/progression';
 import { progressView } from '../game/results';
 import { performanceClass, performanceRating } from '../game/economy';
 import { upgradeMultipliers } from '../car/upgrades';
-import { shopItem } from '../game/shop';
+import { isOwned, shopItem } from '../game/shop';
 import type { Screen } from './router';
 import { button, h, medalIcon } from './dom';
 import * as menus from './menus';
+import { boxReady, type Goal } from '../game/rewards';
 import { contractText } from '../game/contracts';
 import type { ReplayCam } from '../game/replay';
+import { RIVALS, lineAfter, lineBefore } from '../game/grudge';
+import { rivalCard } from './rivalCards';
+import { EGGS, EGG_COUNT } from '../stage/eggs';
 
+const ORDINAL = ['1ST', '2ND', '3RD'];
 const MEDAL_LABEL: Record<string, string> = { none: 'NO MEDAL', bronze: 'BRONZE', silver: 'SILVER', gold: 'GOLD', author: 'AUTHOR' };
 const TYRE_LABEL: Record<TyreType, string> = { gravel: 'GRAVEL', tarmac: 'TARMAC', snow: 'SNOW' };
 const PART_LABEL: Record<DamagePart, string> = { hood: 'Hood', doorL: 'Left door', doorR: 'Right door', bumperF: 'Front bumper', bumperR: 'Rear bumper' };
@@ -53,7 +58,7 @@ export function preStage(app: App, plan: DrivePlan): Screen {
       const p = plan.params;
       const s = app.save.data;
       const daily = plan.mode === 'dailyRally' || plan.mode === 'dailyRecord';
-      const panel = menus.page(root, app, daily ? p.name.toUpperCase() : `${MODE_LABEL[plan.mode]} — ${p.name.toUpperCase()}`, () => this.back());
+      const panel = menus.page(root, app, daily ? p.name.toUpperCase() : `${plan.duel ? 'DUEL' : MODE_LABEL[plan.mode]} — ${p.name.toUpperCase()}`, () => this.back());
       const info = h('div', 'gd-row info', '', panel);
       h('span', 'chip', `${p.def.biome.toUpperCase()}`, info);
       h('span', 'chip', p.surfaceLabel.toUpperCase(), info);
@@ -65,7 +70,7 @@ export function preStage(app: App, plan: DrivePlan): Screen {
         if (cr) {
           const vs = h('div', 'vs', '', panel);
           h('b', '', 'VS ', vs);
-          h('span', '', cr.rivals.map((r) => `${r.name} (${app.carName(r.carId)})`).join(' + '), vs);
+          h('span', '', `${cr.rivals.map((r) => `${r.name} (${app.carName(r.carId)})`).join(' + ')}${cr.gridCars > cr.rivals.length + 1 ? ` + ${cr.gridCars - 1 - cr.rivals.length} more` : ''}`, vs);
           if (plan.challenge.easier) h('div', 'muted', 'Easier attempt: your rivals drive a little slower.', panel);
         }
       } else if (plan.mode === 'career' || plan.mode === 'timeAttack' || plan.mode === 'dailyRecord') {
@@ -79,6 +84,20 @@ export function preStage(app: App, plan: DrivePlan): Screen {
         const best = plan.mode === 'dailyRecord' ? s.daily.bestMs[p.def.id] : s.bestMs[p.def.id];
         if (best !== undefined) h('div', 'muted', `YOUR BEST ${formatTime(best)}`, panel);
       }
+      if (plan.duel) {
+        const r = RIVALS[plan.duel];
+        h('h3', '', `DUEL: YOU AGAINST ${r.name.toUpperCase()}`, panel);
+        const row = h('div', 'rivals2', '', panel);
+        rivalCard(app, row, plan.duel, lineBefore(plan.duel, s.grudges[plan.duel], s.races));
+        h('p', 'muted small', `${r.about} Finish first and win ${isOwned(s.shop, r.prize) ? '' : `the ${shopItem(r.prize)?.name ?? ''} livery and `}◆ ${CONFIG.grudge.duelCoins}.`, panel);
+      } else if (plan.mode === 'career' && !plan.tutorial) {
+        const row = h('div', 'rivals2', '', panel);
+        for (const id of app.rivalsHere()) {
+          const t = rivalCard(app, row, id, lineBefore(id, s.grudges[id], s.races));
+          if (s.grudges[id].duel) button(t, 'DUEL NOW', () => app.preStage(app.duelPlan(id)));
+        }
+      }
+      if (plan.mode === 'career' && EGGS[p.def.id]) h('div', 'muted small', s.eggs.includes(p.def.id) ? `SECRET FOUND: ${EGGS[p.def.id]?.name ?? ''}` : `Something odd is hidden near this stage. (${s.eggs.length}/${EGG_COUNT} secrets)`, panel);
       // Sponsor contracts (section 13.8)
       if (plan.contracts.length > 0) {
         h('h3', '', 'SPONSOR CONTRACTS', panel);
@@ -115,7 +134,7 @@ export function preStage(app: App, plan: DrivePlan): Screen {
       const hint = h('div', 'muted small', '', panel);
       const shares = surfaceShares(plan);
       const best = SURFACES.reduce((a, b) => (shares[b] > shares[a] ? b : a), 'gravel' as TyreType);
-      const btns = h('div', 'gd-row btns', '', panel);
+      const btns = h('div', 'gd-row btns stick', '', panel);
       const drive = button(btns, 'DRIVE', () => {
         if (!plan.tyreLocked && !plan.testDrive && plan.mode !== 'dailyRecord') {
           const st = s.setups[plan.setup.carId];
@@ -221,7 +240,7 @@ export function crashDialog(app: App): Screen {
 
 // ---------------------------------------------------------------- Finish
 
-export function finishScreen(app: App, plan: DrivePlan, r: RaceResult, a: AppliedResult | null): Screen {
+export function finishScreen(app: App, plan: DrivePlan, r: RaceResult, a: AppliedResult | null, goals: readonly Goal[] = []): Screen {
   let doubled = false;
   return {
     id: 'finish',
@@ -231,6 +250,7 @@ export function finishScreen(app: App, plan: DrivePlan, r: RaceResult, a: Applie
       let title = `${plan.params.name.toUpperCase()} — FINISH`;
       if (plan.mode === 'challenge') title = r.won ? 'RACE WON' : 'RACE LOST';
       if (plan.mode === 'dailyRally' && s.dailyRally) title = `RALLY STAGE ${s.dailyRally.stage}/${CONFIG.daily.rallyStages}`;
+      if (plan.duel) title = r.won ? 'DUEL WON' : 'DUEL LOST';
       if (plan.testDrive) title = `TEST DRIVE — ${app.carName(plan.setup.carId).toUpperCase()}`;
       h('h2', plan.mode === 'challenge' ? (r.won ? 'won' : 'lost') : '', title, p);
       h('div', 'ftime', formatTime(r.timeMs), p);
@@ -241,6 +261,18 @@ export function finishScreen(app: App, plan: DrivePlan, r: RaceResult, a: Applie
         const m = h('div', `medal medal-${a.medal}`, '', p);
         h('i', '', '', m);
         h('span', '', MEDAL_LABEL[a.medal] ?? '', m);
+      }
+      // The ones who remember: how they took it
+      if (a && r.grudges.length > 0) {
+        const row = h('div', 'rivals2', '', p);
+        for (const e of r.grudges) {
+          const g = s.grudges[e.id];
+          const t = rivalCard(app, row, e.id, lineAfter(e.id, g, s.races));
+          if (g.duel) button(t, plan.duel ? 'DUEL AGAIN' : 'ACCEPT DUEL', () => {
+            app.leaveRace(false);
+            app.preStage(app.duelPlan(e.id));
+          });
+        }
       }
       // Laps (loops)
       if (r.lapMs.length > 0) {
@@ -266,17 +298,24 @@ export function finishScreen(app: App, plan: DrivePlan, r: RaceResult, a: Applie
           }
         });
       }
-      // Rivals
+      // Rivals: the full classification, fastest first
       if (r.rivals.length > 0) {
+        const place = 1 + r.rivals.filter((v) => v.finishMs >= 0 && v.finishMs < r.timeMs).length;
+        if (plan.mode === 'career') h('div', 'fnote', `${ORDINAL[place - 1] ?? `${place}TH`} OF ${r.rivals.length + 1} ON THE ROAD`, p);
         const t = h('table', 'rivals', '', p);
-        const tr0 = h('tr', 'you', '', t);
-        h('td', '', 'YOU', tr0);
-        h('td', '', formatTime(r.timeMs), tr0);
-        for (const rv of r.rivals) {
+        const order = [...r.rivals].sort((a2, b2) => (a2.finishMs < 0 ? Infinity : a2.finishMs) - (b2.finishMs < 0 ? Infinity : b2.finishMs));
+        const you = (): void => {
+          const tr0 = h('tr', 'you', '', t);
+          h('td', '', `${place}. YOU`, tr0);
+          h('td', '', formatTime(r.timeMs), tr0);
+        };
+        order.forEach((rv, i) => {
+          if (i === place - 1) you();
           const tr = h('tr', '', '', t);
-          h('td', '', `${rv.name.toUpperCase()} · ${app.carName(rv.carId)}`, tr);
+          h('td', '', `${i >= place - 1 ? i + 2 : i + 1}. ${rv.name.toUpperCase()} · ${app.carName(rv.carId)}`, tr);
           h('td', '', rv.finishMs >= 0 ? formatTime(rv.finishMs) : 'BEHIND', tr);
-        }
+        });
+        if (place > order.length) you();
       }
       // Daily rally
       if (plan.mode === 'dailyRally' && a) {
@@ -298,7 +337,10 @@ export function finishScreen(app: App, plan: DrivePlan, r: RaceResult, a: Applie
       }
       // Rewards
       if (a) {
-        for (const c of a.newCars) h('div', 'fnew', `NEW CAR UNLOCKED: ${app.carName(c).toUpperCase()}`, p);
+        for (const g of goals) h('div', 'fnew goal-done', `✓ GOAL: ${g.text.toUpperCase()}  +◆ ${g.coins}`, p);
+        if (goals.length > 0 && boxReady(s, app.day) === 'goals') h('div', 'fnew goal-done', 'ALL 3 GOALS DONE: A MYSTERY BOX IS WAITING IN THE MENU', p);
+        for (const c of a.newCars) h('div', 'fnew', `YOU CAN NOW BUY: ${app.carName(c).toUpperCase()}`, p);
+        if (a.egg) h('div', 'fnew secret', `SECRET FOUND: ${EGGS[plan.params.def.id]?.name ?? ''} (${s.eggs.length}/${EGG_COUNT})`, p);
         if (a.rewardItem) h('div', 'fnew', `REWARD: ${(shopItem(a.rewardItem)?.name ?? a.rewardItem).toUpperCase()}`, p);
         if (a.tierCompleted !== null) h('div', 'fnew', `TIER ${a.tierCompleted} COMPLETE: ${TIERS[a.tierCompleted - 1]?.name.toUpperCase() ?? ''}`, p);
       }
@@ -308,10 +350,24 @@ export function finishScreen(app: App, plan: DrivePlan, r: RaceResult, a: Applie
         coinsEl.textContent = `${a.coinLines.map((l) => `${l.label} +${l.coins}`).join('  ·  ')}  =  ◆ ${a.coins * (doubled ? CONFIG.economy.rewardedCoinMul : 1)}`;
       };
       showCoins();
+      // What the coins are for: how close the next car is.
+      const goal = nextCar(s.ownedCars);
+      const goalEl = a && goal && !plan.testDrive ? h('div', 'fgoal', '', p) : null;
+      const showGoal = (): void => {
+        if (!goalEl || !goal) return;
+        const price = carPrice(goal);
+        const left = price - s.coins;
+        goalEl.classList.toggle('ready', left <= 0);
+        goalEl.replaceChildren();
+        h('span', '', left <= 0 ? `${app.carName(goal).toUpperCase()} IS READY TO BUY` : `NEXT CAR: ${app.carName(goal).toUpperCase()} · ◆ ${left.toLocaleString('en-US')} TO GO`, goalEl);
+        h('i', '', '', h('div', 'bar', '', goalEl)).style.width = `${Math.round(Math.min(1, s.coins / price) * 100)}%`;
+      };
+      showGoal();
+      app.onWallet = showGoal; // achievement coins arrive just after this screen opens
       if (plan.params.tutorial && plan.tutorial) h('div', 'ftip', 'Press R / ↻ to retry instantly and beat your time', p);
       const btns = h('div', 'fbtns', '', p);
       let primary: HTMLButtonElement | null = null;
-      const canRetry = plan.mode !== 'dailyRally';
+      const canRetry = plan.mode !== 'dailyRally' && !app.nitroDue;
       if (canRetry) primary = button(btns, app.mobile ? 'RETRY' : 'RETRY  [R]', () => app.restart());
       const next = nextAction(app, plan, r, a);
       if (next) {
@@ -331,6 +387,7 @@ export function finishScreen(app: App, plan: DrivePlan, r: RaceResult, a: Applie
             dbl.disabled = true;
             dbl.textContent = 'COINS DOUBLED';
             showCoins();
+            showGoal();
           }
         }, { alt: true });
         if (doubled) {
@@ -339,10 +396,12 @@ export function finishScreen(app: App, plan: DrivePlan, r: RaceResult, a: Applie
           dbl.textContent = 'COINS DOUBLED';
         }
       }
-      button(btns, 'MENU', () => app.leaveRace(true), { alt: true });
+      if (!app.nitroDue) button(btns, 'MENU', () => app.leaveRace(true), { alt: true });
       if (primary) primary.dataset['autofocus'] = '';
     },
-    exit() {},
+    exit() {
+      app.onWallet = null;
+    },
     back() {
       app.leaveRace(true);
     },
@@ -452,6 +511,7 @@ export function photoMode(app: App): Screen {
 
 function nextAction(app: App, plan: DrivePlan, r: RaceResult, a: AppliedResult | null): { label: string; go: () => void; primary: boolean } | null {
   const s = app.save.data;
+  if (app.nitroDue) return { label: 'NITRO UNLOCKED! GO GET IT', primary: true, go: () => app.leaveRace(false) };
   if (plan.testDrive) return null;
   if (plan.tutorial) {
     // Section 20: after the tutorial, show the medal grid once (with an arrow at forest-02).

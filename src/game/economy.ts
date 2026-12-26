@@ -35,6 +35,11 @@ export function addCoins(balance: number, delta: number): number {
   return Math.max(0, Math.min(E.maxCoins, Math.round(b + d)));
 }
 
+/** The first nitro bottle can always be paid for: never more than the player has. */
+export function nitroPrice(coins: number): number {
+  return Math.min(CONFIG.nitro.price, Math.max(0, coins));
+}
+
 /** Pay `cost` if affordable: the new balance, or null (balance unchanged by the caller). */
 export function trySpend(balance: number, cost: number): number | null {
   if (!Number.isFinite(cost) || cost < 0) return null;

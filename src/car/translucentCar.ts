@@ -20,7 +20,7 @@ export class TranslucentCar {
 
   constructor(setup: CarSetup, name = 'ghost') {
     const look = setup.look;
-    this.built = buildCarModel(setup.carId, look.rimId, look.rimScale);
+    this.built = buildCarModel(setup.carId, look.rimId, look.rimScale, look.kit);
     this.colorMat = new THREE.MeshStandardMaterial({
       color: look.primary,
       emissive: new THREE.Color(look.secondary),
@@ -65,7 +65,7 @@ export class TranslucentCar {
     const moved = _prev.distanceTo(this.root.position);
     if (this.hasPose && moved < 5) this.spin += moved;
     this.hasPose = true;
-    const st = -steer * CONFIG.handling.maxSteerHigh * 2;
+    const st = -steer * CONFIG.handling.showSteer;
     for (let i = 0; i < 4; i++) {
       const w = this.wheels[i];
       if (!w) continue;

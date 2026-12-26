@@ -1,15 +1,15 @@
 // Phase 6 pure modules: economy, shop, daily, challenge, unlocks, ad policy, SaveData v2.
 import { describe, expect, it } from 'vitest';
 import { CONFIG } from '../src/config';
-import { addCoins, nextUpgradeCost, performanceClass, performanceRating, stageReward, trySpend, upgradeCost } from '../src/game/economy';
+import { addCoins, nextUpgradeCost, performanceClass, performanceRating, stageReward, trySpend, upgradeCost, nitroPrice } from '../src/game/economy';
 import { stockLevels, upgradeMultipliers } from '../src/car/upgrades';
 import { CAR_IDS, PART_IDS, type CarId, type Medal, type UpgradeLevels } from '../src/types';
 import { CATALOGUE, addAdProgress, adsRequiredFor, buyWithCoins, canClaimFree, claimFree, featuredItems, isOwned, priceToday, sanitizeLook, shopItem } from '../src/game/shop';
 import { completeRallyStage, dailyCar, dailyParamsFor, dailyRallyId, dailyRecordId, dailyRecordParams, dailySeed, isDailyId, newRally, pristineDamage, repair, repairAvailable, touchStreak } from '../src/game/daily';
 import { hashString } from '../src/core/rng';
 import { TIERS, behindAssist, biorhythm, challengeRace, ladderComplete, offerHelp, raceUnlocked, recordResult, type ChallengeProgress } from '../src/game/challenge';
-import { carUnlocked, goldCount, medalPoints, stageUnlockedById, unlockText, type ProgressView } from '../src/game/progression';
-import { STAGES, getStage, nextStageId } from '../src/stage/stages';
+import { carPrice, goldCount, newlyAffordable, medalPoints, stageUnlockedById, unlockText, type ProgressView } from '../src/game/progression';
+import { CAREER_IDS, LOOP_IDS, STAGES, getStage, nextStageId } from '../src/stage/stages';
 import { canShowMidgame, newAdClock, noteMidgame } from '../src/game/adPolicy';
 import { SAVE_VERSION, defaultSave, migrate, parseSave, serializeSave } from '../src/core/save';
 import { defaultLook } from '../src/car/setup';
@@ -101,7 +101,7 @@ describe('shop', () => {
     expect(adsRequiredFor(800)).toBe(2);
     expect(adsRequiredFor(1500)).toBe(3);
     for (const it of CATALOGUE) {
-      expect(['paint', 'finish', 'rim', 'decal', 'livery']).toContain(it.category);
+      expect(['paint', 'finish', 'rim', 'decal', 'livery', 'body']).toContain(it.category);
       expect(it.priceCoins).toBeLessThanOrEqual(1500);
     }
     expect(new Set(CATALOGUE.map((i) => i.id)).size).toBe(CATALOGUE.length);
@@ -174,11 +174,11 @@ describe('daily', () => {
     expect(dailyParamsFor('nope')).toBeNull();
   });
 
-  it('car of the day rotates through all 6 cars', () => {
+  it('car of the day rotates through every car', () => {
     const seen = new Set<CarId>();
-    for (let d = 1; d <= 6; d++) seen.add(dailyCar(`2026-12-0${d}`));
-    expect(seen.size).toBe(6);
-    expect(dailyCar('2026-12-07')).toBe(dailyCar('2026-12-01'));
+    for (let d = 1; d <= CAR_IDS.length; d++) seen.add(dailyCar(`2026-12-0${d}`));
+    expect(seen.size).toBe(CAR_IDS.length);
+    expect(dailyCar(`2026-12-0${CAR_IDS.length + 1}`)).toBe(dailyCar('2026-12-01'));
   });
 
   it('daily stages generate deterministically', () => {
@@ -225,11 +225,11 @@ describe('daily', () => {
 });
 
 describe('challenge', () => {
-  it('5 tiers x 4 races, formats ghost/ghost/duel/duel/heat, valid stages', () => {
+  it('5 tiers x 4 races, grids that grow to 8 cars, valid stages', () => {
     expect(TIERS).toHaveLength(5);
-    expect(TIERS.map((t) => t.format)).toEqual(['ghost', 'ghost', 'duel', 'duel', 'heat']);
+    expect(TIERS.map((t) => challengeRace(t.tier, 1)?.gridCars)).toEqual([4, 5, 6, 6, 8]);
     for (const t of TIERS) {
-      expect(t.rivals.length).toBe(t.format === 'heat' ? 2 : 1);
+      expect(t.rivals.length).toBe(t.tier === 5 ? 2 : 1);
       for (const s of t.stages) expect(() => getStage(s)).not.toThrow();
     }
     const r = challengeRace(5, 4)!;
@@ -290,23 +290,26 @@ describe('unlocks', () => {
     expect(stageUnlockedById('loop-stadium', view({}, { challenge: { tier: 2, won: [] } }))).toBe(false);
   });
 
-  it('cars unlock by gold medals; kaze (30) is reachable', () => {
+  it('cars are bought: prices rise through the garage, the first one is free', () => {
     const allGold: Record<string, Medal> = {};
     for (const s of STAGES) allGold[s.def.id] = 'gold';
     const won = Array.from({ length: 20 }, (_v, i) => `c${Math.floor(i / 4) + 1}-${(i % 4) + 1}`);
     const p = view(allGold, { challenge: { tier: 6, won } });
-    expect(goldCount(p)).toBe(36);
-    for (const id of CAR_IDS) expect(carUnlocked(id, p)).toBe(true);
-    expect(carUnlocked('comet', view({}))).toBe(true);
-    expect(carUnlocked('lucciola', view({}))).toBe(false);
+    expect(goldCount(p)).toBe(42);
+    const prices = CAR_IDS.map(carPrice);
+    expect(prices[0]).toBe(0);
+    for (let i = 1; i < prices.length; i++) expect(prices[i]!).toBeGreaterThan(prices[i - 1]!);
+    expect(newlyAffordable(['comet'], 700, 1700)).toEqual(['vagn', 'lucciola']);
+    expect(newlyAffordable(['comet', 'vagn'], 800, 1700)).toEqual(['lucciola']);
   });
 
   it('next stage stays inside the biome', () => {
-    expect(nextStageId('forest-01')).toBe('forest-02');
+    expect(nextStageId('forest-01')).toBe('forest-05');
+    expect(nextStageId('forest-05')).toBe('forest-02');
     expect(nextStageId('forest-04')).toBeNull();
     expect(nextStageId('loop-mesa')).toBeNull();
-    expect(STAGES.filter((s) => s.def.kind === 'point')).toHaveLength(12);
-    expect(STAGES.filter((s) => s.def.kind === 'loop')).toHaveLength(4);
+    expect(CAREER_IDS).toHaveLength(18);
+    expect(LOOP_IDS).toHaveLength(4);
   });
 });
 
@@ -400,13 +403,13 @@ describe('SaveData v2', () => {
 
 
 describe('results', () => {
-  it('career: PB, medal, coins only for improved medals, cars unlock', () => {
+  it('career: PB, medal, coins only for improved medals, place bonus, cars become affordable', () => {
     const s = defaultSave();
     const def = getStage('forest-02').def;
     const r1 = applyStageResult(s, def, def.medalTimesMs.silver - 1, []);
     expect(r1.medal).toBe('silver');
     expect(r1.improved).toBe(true);
-    expect(r1.coins).toBe(50 + 50);
+    expect(r1.coins).toBe(50 + 50 + CONFIG.economy.firstFinishCoins);
     const r2 = applyStageResult(s, def, def.medalTimesMs.silver + 100, []); // slower: no PB, no bonus
     expect(r2.improved).toBe(false);
     expect(r2.coins).toBe(50);
@@ -414,14 +417,45 @@ describe('results', () => {
     const r3 = applyStageResult(s, def, def.medalTimesMs.gold - 1, []);
     expect(r3.coins).toBe(50 + 50); // gold bonus 100 minus the silver bonus already paid
     expect(doubleCoins(s, r3)).toBe(100);
-    expect(s.coins).toBe(100 + 50 + 100 + 100);
-    // 6 golds unlock the lucciola.
-    for (const id of ['forest-01', 'forest-03', 'forest-04', 'desert-01', 'desert-02']) {
-      const d = getStage(id).def;
-      const r = applyStageResult(s, d, d.medalTimesMs.gold - 1, []);
-      if (id === 'desert-02') expect(r.newCars).toEqual(['lucciola']);
-    }
-    expect(s.ownedCars).toContain('lucciola');
+    expect(s.coins).toBe(100 + CONFIG.economy.firstFinishCoins + 50 + 100 + 100);
+    // Podium in Career pays on top; a car that just became affordable is announced, not given.
+    s.coins = carPrice('vagn') - 100;
+    const r4 = applyStageResult(s, def, def.medalTimesMs.gold + 5000, [], 1);
+    expect(r4.coins).toBe(50 + (CONFIG.economy.placeCoins[0] ?? 0));
+    expect(r4.newCars).toEqual(['vagn']);
+    expect(s.ownedCars).toEqual(['comet']);
+  });
+
+  it('the first new car comes after 2-4 races', () => {
+    const races = ['forest-01', 'forest-02', 'desert-01', 'forest-03'];
+    const need = (medal: 'bronze' | 'silver' | 'gold', place: number, achievements: number): number => {
+      const s = defaultSave();
+      s.coins += achievements;
+      for (let k = 0; k < races.length; k++) {
+        const def = getStage(races[k] ?? '').def;
+        applyStageResult(s, def, def.medalTimesMs[medal] - 1, [], place);
+        if (k === 1) s.coins -= nitroPrice(s.coins); // the forced nitro stop
+        if (s.coins >= carPrice('vagn')) return k + 1;
+      }
+      return 99;
+    };
+    // Achievement coins of the very first races = one finish + Pinewood, + silver, + gold.
+    expect(need('bronze', 6, 100)).toBeLessThanOrEqual(4);
+    expect(need('silver', 2, 175)).toBe(3);
+    expect(need('gold', 1, 325)).toBe(2);
+  });
+
+  it('nitro: locked on a new save, always affordable, kept in the save', () => {
+    const s = defaultSave();
+    expect(s.nitro).toBe(false);
+    expect(nitroPrice(40)).toBe(40);
+    expect(nitroPrice(5000)).toBe(CONFIG.nitro.price);
+    s.nitro = true;
+    s.races = 7;
+    const back = parseSave(serializeSave(s));
+    expect(back.nitro).toBe(true);
+    expect(back.races).toBe(7);
+    expect(parseSave(JSON.stringify({ v: 2, bestMs: { 'forest-01': 40000, 'forest-02': 60000 } })).races).toBe(2);
   });
 
   it('loops keep the best lap', () => {

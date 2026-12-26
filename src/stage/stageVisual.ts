@@ -5,15 +5,24 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CONFIG } from '../config';
 import { Rng } from '../core/rng';
-import type { Biome, Surface } from '../types';
+import type { Biome, Ground } from '../types';
 import { BIOME_TREES, treeVisible, type TreeKind } from './decoration';
 import type { StagePhysics } from './stagePhysics';
+import { buildRoadside } from './roadside';
+import { buildBoundary } from './boundary';
+import { BoundaryVisual } from './boundaryVisual';
+import { GateVisual } from './gateVisual';
+import { RoadsideVisual } from './roadsideVisual';
+import { ExtrasVisual } from './extrasVisual';
 import { hIndex } from './terrain';
 
 const L = CONFIG.stageLook;
 
 export interface StageVisual {
   group: THREE.Group;
+  roadside: RoadsideVisual;
+  gates: GateVisual;
+  extras: ExtrasVisual;
   dispose(): void;
 }
 
@@ -45,7 +54,7 @@ function hex(c: number): string {
 }
 
 /** Gravel/tarmac/snow strip: base colour, darker wheel tracks, seeded specks. */
-function roadTexture(surface: Surface, seed: number): THREE.CanvasTexture {
+function roadTexture(surface: Ground, seed: number): THREE.CanvasTexture {
   const [w, h] = L.roadTexPx;
   const cv = document.createElement('canvas');
   cv.width = w;
@@ -67,25 +76,6 @@ function roadTexture(surface: Surface, seed: number): THREE.CanvasTexture {
   t.wrapT = THREE.RepeatWrapping;
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = 4;
-  return t;
-}
-
-function stripeTexture(a: number, b: number, n: number, checker: boolean): THREE.CanvasTexture {
-  const cv = document.createElement('canvas');
-  cv.width = 128;
-  cv.height = 16;
-  const g = cv.getContext('2d');
-  if (!g) throw new Error('2D canvas unavailable');
-  const cw = 128 / n;
-  for (let i = 0; i < n; i++) {
-    for (let j = 0; j < (checker ? 2 : 1); j++) {
-      g.fillStyle = hex((i + j) % 2 === 0 ? a : b);
-      g.fillRect(i * cw, checker ? j * 8 : 0, cw, checker ? 8 : 16);
-    }
-  }
-  const t = new THREE.CanvasTexture(cv);
-  t.colorSpace = THREE.SRGBColorSpace;
-  t.magFilter = THREE.NearestFilter;
   return t;
 }
 
@@ -158,11 +148,11 @@ export function buildStageVisual(scene: THREE.Scene, st: StagePhysics, treeDensi
   const look = L[biome];
 
   // --- Road ---
-  const roadMats = new Map<Surface, THREE.MeshStandardMaterial>();
-  const roadMat = (s: Surface): THREE.MeshStandardMaterial => {
+  const roadMats = new Map<Ground, THREE.MeshStandardMaterial>();
+  const roadMat = (s: Ground): THREE.MeshStandardMaterial => {
     let m = roadMats.get(s);
     if (!m) {
-      m = own.mat(new THREE.MeshStandardMaterial({ map: own.tex(roadTexture(s, d.params.def.seed)), vertexColors: true, roughness: 1, metalness: 0 }));
+      m = own.mat(new THREE.MeshStandardMaterial({ map: own.tex(roadTexture(s, d.params.def.seed)), vertexColors: true, roughness: s === 'mud' ? 0.42 : 1, metalness: 0 }));
       roadMats.set(s, m);
     }
     return m;
@@ -182,7 +172,7 @@ export function buildStageVisual(scene: THREE.Scene, st: StagePhysics, treeDensi
     g.setIndex(new THREE.BufferAttribute(ch.indices, 1));
     g.computeVertexNormals();
     g.computeBoundingSphere();
-    const m = new THREE.Mesh(g, roadMat(ch.surface));
+    const m = new THREE.Mesh(g, roadMat(ch.ground));
     m.receiveShadow = true;
     m.name = `road_${ch.index}`;
     group.add(m);
@@ -291,7 +281,7 @@ export function buildStageVisual(scene: THREE.Scene, st: StagePhysics, treeDensi
     group.add(im);
   }
 
-  // --- Bales and gate posts (instanced boxes) ---
+  // --- Bales and rocks (instanced boxes) ---
   const boxGeo = own.geo(new THREE.BoxGeometry(1, 1, 1));
   const boxes = (list: StagePhysics['bales'], color: number, name: string): void => {
     if (list.length === 0) return;
@@ -312,34 +302,22 @@ export function buildStageVisual(scene: THREE.Scene, st: StagePhysics, treeDensi
   };
   boxes(st.bales, L.bale, 'bales');
   boxes(st.rocks, L[st.data.params.def.biome].rock, 'rocks');
-  boxes(st.posts, L.gate.post, 'gatePosts');
 
-  // --- Gate banners (start, splits, finish) ---
-  const G = CONFIG.gates;
-  const bannerTex = own.tex(stripeTexture(L.gate.bannerA, L.gate.bannerB, 8, false));
-  const finishTex = own.tex(stripeTexture(L.gate.finishA, L.gate.finishB, 16, true));
-  const bannerMat = own.mat(new THREE.MeshStandardMaterial({ map: bannerTex, roughness: 0.8 }));
-  const finishMat = own.mat(new THREE.MeshStandardMaterial({ map: finishTex, roughness: 0.8 }));
-  const bannerGeo = own.geo(new THREE.BoxGeometry(1, 1, 1));
-  const gateSamples = [d.startLineIndex, ...d.gates];
-  gateSamples.forEach((i, n) => {
-    const w = (d.width[i] ?? 0) + 2 * G.postOffsetM;
-    const isFinish = n === gateSamples.length - 1;
-    const m = new THREE.Mesh(bannerGeo, isFinish ? finishMat : bannerMat);
-    const post = st.posts[n * 2];
-    const top = post ? post.y + post.hy : (d.pos[i * 3 + 1] ?? 0) + G.postH;
-    m.position.set(d.pos[i * 3] ?? 0, top - G.bannerH / 2, d.pos[i * 3 + 2] ?? 0);
-    m.rotation.y = Math.atan2(-(d.tan[i * 3 + 2] ?? 0), d.tan[i * 3] ?? 1);
-    m.scale.set(0.25, G.bannerH, w + G.postHalf * 2);
-    m.castShadow = true;
-    m.name = isFinish ? 'finishBanner' : n === 0 ? 'startBanner' : `gate_${n - 1}`;
-    group.add(m);
-  });
-
+  const gates = new GateVisual(group, d);
+  const roadside = new RoadsideVisual(group, buildRoadside(st), biome, treeDensity);
+  const extras = new ExtrasVisual(group, st, roadMat);
+  const boundary = new BoundaryVisual(group, buildBoundary(st));
   scene.add(group);
   return {
     group,
+    roadside,
+    gates,
+    extras,
     dispose() {
+      extras.dispose();
+      roadside.dispose();
+      boundary.dispose();
+      gates.dispose();
       scene.remove(group);
       group.traverse((o) => {
         if (o instanceof THREE.InstancedMesh) o.dispose();

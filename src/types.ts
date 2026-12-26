@@ -1,9 +1,11 @@
 // Shared types (CLAUDE.md section 5). Keep this file free of runtime imports.
 
-export type CarId = 'comet' | 'lucciola' | 'ferro' | 'blitz' | 'zero' | 'kaze';
+export type CarId = 'comet' | 'vagn' | 'lucciola' | 'mule' | 'ferro' | 'blitz' | 'zero' | 'kaze';
 export type PartId = 'engine' | 'turbo' | 'suspension' | 'tyres' | 'brakes' | 'chassis';
 export type Surface = 'gravel' | 'tarmac' | 'snow';
 export type TyreType = Surface;
+/** What the wheels are really on. Tyres only know the three kinds in Surface; each of these belongs to one. */
+export type Ground = 'tarmac' | 'gravel' | 'dirt' | 'sand' | 'mud' | 'snow';
 export type Biome = 'forest' | 'desert' | 'snow';
 export type Medal = 'none' | 'bronze' | 'silver' | 'gold' | 'author';
 export type CameraMode = 'chase' | 'incar' | 'bumper';
@@ -16,6 +18,8 @@ export interface InputState {
   throttle: number; // 0..1
   brake: number; // 0..1
   handbrake: boolean;
+  /** Nitro held. */
+  boost?: boolean;
   resetPressed: boolean; // edge-triggered (true for one tick)
   cameraPressed: boolean;
 }
@@ -37,6 +41,10 @@ export interface CarSetup {
   look: CarLook;
 }
 
+export type KitSlot = 'flares' | 'front' | 'skirts' | 'rear' | 'wing' | 'hood' | 'lights' | 'roof';
+/** Bolt-on body parts (car/kit.ts); a missing slot is stock. */
+export type CarKit = Partial<Record<KitSlot, string>>;
+
 export interface CarLook {
   primary: string; // '#rrggbb'
   secondary: string; // '#rrggbb'
@@ -48,6 +56,7 @@ export interface CarLook {
   decalIds: string[];
   raceNumber: number; // 0..99
   liveryId: string | null;
+  kit?: CarKit;
 }
 
 export interface StageDef {
@@ -70,7 +79,7 @@ export interface PaceNote {
   extras: PaceExtra[];
 }
 
-export const CAR_IDS: readonly CarId[] = ['comet', 'lucciola', 'ferro', 'blitz', 'zero', 'kaze'];
+export const CAR_IDS: readonly CarId[] = ['comet', 'vagn', 'lucciola', 'mule', 'ferro', 'blitz', 'zero', 'kaze'];
 export const PART_IDS: readonly PartId[] = ['engine', 'turbo', 'suspension', 'tyres', 'brakes', 'chassis'];
 export const SURFACES: readonly Surface[] = ['gravel', 'tarmac', 'snow'];
 export const DAMAGE_PARTS: readonly DamagePart[] = ['hood', 'doorL', 'doorR', 'bumperF', 'bumperR'];

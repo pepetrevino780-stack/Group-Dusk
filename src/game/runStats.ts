@@ -17,10 +17,27 @@ export interface RunStats {
   autoRights: number;
   /** Handbrake pulls (rising edges) while running. */
   handbrakeUses: number;
+  /** Seconds in 1st place against real rivals. */
+  leadS: number;
+  /** Drifts: points, seconds, best chain. */
+  driftPoints: number;
+  driftS: number;
+  driftCombo: number;
   /** Part states, filled in at the finish. */
   hood: PartState;
   partsDetached: number;
   partsDamaged: number;
+}
+
+/** No crash (a real hit, not rubbing) and never put back on the road. */
+export function cleanRun(r: Pick<RunStats, 'maxHitN' | 'respawns'>): boolean {
+  return r.maxHitN < CONFIG.economy.cleanMaxHitN && r.respawns === 0;
+}
+
+/** Coins for time in front, before the tier multiplier. */
+export function leadCoins(leadS: number): number {
+  const E = CONFIG.economy;
+  return Math.min(E.leadCoinsMax, Math.floor(leadS * E.leadCoinsPerS));
 }
 
 export function newRunStats(): RunStats {
@@ -33,6 +50,10 @@ export function newRunStats(): RunStats {
     respawns: 0,
     autoRights: 0,
     handbrakeUses: 0,
+    leadS: 0,
+    driftPoints: 0,
+    driftS: 0,
+    driftCombo: 0,
     hood: 'ok',
     partsDetached: 0,
     partsDamaged: 0,
@@ -50,6 +71,7 @@ export interface RunTick {
   respawned: boolean;
   autoRight: boolean;
   handbrake: boolean;
+  leading?: boolean;
 }
 
 export class RunTracker {
@@ -64,8 +86,9 @@ export class RunTracker {
   tick(t: RunTick): void {
     const s = this.stats;
     if (t.running) {
-      const kmh = Math.abs(t.speedMs) * 3.6;
+      const kmh = Math.abs(t.speedMs) * 3.6 * CONFIG.hud.speedShown;
       if (kmh > s.topSpeedKmh) s.topSpeedKmh = kmh;
+      if (t.leading) s.leadS += CONFIG.physics.step;
       if (t.handbrake && !this.handbrakePrev) s.handbrakeUses++;
     }
     this.handbrakePrev = t.handbrake;

@@ -144,7 +144,7 @@ export class Replay {
     // along the car's nose, which the replay does not need to show.
     this.rolled += moved;
     this.hasPose = true;
-    this.car.setWheelPose(-ps.steer * CONFIG.handling.maxSteerHigh * 2, this.rolled);
+    this.car.setWheelPose(-ps.steer * CONFIG.handling.showSteer, this.rolled);
     return moved;
   }
 

@@ -14,6 +14,10 @@ export interface ProfileOptions {
   /** Per-sample vertical curvature (1/m, - = crest): crests unload the tyres,
    *  v^2 <= mu g / (k + mu |kv|) there. */
   vcurv?: Float32Array;
+  /** Extra grip at speed (x mu), default none. */
+  gain?: (v: number) => number;
+  /** Per-sample limit of the brakes (m/s^2). */
+  dec?: Float32Array;
 }
 
 export function speedProfile(curvature: Float32Array, s: Float32Array, n: number, closed: boolean, lengthM: number, o: ProfileOptions): Float32Array {
@@ -23,9 +27,16 @@ export function speedProfile(curvature: Float32Array, s: Float32Array, n: number
     const k = Math.abs(curvature[i] ?? 0);
     const crest = o.vcurv ? Math.max(0, -(o.vcurv[i] ?? 0)) : 0;
     const den = k + mu(i) * crest;
-    v[i] = den > 1e-6 ? Math.min(o.vmax, Math.sqrt((mu(i) * o.g) / den)) : o.vmax;
+    if (den <= 1e-6) {
+      v[i] = o.vmax;
+      continue;
+    }
+    // Fastest speed whose own grip still holds this bend
+    let x = Math.min(o.vmax, Math.sqrt((mu(i) * o.g) / den));
+    if (o.gain) for (let pass = 0; pass < 12; pass++) x = Math.min(o.vmax, Math.sqrt((mu(i) * o.gain(x) * o.g) / (k + mu(i) * o.gain(x) * crest)));
+    v[i] = x;
   }
-  const dec = (i: number): number => mu(i) * o.g * (o.brakeMul ?? 1);
+  const dec = (i: number): number => Math.min(mu(i) * o.g, o.dec?.[i] ?? Infinity) * (o.brakeMul ?? 1);
   const ds = (i: number, j: number): number => {
     const d = (s[j] ?? 0) - (s[i] ?? 0);
     return d > 0 ? d : d + lengthM; // wrap for loops

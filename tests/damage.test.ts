@@ -15,6 +15,7 @@ const kmh = (v: number): number => v / 3.6;
 describe('damage', () => {
   it('head-on at full speed detaches the hood (every car)', async () => {
     for (const id of CAR_IDS) {
+      if (CONFIG.cars[id].perk.armour > 1) continue; // the "Tank" wagon keeps its hood hanging on
       const rig = await makeCrashRig([id]);
       const car = rig.cars[0];
       const dmg = rig.damages[0];
@@ -149,6 +150,12 @@ describe('damage', () => {
     }
     expect(dmg.frontDamage).toBeGreaterThan(D.frontPullAbove);
     expect(car.mods.steerOffset).toBe(D.steerPullRad); // pulls right (toward the damage)
+    // Easy handling: the same wreck drives straight.
+    car.easy = true;
+    dmg.beginTick();
+    dmg.collect(f, 0.95, 0, 0.31);
+    dmg.processHits();
+    expect(car.mods.steerOffset).toBe(0);
     for (let i = 0; i < 40; i++) {
       dmg.beginTick();
       dmg.collect(D.damageThresholdN + 1000 / D.k, 0, -1, 0);
@@ -179,12 +186,12 @@ describe('damage', () => {
     expect(rig.pw.world.impulseJoints.len()).toBe(joints0);
     expect(rig.system.debris.count).toBe(0);
     expect(dmg.list.every((p) => p.state === 'ok' && p.health === 100 && !p.body)).toBe(true);
-    expect(car.mods).toEqual({ topSpeedMul: 1, engineMul: 1, steerOffset: 0 });
+    expect(car.mods).toEqual({ topSpeedMul: 1, engineMul: 1, steerOffset: 0, draft: 0, catchUp: 0, hold: 0, ease: 0 });
     rig.dispose();
   });
 
-  it('30 crashes in a row: no errors, debris never above the cap, no body leak', async () => {
-    // 6 cars share one debris pool so the 20-part cap is really exercised (6 x 5 parts = 30).
+  it('crashes in a row: no errors, debris never above the cap, no body leak', async () => {
+    // All cars share one debris pool so the 20-part cap is really exercised (5 parts each).
     const rig = await makeCrashRig([...CAR_IDS]);
     const bodies0 = rig.pw.world.bodies.len();
     let maxDebris = 0;
@@ -207,7 +214,7 @@ describe('damage', () => {
         maxDebris = Math.max(maxDebris, rig.system.debris.count);
       }
     }
-    expect(crashes).toBe(30);
+    expect(crashes).toBe(5 * CAR_IDS.length);
     expect(maxDebris).toBeGreaterThan(10);
     expect(maxDebris).toBeLessThanOrEqual(D.maxDebris);
     // Bounded world: cars' bodies + at most the debris cap + still-hanging parts.
@@ -249,7 +256,7 @@ describe('damage', () => {
     dmg.reset();
     dv.update(1);
     for (const id of DAMAGE_PARTS) {
-      expect(visual.node(id).parent).toBe(visual.root);
+      expect(visual.node(id).parent).toBe(visual.built.sprung);
       expect(visual.node(id).visible).toBe(true);
     }
     dv.dispose();

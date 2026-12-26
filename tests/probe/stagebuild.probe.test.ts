@@ -10,6 +10,6 @@ it('stage build stats', () => {
     let cols = 0;
     for (let i = 0; i < g.trees.count; i++) if (treeHasCollider(g.trees, i)) cols++;
     const t = g.terrain;
-    console.log(p.def.id, 'ms', ms.toFixed(0), 'terrain', t.ncols, 'x', t.nrows, 'cell', t.cell.toFixed(2), 'h', t.minH.toFixed(1), t.maxH.toFixed(1), 'trees', g.trees.count, 'treeCols', cols, 'bales', g.bales.length, 'posts', g.posts.length, 'roadChunks', g.road.length);
+    console.log(p.def.id, 'ms', ms.toFixed(0), 'terrain', t.ncols, 'x', t.nrows, 'cell', t.cell.toFixed(2), 'h', t.minH.toFixed(1), t.maxH.toFixed(1), 'trees', g.trees.count, 'treeCols', cols, 'bales', g.bales.length, 'roadChunks', g.road.length);
   }
 });

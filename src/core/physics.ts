@@ -1,7 +1,7 @@
 // Rapier bootstrap. RAPIER.init() MUST resolve before any other RAPIER.* call.
 import RAPIER from '@dimforge/rapier3d-compat';
 import { CONFIG } from '../config';
-import type { Surface } from '../types';
+import type { Ground, Surface } from '../types';
 
 let initPromise: Promise<void> | null = null;
 
@@ -25,19 +25,20 @@ export function createPhysicsWorld(): PhysicsWorld {
 
 export interface SurfaceInfo {
   surface: Surface;
+  ground: Ground;
   /** Extra grip multiplier (off-road terrain = CONFIG.handling.offroadGripMul). */
   mul: number;
   offroad: boolean;
 }
 
-const DEFAULT_SURFACE: SurfaceInfo = { surface: 'gravel', mul: 1, offroad: false };
+const DEFAULT_SURFACE: SurfaceInfo = { surface: 'gravel', ground: 'gravel', mul: 1, offroad: false };
 
 /** collider handle -> surface, filled by the stage builder, read by the vehicle. */
 export class SurfaceRegistry {
   private readonly map = new Map<number, SurfaceInfo>();
 
-  set(handle: number, surface: Surface, offroad = false): void {
-    this.map.set(handle, { surface, offroad, mul: offroad ? CONFIG.handling.offroadGripMul : 1 });
+  set(handle: number, surface: Surface, offroad = false, ground: Ground = surface): void {
+    this.map.set(handle, { surface, ground, offroad, mul: offroad ? CONFIG.handling.offroadGripMul : 1 });
   }
   get(handle: number): SurfaceInfo {
     return this.map.get(handle) ?? DEFAULT_SURFACE;
