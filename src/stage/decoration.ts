@@ -5,6 +5,8 @@ import { Rng } from '../core/rng';
 import type { Biome } from '../types';
 import { makeRoadHit, type RoadIndex } from './roadIndex';
 import type { StageData } from './stageGen';
+import { sideEdge, type SideRoad } from './sideRoads';
+import { eggSpot } from './eggs';
 import { terrainHeightAt, type TerrainData } from './terrain';
 
 const TR = CONFIG.trees;
@@ -49,7 +51,7 @@ export function treeVisible(t: TreeSet, i: number, density: number): boolean {
   return treeHasCollider(t, i) || (t.keep[i] ?? 0) < density;
 }
 
-export function scatterTrees(data: StageData, index: RoadIndex, terrain: TerrainData, seed: number): TreeSet {
+export function scatterTrees(data: StageData, index: RoadIndex, terrain: TerrainData, seed: number, sides: readonly SideRoad[] = []): TreeSet {
   const biome = data.params.def.biome;
   const r = TR.poissonR[biome] / Math.max(0.05, data.params.treeDensity);
   const rng = new Rng((seed ^ 0x77ee5) >>> 0);
@@ -67,14 +69,15 @@ export function scatterTrees(data: StageData, index: RoadIndex, terrain: Terrain
   const active: number[] = [];
   const hit = makeRoadHit();
   const r2 = r * r;
+  const egg = eggSpot(data.params.def.id, sides);
 
   const accept = (x: number, z: number): boolean => {
     const gx = Math.floor((x - minX) / cs);
     const gz = Math.floor((z - minZ) / cs);
     if (gx < 0 || gz < 0 || gx >= gw || gz >= gh) return false;
     if (!index.nearest(x, z, TR.corridorM, hit)) return false;
-    const e = hit.dist - hit.width / 2;
-    if (e < TR.clearRoadM) return false;
+    const e = Math.min(hit.dist - hit.width / 2, sideEdge(sides, x, z, 20));
+    if (e < TR.clearRoadM || (egg && Math.hypot(x - egg.x, z - egg.z) < CONFIG.eggs.clearM)) return false;
     for (let j = Math.max(0, gz - 2); j <= Math.min(gh - 1, gz + 2); j++) {
       for (let i = Math.max(0, gx - 2); i <= Math.min(gw - 1, gx + 2); i++) {
         const k = grid[j * gw + i] ?? -1;

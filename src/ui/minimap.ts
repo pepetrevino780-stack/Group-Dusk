@@ -3,6 +3,7 @@
 // carries its place number. Below it: distance to the next checkpoint and the whole race as a bar.
 import { CONFIG } from '../config';
 import type { StageData } from '../stage/stageGen';
+import type { RoadLine } from '../stage/roadIndex';
 
 const M = CONFIG.minimap;
 const FONT = "'Russo One', sans-serif";
@@ -42,6 +43,7 @@ export class Minimap {
   private readonly next: HTMLDivElement;
   private lastNext = '';
   private stage: StageData | null = null;
+  private sides: readonly RoadLine[] = [];
   private cars: readonly MapCar[] = [];
   private startU = 0;
   private endU = 1;
@@ -84,6 +86,11 @@ export class Minimap {
     if (this.endU <= this.startU) this.endU = this.startU + 1;
     this.acc = 1;
     this.fresh = true;
+  }
+
+  /** Alternative paths: drawn thinner. */
+  setSides(sides: readonly RoadLine[]): void {
+    this.sides = sides;
   }
 
   setCars(cars: readonly MapCar[]): void {
@@ -147,6 +154,26 @@ export class Minimap {
       }
       g.stroke();
     };
+    for (const [width, colour] of [[11, '#0d0720'], [7, '#9a7ad8']] as const) {
+      g.lineWidth = width;
+      g.strokeStyle = colour;
+      for (const l of this.sides) {
+        g.beginPath();
+        let pen = false;
+        for (let i = 0; i < l.count; i += step) {
+          const x = X(l.pos[i * 3] ?? 0, l.pos[i * 3 + 2] ?? 0);
+          const y = Y(l.pos[i * 3] ?? 0, l.pos[i * 3 + 2] ?? 0);
+          if (!seen(x, y)) {
+            pen = false;
+            continue;
+          }
+          if (pen) g.lineTo(x, y);
+          else g.moveTo(x, y);
+          pen = true;
+        }
+        g.stroke();
+      }
+    }
     road(20, '#0d0720');
     road(15, '#4a3a72');
 

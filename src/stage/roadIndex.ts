@@ -4,6 +4,9 @@
 import { CONFIG } from '../config';
 import type { StageData } from './stageGen';
 
+/** What the index needs to know of a road (the stage itself or a side road). */
+export type RoadLine = Pick<StageData, 'count' | 'lengthM' | 'closed' | 'pos' | 'right' | 'dist' | 'width' | 'bounds'>;
+
 export interface RoadHit {
   /** Segment start sample (segment i .. i+1). */
   i: number;
@@ -26,7 +29,7 @@ export function makeRoadHit(): RoadHit {
 }
 
 export class RoadIndex {
-  readonly data: StageData;
+  readonly data: RoadLine;
   private readonly bin: number;
   private readonly minX: number;
   private readonly minZ: number;
@@ -35,7 +38,7 @@ export class RoadIndex {
   private readonly start: Int32Array;
   private readonly items: Int32Array;
 
-  constructor(data: StageData, binM = CONFIG.terrain.indexBinM) {
+  constructor(data: RoadLine, binM = CONFIG.terrain.indexBinM) {
     this.data = data;
     this.bin = binM;
     const b = data.bounds;

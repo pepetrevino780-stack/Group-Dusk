@@ -4,6 +4,7 @@
 import { CONFIG } from '../config';
 import type { ProgressTracker } from './progress';
 import { makeRoadHit, type RoadHit, type RoadIndex } from './roadIndex';
+import { sideEdge, type SideRoad } from './sideRoads';
 import type { StagePhysics } from './stagePhysics';
 import { terrainHeightAt } from './terrain';
 
@@ -13,10 +14,11 @@ const B = CONFIG.boundary;
 export type BoundaryRun = Float32Array;
 
 /** Metres past the road edge of the nearest stretch of road (cheap while near the tracked one). */
-export function trackLimitEdge(p: ProgressTracker, index: RoadIndex, x: number, z: number, hit: RoadHit): number {
+export function trackLimitEdge(p: ProgressTracker, index: RoadIndex, x: number, z: number, hit: RoadHit, sides: readonly SideRoad[] = []): number {
   if (p.edge <= B.warnM) return p.edge;
   // Beside another part of the stage (hairpins, crossings): that road counts too.
-  return index.nearest(x, z, B.searchM, hit) ? Math.min(p.edge, hit.dist - hit.width / 2) : p.edge;
+  const side = sideEdge(sides, x, z, B.searchM);
+  return Math.min(side, index.nearest(x, z, B.searchM, hit) ? Math.min(p.edge, hit.dist - hit.width / 2) : p.edge);
 }
 
 export function buildBoundary(st: StagePhysics): BoundaryRun[] {
@@ -30,7 +32,8 @@ export function buildBoundary(st: StagePhysics): BoundaryRun[] {
   };
   const add = (x: number, z: number): void => {
     // Offsets that fold over in tight corners or land beside another stretch are not the limit.
-    if (!st.index.nearest(x, z, B.searchM, hit) || hit.dist - hit.width / 2 < B.edgeM - B.foldM) return;
+    const e = st.index.nearest(x, z, B.searchM, hit) ? hit.dist - hit.width / 2 : Infinity;
+    if (Math.min(e, sideEdge(st.sides, x, z, B.searchM)) < B.edgeM - B.foldM) return;
     const n = cur.length;
     if (n >= 3) {
       const gap = Math.hypot(x - (cur[n - 3] ?? 0), z - (cur[n - 1] ?? 0));
@@ -76,5 +79,16 @@ export function buildBoundary(st: StagePhysics): BoundaryRun[] {
     beside(0, 1);
   }
   flush();
+  // Outside of the alternative paths
+  for (const s of st.sides) {
+    const l = s.line;
+    for (const side of [1, -1]) {
+      for (let i = 0; i < l.count; i++) {
+        const lat = side * ((l.width[i] ?? 6) / 2 + B.edgeM);
+        add((l.pos[i * 3] ?? 0) + (l.right[i * 3] ?? 0) * lat, (l.pos[i * 3 + 2] ?? 0) + (l.right[i * 3 + 2] ?? 0) * lat);
+      }
+      flush();
+    }
+  }
   return runs;
 }

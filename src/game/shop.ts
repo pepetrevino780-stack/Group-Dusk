@@ -87,6 +87,8 @@ export const CATALOGUE: readonly ShopItem[] = [
   item('livery-split', 'Split Tone', 'livery', 1000, 'livery-split'),
   item('livery-hoops', 'Hoops', 'livery', 1200, 'livery-hoops'),
   item('livery-sunset', 'Sunset Fade', 'livery', 1500, 'livery-sunset'),
+  item('livery-roxy', 'Bulldozer', 'livery', 0, 'livery-roxy', 'Win a duel against Roxy'),
+  item('livery-silas', 'The Clock', 'livery', 0, 'livery-silas', 'Win a duel against Silas'),
   item('livery-dusk', 'Group Dusk', 'livery', 0, 'livery-dusk', 'Win Challenge tier 4'),
   ...KIT_PARTS.map((p) => item(`body-${p.slot}-${p.opt}`, p.name, 'body', p.price, `${p.slot}:${p.opt}`)),
 ];

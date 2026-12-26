@@ -13,6 +13,7 @@ import { buildBoundary } from './boundary';
 import { BoundaryVisual } from './boundaryVisual';
 import { GateVisual } from './gateVisual';
 import { RoadsideVisual } from './roadsideVisual';
+import { ExtrasVisual } from './extrasVisual';
 import { hIndex } from './terrain';
 
 const L = CONFIG.stageLook;
@@ -21,6 +22,7 @@ export interface StageVisual {
   group: THREE.Group;
   roadside: RoadsideVisual;
   gates: GateVisual;
+  extras: ExtrasVisual;
   dispose(): void;
 }
 
@@ -303,13 +305,16 @@ export function buildStageVisual(scene: THREE.Scene, st: StagePhysics, treeDensi
 
   const gates = new GateVisual(group, d);
   const roadside = new RoadsideVisual(group, buildRoadside(st), biome, treeDensity);
+  const extras = new ExtrasVisual(group, st, roadMat);
   const boundary = new BoundaryVisual(group, buildBoundary(st));
   scene.add(group);
   return {
     group,
     roadside,
     gates,
+    extras,
     dispose() {
+      extras.dispose();
       roadside.dispose();
       boundary.dispose();
       gates.dispose();

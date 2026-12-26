@@ -9,6 +9,8 @@ export interface Settings {
   rivals: boolean;
   /** Driving help: 'easy' (more grip, no surprise spins) or 'sport' (the raw car). */
   handling: 'easy' | 'sport';
+  /** Easy handling: the car follows the road while you do not steer. */
+  steerHelp: boolean;
   /** Racing line on the road: 'auto' = the first stages only. */
   raceLine: 'auto' | 'on' | 'off';
   volume: number; // 0..1
@@ -33,6 +35,7 @@ export function defaultSettings(isMobile: boolean, lowEnd = false): Settings {
     reduceMotion: false,
     rivals: true,
     handling: 'easy',
+    steerHelp: true,
     raceLine: 'auto',
     volume: 0.8,
     camera: 'chase',

@@ -294,6 +294,18 @@ function drawSide(ctx: Ctx, c: Cell, look: CarLook, carId: CarId, L: number, yb:
       if (dusk) band(mid + 0.02, mid + 0.045, CREAM);
       break;
     }
+    case 'livery-roxy':
+      // Hazard teeth along the sill
+      band(yb - 1, yb + 0.1, sec);
+      for (let x = -3; x < 3; x += 0.36) shape(ctx, m, [[x, yb + 0.02], [x + 0.18, yb + 0.02], [x + 0.36, mid + 0.06], [x + 0.18, mid + 0.06]], sec);
+      band(mid + 0.1, mid + 0.13, '#ffd166');
+      break;
+    case 'livery-silas':
+      // Clock ticks: a clean line with even marks
+      band(mid - 0.02, mid + 0.1, sec);
+      band(mid - 0.055, mid - 0.035, '#5ad8ff');
+      for (let x = -2.4, k = 0; x < 2.4; x += 0.2, k++) shape(ctx, m, [[x, mid + 0.1], [x + 0.035, mid + 0.1], [x + 0.035, mid + (k % 5 ? 0.15 : 0.22)], [x, mid + (k % 5 ? 0.15 : 0.22)]], sec);
+      break;
     case 'livery-plain':
       break;
     default:

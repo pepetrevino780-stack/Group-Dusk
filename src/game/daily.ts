@@ -63,7 +63,7 @@ function seededParams(id: string, seed: number, biome: Biome, lengthRange: reado
   const tarmacFrom = rng.chance(0.35) ? rng.range(0.5, 0.7) : null;
   const jumps: number[] = [];
   if (rng.chance(0.5)) jumps.push(Math.round(lengthM * rng.range(0.3, 0.6)));
-  const narrow = rng.chance(0.4) ? [{ from: 0.4, to: 0.52, widthM: 5.5 }] : [];
+  const narrow = rng.chance(0.4) ? [{ from: 0.4, to: 0.52, widthM: 8 }] : [];
   const tier: 1 | 2 | 3 = biome === 'forest' ? 1 : biome === 'desert' ? 2 : 3;
   return {
     def: {
@@ -77,11 +77,11 @@ function seededParams(id: string, seed: number, biome: Biome, lengthRange: reado
       medalTimesMs: medalTimesFromAuthor(lengthM * 40),
     },
     name,
-    widthM: rng.range(7, 8.5),
+    widthM: rng.range(10, 12.3),
     narrow,
     surfaces: tarmacFrom === null ? [{ from: 0, surface: surf }] : [{ from: 0, surface: surf }, { from: tarmacFrom, surface: 'tarmac' }],
     jumps,
-    walk: { headingMaxDeg: rng.range(26, 36) },
+    walk: { headingMaxDeg: rng.range(26, 36), segmentM: [CONFIG.stage.segmentM[0] * CONFIG.stageScale.length, CONFIG.stage.segmentM[1] * CONFIG.stageScale.length] },
     barriers: [],
     treeDensity: 1,
     tutorial: false,

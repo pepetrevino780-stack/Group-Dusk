@@ -89,10 +89,10 @@ describe('input shaping', () => {
     expect(shapeAxis(0.575, 0.15)).toBeCloseTo(0.25, 2);
   });
 
-  it('digital steer ramps at 4/s and returns at 6/s', () => {
+  it('digital steer ramps at 3.6/s and returns at 6/s', () => {
     let v = 0;
-    for (let i = 0; i < 15; i++) v = smoothDigital(v, 1, 1 / 60);
-    expect(v).toBeCloseTo(1, 5); // 0.25 s to full
+    for (let i = 0; i < 17; i++) v = smoothDigital(v, 1, 1 / 60);
+    expect(v).toBeCloseTo(1, 5); // 0.28 s to full
     let r = 1;
     for (let i = 0; i < 10; i++) r = smoothDigital(r, 0, 1 / 60);
     expect(r).toBeCloseTo(0, 5); // 1/6 s to zero

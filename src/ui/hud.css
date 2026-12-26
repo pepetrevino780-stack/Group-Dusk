@@ -123,3 +123,16 @@
 @keyframes driftstamp { 0% { opacity: 0; transform: translate(-50%, -50%) rotate(-14deg) scale(1.9); } 12% { opacity: 1; transform: translate(-50%, -50%) rotate(-5deg) scale(1); } 72% { opacity: 1; } 100% { opacity: 0; transform: translate(-50%, -120%) rotate(-3deg) scale(0.95); } }
 .hud .drift-chain { position: absolute; left: 50%; top: 15.5%; --p: 100%; transform: translateX(-50%) skewX(-8deg); padding: 3px 12px; font-size: 0.95em; letter-spacing: 0.08em; color: #1a1030; background: linear-gradient(90deg, #ffd166 var(--p), #7a6a48 0); opacity: 0; transition: opacity 0.2s; }
 .hud .drift-chain.on { opacity: 1; }
+.hud .rtags { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.hud .rtag { position: absolute; left: 0; top: 0; display: none; padding: 1px 7px; background: #1a1030b8; color: #fff4e0; font-size: 0.72em; letter-spacing: 0.08em; white-space: nowrap; will-change: transform; }
+.hud .rtag.star { background: var(--c); color: #15101f; font-size: 0.9em; padding: 2px 9px; box-shadow: 0 0 0 2px #1a1030; }
+.hud .rtag.angry::after { content: ' !'; color: #15101f; font-size: 1.25em; }
+.hud .rsay { position: absolute; right: max(14px, env(safe-area-inset-right)); top: 27%; width: min(290px, 40vw); display: flex; background: #1a1030ee; border: 3px solid var(--c, #fff4e0); opacity: 0; transform: translateX(30px); transition: opacity 0.18s, transform 0.18s; pointer-events: none; }
+.hud .rsay.on { opacity: 1; transform: none; }
+.hud .rsay .face { width: 62px; flex: none; }
+.hud .rsay .face svg { display: block; width: 100%; height: 100%; }
+.hud .rsay .txt { padding: 7px 10px; display: flex; flex-direction: column; gap: 3px; font-size: 0.86em; line-height: 1.25; }
+.hud .rsay b { color: var(--c); letter-spacing: 0.08em; font-size: 0.86em; }
+.hud .rsay span { color: #fff4e0; }
+.hud.compact .rsay { top: 74px; width: min(250px, 34vw); }
+.hud.compact .rsay .face { width: 48px; }

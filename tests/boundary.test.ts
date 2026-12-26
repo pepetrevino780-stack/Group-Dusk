@@ -6,6 +6,7 @@ import { createPhysicsWorld, initRapier } from '../src/core/physics';
 import { Rng } from '../src/core/rng';
 import { buildBoundary } from '../src/stage/boundary';
 import { makeRoadHit } from '../src/stage/roadIndex';
+import { sideEdge } from '../src/stage/sideRoads';
 import { buildStagePhysics } from '../src/stage/stagePhysics';
 import { STAGES } from '../src/stage/stages';
 import { terrainHeightAt } from '../src/stage/terrain';
@@ -30,8 +31,8 @@ describe('track limits', () => {
         for (let i = 0; i < r.length; i += 3) {
           const x = r[i] ?? 0;
           const z = r[i + 2] ?? 0;
-          expect(st.index.nearest(x, z, 40, hit)).toBe(true);
-          expect(hit.dist - hit.width / 2).toBeGreaterThan(B.edgeM - B.foldM - 0.01);
+          expect(st.index.nearest(x, z, 90, hit)).toBe(true);
+          expect(Math.min(hit.dist - hit.width / 2, sideEdge(st.sides, x, z, 40))).toBeGreaterThan(B.edgeM - B.foldM - 0.01);
           const k = `${Math.floor(x / C)},${Math.floor(z / C)}`;
           (cells.get(k) ?? cells.set(k, []).get(k))?.push(x, z);
         }
@@ -47,7 +48,7 @@ describe('track limits', () => {
         for (let r = 4; r < 40; r += 0.25) {
           const x = (d.pos[i * 3] ?? 0) + Math.cos(a) * r;
           const z = (d.pos[i * 3 + 2] ?? 0) + Math.sin(a) * r;
-          if (!st.index.nearest(x, z, 40, hit) || hit.dist - hit.width / 2 < B.edgeM) continue;
+          if (!st.index.nearest(x, z, 40, hit) || Math.min(hit.dist - hit.width / 2, sideEdge(st.sides, x, z, 40)) < B.edgeM) continue;
           checked++;
           let near = Infinity;
           const cx = Math.floor(x / C);
@@ -83,7 +84,7 @@ describe('track limits', () => {
       vehicle.respawn({ pos: { x, y: terrainHeightAt(stage.terrain, x, z) + 1, z }, rot: { x: 0, y: 0, z: 0, w: 1 } });
       rig.tick();
     };
-    put(9);
+    put(8);
     expect(race.events.respawned).toBe(false);
     put(13);
     expect(race.events.respawned).toBe(true);

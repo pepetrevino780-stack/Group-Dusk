@@ -45,6 +45,11 @@ import { GhostCar } from './ghostCar';
 import { MEDAL_RANK, medalFor, ticksToMs } from './medals';
 import { Tutorial, tutorialSteps } from './tutorial';
 import type { Opponent } from './ai/opponent';
+import { helpedSteer, roadSteer, sideRoadUnder, type HelpCar } from './steerHelp';
+import { RIVALS, attitude, lineBefore, lineRoad, loudest, moodOf, type Encounter, type Grudges, type RivalId } from './grudge';
+import { RivalHud } from '../ui/rivalHud';
+import { EGGS } from '../stage/eggs';
+import { makeRoadHit } from '../stage/roadIndex';
 import { RunTracker, cleanRun, leadCoins, type RunStats, type RunTick } from './runStats';
 import type { MapCar, MapView } from '../ui/minimap';
 import type { Rival } from './challenge';
@@ -87,6 +92,8 @@ export interface OpponentSpec {
   rubber?: boolean;
   /** Ghost rival: translucent, kinematic, no contact. */
   ghost: boolean;
+  /** One of the two rivals who remember you. */
+  grudge?: { id: RivalId; heat: number };
 }
 
 export interface SessionOptions {
@@ -107,6 +114,11 @@ export interface SessionOptions {
   nitro: boolean;
   /** AI car class from the lazily loaded AI chunk (needed only when there are opponents). */
   opponentClass: typeof Opponent | null;
+  /** The hidden find of this stage is still out there. */
+  egg?: boolean;
+  grudges?: Grudges;
+  /** Races so far (varies what rivals say). */
+  races?: number;
 }
 
 export interface RivalResult {
@@ -131,6 +143,10 @@ export interface RaceResult {
   penaltyMs: number;
   /** What happened during the run (contracts, achievements). */
   run: RunStats;
+  /** What happened with Roxy and Silas. */
+  grudges: Encounter[];
+  /** Hidden find reached. */
+  egg: boolean;
 }
 
 export interface SessionHooks {
@@ -253,6 +269,13 @@ export class RaceSession {
   private restarts = 0;
   private lastSteer = 0;
   private paused = false;
+  private readonly rivalHud: RivalHud;
+  private readonly meet: Array<{ i: number; id: RivalId; heat: number; gave: number; took: number; knockT: number; ahead: boolean; passS: number; vx: number; vz: number; ox: number; oz: number }> = [];
+  private eggFound = false;
+  private leanT = 0;
+  private talk = 0;
+  private readonly helpCar: HelpCar = { x: 0, z: 0, fx: 1, fz: 0, speed: 0 };
+  private readonly helpHit = makeRoadHit();
 
   constructor(deps: SessionDeps, stage: LoadedStage, opts: SessionOptions, hooks: SessionHooks) {
     this.deps = deps;
@@ -289,6 +312,7 @@ export class RaceSession {
     this.skid = new Skidmarks(rc.scene);
     this.hud = new Hud(deps.uiRoot);
     this.hud.setStage(d);
+    this.hud.map.setSides(st.sides.map((x) => x.line));
     this.hud.onPause = () => this.hooks.onPause();
     this.hud.setCompact(deps.platform.isMobile());
     this.hud.root.classList.toggle('no-nitro', !opts.nitro);
@@ -306,6 +330,11 @@ export class RaceSession {
       this.mapCars.push({ x: 0, z: 0, u: 0, place: 0, color: o.setup.look.primary });
     }
     this.hud.map.setCars(this.mapCars);
+    this.rivalHud = new RivalHud(this.hud.root);
+    this.rivalHud.setCars(opts.opponents.map((o) => (o.grudge ? { name: o.rival.name, color: RIVALS[o.grudge.id].color, angry: o.grudge.heat >= 1 } : { name: o.rival.name })));
+    opts.opponents.forEach((o, i) => {
+      if (o.grudge) this.meet.push({ i, id: o.grudge.id, heat: o.grudge.heat, gave: 0, took: 0, knockT: -999, ahead: true, passS: -999, vx: 0, vz: 0, ox: 0, oz: 0 });
+    });
     if (opts.tutorial) this.startTutorial();
     this.camTarget = { object: this.visual.root, eye: this.visual.node('seat_eye'), speed: 0, vel: this.vehicle.vel, accel: 0, yawRate: 0, rough: 0, boost: 0 };
     this.pack.push({ u: 0, lat: 0, speed: 0 });
@@ -466,6 +495,7 @@ export class RaceSession {
       if (cd === 0 && !this.tutorialActive) this.hud.hint(this.line ? 'FOLLOW THE LINE:  GREEN = GAS · YELLOW = EASE OFF · RED = BRAKE' : '', 7);
       else if (cd === 3 && !this.tutorialActive && this.opts.nitro) this.hud.hint(this.deps.platform.isMobile() ? 'HOLD NITRO TO BOOST OFF THE LINE' : 'HOLD E OR SHIFT FOR NITRO', 4);
       this.deps.audio.countdownBeep(cd === 0);
+      if (cd === 3) this.greet();
     }
     // Ghost sample k = state at time k / sampleHz (every recordEveryTicks race ticks).
     if (race.running) {
@@ -496,6 +526,7 @@ export class RaceSession {
       g.handbrake = !rolling;
       g.boost = false;
     }
+    g.steer = this.helpSteer(g);
     this.lastSteer = g.steer;
     if (this.damage.events.maxForce > CONFIG.drift.score.crashN) v.breakDrift();
     v.fixedUpdate(g, step);
@@ -518,6 +549,14 @@ export class RaceSession {
       this.opponents[i]?.fixedUpdate(going, this.sinceGo, v.currPos, this.playerU, this.isNear(i), this.leaderU);
     }
     if (going) this.sinceGo++;
+    // Speeds just before the crash, to see who drove into whom
+    for (const m of this.meet) {
+      const o = this.opponents[m.i]?.vehicle;
+      m.vx = v.vel.x;
+      m.vz = v.vel.z;
+      m.ox = o?.vel.x ?? 0;
+      m.oz = o?.vel.z ?? 0;
+    }
   }
 
   /** Full physics goes to the rivals nearest to the player. */
@@ -566,8 +605,9 @@ export class RaceSession {
       if (!o || o.ghost) continue;
       packMove(this.pack, i + 1, o.lineOffset, o.halfRoad, this.packOut, o.curvAhead);
       const racing = this.race.running && !this.finished;
-      const shift = racing ? defend(this.pack[i + 1] ?? me, me, o.lineOffset, o.halfRoad, this.packOut.shift, o.aggression, o.curvAhead) : this.packOut.shift;
-      o.setPack(shift, this.packOut.cap);
+      const polite = this.meet.some((x) => x.i === i && x.heat <= CONFIG.grudge.respectAt);
+      const shift = racing && !polite ? defend(this.pack[i + 1] ?? me, me, o.lineOffset, o.halfRoad, this.packOut.shift, o.aggression, o.curvAhead) : this.packOut.shift;
+      o.setPack(shift + this.lean(i, o, dt), this.packOut.cap);
       o.setDraft(this.race.running && inTow(this.pack, i + 1));
     }
   }
@@ -608,8 +648,106 @@ export class RaceSession {
     }
     if (this.pending && !this.reported) this.resolveRivals();
     this.onDamageEvents();
+    this.watchRivals();
+    this.lookForEgg();
     this.skid.update(v);
     this.updateTutorial();
+  }
+
+  /** Easy handling: the car follows the road while you do not steer (game/steerHelp.ts). */
+  private helpSteer(g: InputState): number {
+    const v = this.vehicle;
+    if (!v.easy || !this.deps.settings.steerHelp || !this.race.running) return g.steer;
+    if (g.handbrake || v.driftDir !== 0 || v.speed < CONFIG.steerHelp.minSpeed) return g.steer;
+    const c = this.helpCar;
+    const q = v.currQuat;
+    const fx = 1 - 2 * (q.y * q.y + q.z * q.z);
+    const fz = 2 * (q.x * q.z - q.w * q.y);
+    const l = Math.hypot(fx, fz) || 1;
+    c.x = v.currPos.x;
+    c.z = v.currPos.z;
+    c.fx = fx / l;
+    c.fz = fz / l;
+    c.speed = v.speed;
+    const p = this.race.progress;
+    const st = this.stage.physics;
+    const side = sideRoadUnder(st.sides, c.x, c.z, p.edge);
+    if (side && side.index.nearest(c.x, c.z, 14, this.helpHit)) return helpedSteer(g.steer, roadSteer(side.line, this.helpHit.i, this.helpHit.lateral, c), c.speed);
+    if (p.edge > 7) return g.steer;
+    return helpedSteer(g.steer, roadSteer(st.data, p.sample, p.hit.lateral, c), c.speed);
+  }
+
+  private say(id: RivalId, heat: number, text: string, s = 3.2): void {
+    const r = RIVALS[id];
+    this.rivalHud.say(id, moodOf(heat), r.name, r.color, text, s);
+  }
+
+  /** On the grid: whoever has the stronger feelings has something to say. */
+  private greet(): void {
+    const g = this.opts.grudges;
+    if (!g || this.meet.length === 0) return;
+    const id = this.meet.length === 1 ? this.meet[0]?.id : g.roxy.met !== g.silas.met ? (g.roxy.met ? 'silas' : 'roxy') : loudest(g);
+    if (id) this.say(id, g[id].heat, lineBefore(id, g[id], this.opts.races ?? 0), 4.2);
+  }
+
+  /** Out for revenge: beside you, it leans over now and then. Never in a corner. */
+  private lean(i: number, o: Opponent, dt: number): number {
+    const G = CONFIG.grudge;
+    const m = this.meet.find((x) => x.i === i);
+    if (!m || !this.race.running || this.finished || !attitude(RIVALS[m.id], m.heat).hunts) return 0;
+    this.leanT = (this.leanT + dt) % G.leanEveryS;
+    if (this.leanT > G.leanS || Math.abs(o.curvAhead) > CONFIG.pack.tightCurv * 0.6) return 0;
+    const dl = this.race.progress.hit.lateral - o.lateral;
+    if (Math.abs(o.u - this.playerU) > G.leanReachM || Math.abs(dl) > 5) return 0;
+    const room = o.halfRoad - CONFIG.pack.edgeM;
+    const want = Math.sign(dl) * G.leanM;
+    return Math.max(-room - o.lateral, Math.min(room - o.lateral, want));
+  }
+
+  /** Knocks and passes between you and the two rivals. */
+  private watchRivals(): void {
+    if (!this.race.running || this.meet.length === 0) return;
+    const G = CONFIG.grudge;
+    const now = this.sinceGo * STEP;
+    const v = this.vehicle;
+    const f = this.damage.events.maxForce;
+    for (const m of this.meet) {
+      const o = this.opponents[m.i];
+      if (!o) continue;
+      const ahead = o.u > this.playerU;
+      if (ahead !== m.ahead) {
+        m.ahead = ahead;
+        if (!ahead) m.passS = now;
+        else if (now > 6 && !this.rivalHud.talking && this.talk % 3 === 0) this.say(m.id, m.heat, lineRoad(m.id, 'passed', this.talk), 2);
+        this.talk++;
+      }
+      if (f < G.knockN || now - m.knockT < G.knockGapS) continue;
+      const dx = o.position.x - v.currPos.x;
+      const dz = o.position.z - v.currPos.z;
+      const d = Math.hypot(dx, dz);
+      if (d > G.knockM || d < 0.01) continue;
+      m.knockT = now;
+      // Whoever was driving into the other
+      const mine = m.vx * dx + m.vz * dz;
+      const theirs = -(m.ox * dx + m.oz * dz);
+      if (mine > theirs) {
+        m.gave++;
+        this.say(m.id, 3, lineRoad(m.id, 'hit', this.talk++));
+      } else {
+        m.took++;
+        this.say(m.id, m.heat, lineRoad(m.id, 'took', this.talk++), 2.2);
+      }
+    }
+  }
+
+  private lookForEgg(): void {
+    if (this.eggFound || !this.opts.egg || !this.race.running) return;
+    const p = this.vehicle.currPos;
+    if (!this.stage.visual.extras.eggNear(p.x, p.z)) return;
+    this.eggFound = true;
+    this.hud.callOut('SECRET FOUND!', true);
+    this.hud.hint(`${EGGS[this.stageId]?.name ?? ''} · FINISH THE RACE TO KEEP IT`, 5);
+    this.deps.audio.finishStinger(2);
   }
 
   /** Points for held slides; the banner beside the car shows them. */
@@ -648,8 +786,12 @@ export class RaceSession {
     const side = this.stage.visual.roadside;
     if (this.race.progress.edge > -2 && Math.abs(v.speed) > 2) {
       if (side.hit(this.race.progress.sample, v.currPos.x, v.currPos.z, v.vel.x, v.vel.z) > 0) this.deps.audio.knock();
+      if (this.stage.visual.extras.hit(v.currPos.x, v.currPos.z) > 0) this.deps.audio.clatter();
     }
-    for (const o of this.opponents) if (o.mode === 'full' && !o.ghost) side.hit(o.sample, o.position.x, o.position.z, 1, 0);
+    for (const o of this.opponents) if (o.mode === 'full' && !o.ghost) {
+      side.hit(o.sample, o.position.x, o.position.z, 1, 0);
+      this.stage.visual.extras.hit(o.position.x, o.position.z);
+    }
   }
 
   private trackPlayerU(): void {
@@ -778,6 +920,8 @@ export class RaceSession {
       restarts: this.restarts,
       penaltyMs: ticksToMs(this.race.penaltyTicks),
       run: this.runStats.snapshot(),
+      grudges: [],
+      egg: this.eggFound,
     };
     this.finishShowIn = CONFIG.race.finishCoastS;
     this.resolveRivals();
@@ -935,6 +1079,27 @@ export class RaceSession {
     this.hud.drift.update(dt, d, ((_screen.x + 1) / 2) * el.clientWidth, ((1 - _screen.y) / 2) * el.clientHeight, side, driftRating(d.timeS));
   }
 
+  /** Driver names over their cars. */
+  private placeNames(dt: number): void {
+    this.rivalHud.update(dt);
+    const N = CONFIG.nameTags;
+    const cam = this.deps.rc.camera;
+    const el = this.hud.root;
+    const w = el.clientWidth;
+    const hgt = el.clientHeight;
+    this.opponents.forEach((o, i) => {
+      const p = o.position;
+      const d = p.distanceTo(cam.position);
+      let show = !o.ghost && !this.finished && !this.photoMode && d > N.nearM && d < N.farM;
+      if (show) {
+        _screen.set(p.x, p.y + N.liftM, p.z).project(cam);
+        show = _screen.z < 1 && Math.abs(_screen.x) < 1.05 && Math.abs(_screen.y) < 1;
+      }
+      const f = Math.min(1, d / N.farM);
+      this.rivalHud.place(i, show, ((_screen.x + 1) / 2) * w, ((1 - _screen.y) / 2) * hgt, 1.05 - 0.4 * f, Math.min(1, (1 - f) * 4));
+    });
+  }
+
   /** Returns the timeScale the loop should use next. */
   render(dt: number, alpha: number): number {
     const scale = this.timeFx.update(dt);
@@ -955,6 +1120,8 @@ export class RaceSession {
       m.z = o.position.z;
       m.u = o.u;
     }
+    this.placeNames(dt);
+    this.stage.visual.extras.update(dt * scale);
     this.rankMap();
     this.dust.update(dt * scale, v);
     this.carFx.update(dt * scale, v, this.visual.built.sprung, this.visual.built.exhaust);
@@ -1021,6 +1188,11 @@ export class RaceSession {
     if (p2 && !this.reported && this.finishShowIn < 0 && (this.opponents.length === 0 || p2.won !== null)) {
       this.reported = true;
       p2.rivals = this.opponents.map((o) => ({ name: o.name, carId: o.setup.carId, finishMs: o.finished ? o.finishMs : -1 }));
+      p2.grudges = this.meet.map((m) => {
+        const o = this.opponents[m.i];
+        const beat = !o?.finished || o.finishTick > this.playerFinishTick + this.race.penaltyTicks;
+        return { id: m.id, gave: m.gave, took: m.took, beat, stole: beat && p2.won === true && this.playerFinishTick * STEP - m.passS < CONFIG.grudge.stealS };
+      });
       this.hooks.onFinish(p2);
     }
     return scale;
@@ -1120,6 +1292,9 @@ export class RaceSession {
     this.visual.motion.reset();
     this.stage.visual.roadside.reset();
     this.stage.visual.gates.reset();
+    this.stage.visual.extras.reset();
+    this.eggFound = false;
+    for (const m of this.meet) Object.assign(m, { gave: 0, took: 0, knockT: -999, ahead: true, passS: -999 });
     this.vehicle.mods.draft = 0;
     this.vehicle.mods.catchUp = 0;
     this.leaderU = this.lastS;

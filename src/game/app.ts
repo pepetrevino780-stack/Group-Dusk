@@ -34,8 +34,10 @@ import { RaceSession, type GhostChoice, type LoadedStage, type OpponentSpec, typ
 import { track } from './analytics';
 import { canShowMidgame, newAdClock, noteMidgame, type AdClock } from './adPolicy';
 import { countRace } from './rewards';
+import { stageUnlockedById } from './progression';
 import { nextForm } from './form';
-import { applyChallenge, applyContracts, applyDailyRallyStage, applyDailyRecord, applyRunBonuses, applyStageResult, type AppliedResult, type GameMode } from './results';
+import { RIVALS, afterDuel, afterRace, type RivalId } from './grudge';
+import { applyChallenge, applyContracts, applyDailyRallyStage, applyDailyRecord, applyRunBonuses, applyStageResult, type AppliedResult, type GameMode, applyEgg, payDuel, progressView } from './results';
 import { pickContracts, type Contract } from './contracts';
 import { hashCombine } from '../core/rng';
 import { challengeRace } from './challenge';
@@ -89,6 +91,8 @@ export interface DrivePlan {
   contracts: Contract[];
   /** The one rewarded re-roll was used. */
   contractsRerolled: boolean;
+  /** A duel with one of the two rivals who remember you. */
+  duel?: RivalId;
 }
 
 type View = 'menu' | 'garage' | 'drive';
@@ -373,6 +377,14 @@ export class App {
     };
   }
 
+  /** One on one, on their home stage (or the last one you raced while that is locked). */
+  duelPlan(id: RivalId): DrivePlan {
+    const s = this.save.data;
+    const home = RIVALS[id].home;
+    const stage = stageUnlockedById(home, progressView(s)) ? home : 'forest-05';
+    return { ...this.careerPlan(stage), duel: id, tutorial: false, back: () => this.showMain() };
+  }
+
   timeAttackPlan(stageId: string, ghost: GhostChoice): DrivePlan {
     const p = getStage(stageId);
     return { mode: 'timeAttack', params: p, setup: this.setupFor(this.save.data.selectedCar), ghost, tutorial: false, challenge: null, testDrive: false, carLocked: false, tyreLocked: false, back: () => this.router.show(menus.timeAttack(this)), contracts: [], contractsRerolled: false };
@@ -544,10 +556,13 @@ export class App {
     }
     // Career: a pack of rivals to chase. Medals still go by time.
     const rivals = CONFIG.field.career[this.settings.quality];
-    if (plan.mode === 'career' && !plan.tutorial && this.settings.rivals && rivals > 0) {
-      const [{ bestTyre }, ai, { buildField, careerPace }] = await Promise.all([import('./ai/aiSetup'), import('./ai/opponent'), import('./field')]);
+    if (plan.mode === 'career' && !plan.tutorial && (this.settings.rivals || plan.duel) && rivals > 0) {
+      const [{ bestTyre }, ai, { addGrudges, buildField, careerPace, grudgeEntry }] = await Promise.all([import('./ai/aiSetup'), import('./ai/opponent'), import('./field')]);
       opponentClass = ai.Opponent;
-      const field = buildField({ key: plan.params.def.id, count: rivals, pace: careerPace(plan.params.def.tier, s.form), reference: plan.setup.carId, tyre: bestTyre(st.physics.data) });
+      const o = { key: plan.params.def.id, pace: careerPace(plan.params.def.tier, s.form), reference: plan.setup.carId, tyre: bestTyre(st.physics.data) };
+      let field = buildField({ ...o, count: rivals });
+      if (plan.duel) field = [grudgeEntry(plan.duel, s.grudges[plan.duel].heat, o, CONFIG.grudge.duelPace)];
+      else if (s.races >= CONFIG.grudge.fromRaces) field = addGrudges(field, { roxy: s.grudges.roxy.heat, silas: s.grudges.silas.heat }, o);
       for (const f of field) opponents.push({ ...f, tier: plan.params.def.tier, ghost: false });
     }
     // Racing line: the way round for this car, with its braking points.
@@ -575,6 +590,9 @@ export class App {
         damageStart,
         autoRightPenaltyS: plan.mode === 'challenge' ? CONFIG.challenge.autoRightPenaltyS : 0,
         opponentClass,
+        egg: !plan.testDrive && !s.eggs.includes(plan.params.def.id),
+        grudges: s.grudges,
+        races: s.races,
       },
       {
         onFinish: (r) => this.onRaceFinish(plan, r),
@@ -715,12 +733,21 @@ export class App {
       }
     }
     if (applied && r.rivals.length > 0) applyRunBonuses(s, applied, r.run, def);
-    if (applied && plan.mode === 'career' && r.rivals.length > 0) s.form = nextForm(s.form, 1 + r.rivals.filter((v) => v.finishMs >= 0 && v.finishMs < r.timeMs).length, r.rivals.length + 1);
+    const place = 1 + r.rivals.filter((v) => v.finishMs >= 0 && v.finishMs < r.timeMs).length;
+    if (applied) for (const e of r.grudges) if (!plan.duel) s.grudges[e.id] = afterRace(s.grudges[e.id], e);
+    if (applied && plan.duel) {
+      const won = place === 1;
+      s.grudges[plan.duel] = afterDuel(s.grudges[plan.duel], won);
+      if (won) payDuel(s, applied, RIVALS[plan.duel].prize);
+      track('duel', { rival: plan.duel, won });
+    }
+    if (applied && r.egg) applyEgg(s, applied, def.id);
+    if (applied && plan.mode === 'career' && !plan.duel && r.rivals.length > 0) s.form = nextForm(s.form, place, r.rivals.length + 1);
     const goals = applied
       ? countRace(s, this.day, {
           run: r.run,
           rivals: r.rivals.length,
-          place: 1 + r.rivals.filter((v) => v.finishMs >= 0 && v.finishMs < r.timeMs).length,
+          place,
           gold: medalFor(r.timeMs, def.medalTimesMs) === 'gold' || medalFor(r.timeMs, def.medalTimesMs) === 'author',
         })
       : [];

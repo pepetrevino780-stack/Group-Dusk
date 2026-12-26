@@ -151,7 +151,7 @@ export class RaceState {
     const ground = terrainHeightAt(this.stage.terrain, p.x, p.z);
     const fell = p.y < ground - CONFIG.race.fallThroughM;
     const lost = p.y < this.stage.terrain.minH - CONFIG.stage.killBelowM;
-    this.limitEdge = trackLimitEdge(this.progress, this.stage.index, p.x, p.z, this.limitHit);
+    this.limitEdge = trackLimitEdge(this.progress, this.stage.index, p.x, p.z, this.limitHit, this.stage.sides);
     const offTrack = this.phase === 'running' ? this.limitEdge > CONFIG.boundary.resetM : this.progress.edge > CONFIG.race.offTrackM;
     if (this.stuckTicksMax > 0 && this.phase === 'running') {
       this.stuckTicks = Math.abs(v.speed) < CONFIG.race.aiStuckSpeed ? this.stuckTicks + 1 : 0;

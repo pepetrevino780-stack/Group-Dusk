@@ -3,6 +3,7 @@
 // never crashes the game.
 import type { BoxState, GoalState } from '../game/rewards';
 import { cleanKit } from '../car/kit';
+import { MEMORIES, RIVAL_IDS, newGrudges, type Grudges } from '../game/grudge';
 import { CONFIG } from '../config';
 import { defaultLook, defaultSetup } from '../car/setup';
 import { defaultSettings, type Settings } from '../game/settings';
@@ -44,7 +45,15 @@ export interface SaveData {
   form: number;
   goals: GoalState;
   box: BoxState;
+  /** What the two named rivals think of you. */
+  grudges: Grudges;
+  /** Stages whose hidden find was collected. */
+  eggs: string[];
+  /** Stage layouts these times were set on; times from smaller tracks are dropped. */
+  layoutV: number;
 }
+
+export const LAYOUT_VERSION = 2;
 
 export const SAVE_VERSION = 2;
 
@@ -77,6 +86,9 @@ export function defaultSave(isMobile = false, lowEnd = false): SaveData {
     form: CONFIG.field.form.start,
     goals: { day: '', progress: [0, 0, 0], boxTaken: false },
     box: { freeDay: '', adDay: '', opened: 0 },
+    grudges: newGrudges(),
+    eggs: [],
+    layoutV: LAYOUT_VERSION,
   };
 }
 
@@ -163,6 +175,7 @@ function migrateSettings(x: unknown, isMobile: boolean, lowEnd: boolean): Settin
     reduceMotion: bool(o.reduceMotion, d.reduceMotion),
     rivals: bool(o.rivals, d.rivals),
     handling: oneOf(o.handling, ['easy', 'sport'] as const, d.handling),
+    steerHelp: bool(o.steerHelp, d.steerHelp),
     raceLine: oneOf(o.raceLine, ['auto', 'on', 'off'] as const, d.raceLine),
     volume: num(o.volume, d.volume, 0, 1),
     camera: oneOf(o.camera, CAMERA_MODES, d.camera),
@@ -198,6 +211,25 @@ function migrateGoals(x: unknown): GoalState {
   return { day: str(o?.day, ''), progress: [0, 1, 2].map((i) => num(p[i], 0, 0, 1000)), boxTaken: bool(o?.boxTaken, false) };
 }
 
+function migrateGrudges(x: unknown): Grudges {
+  const o = obj(x);
+  const out = newGrudges();
+  for (const id of RIVAL_IDS) {
+    const g = obj(o?.[id]);
+    if (!g) continue;
+    out[id] = {
+      heat: int(g.heat, 0, CONFIG.grudge.heatMin, CONFIG.grudge.heatMax),
+      beat: int(g.beat, 0, 0, 1e6),
+      lost: int(g.lost, 0, 0, 1e6),
+      duel: bool(g.duel, false),
+      duelsWon: int(g.duelsWon, 0, 0, 1e6),
+      met: bool(g.met, false),
+      last: oneOf(g.last, MEMORIES, 'none'),
+    };
+  }
+  return out;
+}
+
 function migrateRally(x: unknown, owned: readonly CarId[]): DailyRallyState | null {
   const o = obj(x);
   if (!o || typeof o.day !== 'string' || !DAY.test(o.day)) return null;
@@ -229,14 +261,16 @@ export function migrate(raw: unknown, isMobile = false, lowEnd = false): SaveDat
   const shop = obj(o.shop);
   const daily = obj(o.daily);
   const ch = obj(o.challenge);
-  const ghosts = record(o.ghosts, (v) => (typeof v === 'string' && v.length < CONFIG.ghost.storageBudgetBytes ? v : undefined));
+  // Times and ghosts from before the tracks grew would be impossible to beat. Medals stay.
+  const sameLayout = o.layoutV === LAYOUT_VERSION;
+  const ghosts = !sameLayout ? {} : record(o.ghosts, (v) => (typeof v === 'string' && v.length < CONFIG.ghost.storageBudgetBytes ? v : undefined));
   return {
     v: 2,
     coins: int(o.coins, 0, 0, 1e9),
     ownedCars,
     setups,
     medals: record(o.medals, (v) => (MEDALS.includes(v as Medal) ? (v as Medal) : undefined)),
-    bestMs: record(o.bestMs, posNum),
+    bestMs: sameLayout ? record(o.bestMs, posNum) : {},
     ghosts,
     shop: {
       owned: strArray(shop?.owned),
@@ -261,12 +295,15 @@ export function migrate(raw: unknown, isMobile = false, lowEnd = false): SaveDat
     playCounter: int(o.playCounter, 0, 0, Number.MAX_SAFE_INTEGER),
     selectedCar: ownedCars.includes(selected) ? selected : 'comet',
     lastStage: str(o.lastStage, ''),
-    lapBestMs: record(o.lapBestMs, posNum),
+    lapBestMs: sameLayout ? record(o.lapBestMs, posNum) : {},
     dailyRally: migrateRally(o.dailyRally, ownedCars),
     hints: strArray(o.hints, 32).slice(0, 64),
     nitro: bool(o.nitro, false),
     goals: migrateGoals(o.goals),
     box: { freeDay: str(obj(o.box)?.freeDay, ''), adDay: str(obj(o.box)?.adDay, ''), opened: int(obj(o.box)?.opened, 0, 0, 1e6) },
+    grudges: migrateGrudges(o.grudges),
+    eggs: strArray(o.eggs, 32).slice(0, 64),
+    layoutV: LAYOUT_VERSION,
     // Older saves: someone with a few races behind them starts a bit higher.
     form: int(o.form, int(o.races, 0, 0, 1e9) >= CONFIG.field.form.veteranRaces ? CONFIG.field.form.veteran : CONFIG.field.form.start, CONFIG.field.form.min, CONFIG.field.form.max),
     // Older saves have no counter: every stage with a time is one race.

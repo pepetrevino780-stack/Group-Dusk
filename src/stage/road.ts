@@ -5,6 +5,7 @@ import { CONFIG } from '../config';
 import { RAPIER } from '../core/physics';
 import type { Surface } from '../types';
 import type { StageData } from './stageGen';
+import type { RoadLine } from './roadIndex';
 
 const S = CONFIG.stage;
 /** Vertices across the ribbon. */
@@ -33,11 +34,11 @@ function columns(w: number, out: Float32Array): void {
   out[3] = h + S.shoulderM;
 }
 
-export function buildRoadChunks(d: StageData): RoadChunk[] {
+export function buildRoadChunks(d: RoadLine & Pick<StageData, 'up' | 'chunkSurface'>, single = false): RoadChunk[] {
   const chunks: RoadChunk[] = [];
   const n = d.count;
   const lat = new Float32Array(ROAD_COLS);
-  const count = Math.max(1, Math.ceil(d.lengthM / S.chunkM));
+  const count = single ? 1 : Math.max(1, Math.ceil(d.lengthM / S.chunkM));
   let first = 0;
   for (let c = 0; c < count; c++) {
     let last = first;

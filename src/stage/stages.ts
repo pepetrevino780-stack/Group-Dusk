@@ -3,6 +3,8 @@
 import { hashString, hashCombine } from '../core/rng';
 import { medalTimesFromAuthor } from '../game/medals';
 import type { Biome, StageDef, Surface } from '../types';
+import { CONFIG } from '../config';
+import type { SideRoadDef } from './sideRoads';
 import { IGLOO, SAWMILL, SCORPION, corkscrew, switchbacks, type PlanPoint } from './layouts';
 
 /** A piece of a hand-made layout: an arc when turnDeg is set (+ = left), else a straight. */
@@ -51,6 +53,8 @@ export interface StageParams {
   loop?: LoopShape;
   /** Soft barrier rows (hay bales) or rock walls along one side, in metres. */
   barriers: Array<{ from: number; to: number; side: 'L' | 'R'; kind?: 'bale' | 'rock' }>;
+  /** Alternative paths (default: stage/sideRoadTable.ts). */
+  sideRoads?: readonly SideRoadDef[];
   treeDensity: number;
   tutorial: boolean;
   /** Bank multiplier (still clamped to +-8 deg). */
@@ -74,28 +78,53 @@ export interface StageParams {
  * playtesting (section 21). Loops: total time over all laps.
  */
 export const AUTHOR_MS: Record<string, number> = {
-  'forest-01': 36_500,
-  'forest-02': 50_500,
-  'forest-03': 62_000,
-  'forest-04': 57_000,
-  'forest-05': 71_000,
-  'forest-06': 59_500,
-  'desert-01': 40_000,
-  'desert-02': 58_000,
-  'desert-03': 54_500,
-  'desert-04': 67_000,
-  'desert-05': 64_500,
-  'desert-06': 63_500,
-  'snow-01': 42_500,
-  'snow-02': 75_000,
-  'snow-03': 54_000,
-  'snow-04': 60_000,
-  'snow-05': 92_500,
-  'snow-06': 53_500,
-  'loop-quarry': 94_500,
-  'loop-mesa': 91_000,
-  'loop-lake': 105_000,
-  'loop-stadium': 41_500,
+  'forest-01': 47_500,
+  'forest-02': 70_000,
+  'forest-03': 75_000,
+  'forest-04': 73_000,
+  'forest-05': 85_000,
+  'forest-06': 77_000,
+  'desert-01': 60_500,
+  'desert-02': 73_500,
+  'desert-03': 72_000,
+  'desert-04': 85_500,
+  'desert-05': 77_500,
+  'desert-06': 84_000,
+  'snow-01': 57_000,
+  'snow-02': 92_000,
+  'snow-03': 75_000,
+  'snow-04': 80_000,
+  'snow-05': 111_500,
+  'snow-06': 68_500,
+  'loop-quarry': 132_500,
+  'loop-mesa': 136_500,
+  'loop-lake': 142_500,
+  'loop-stadium': 49_500,
+};
+
+/** Jump lips (m, full size): only where the landing is straight. Found by `npm run probe -- sideroads`;
+ *  stages not listed keep the jumps of their draft. */
+const JUMPS: Readonly<Record<string, readonly number[]>> = {
+  'forest-05': [],
+  'forest-02': [190, 850, 1955],
+  'forest-03': [360, 1435, 1925],
+  'forest-06': [1010, 1720],
+  'forest-04': [785, 1070],
+  'desert-01': [645, 930, 1675],
+  'desert-02': [260, 1460, 1980],
+  'desert-03': [190, 1920],
+  'desert-06': [375, 665, 1190],
+  'desert-04': [1255, 1550, 1955, 2355],
+  'snow-01': [310, 1570],
+  'snow-05': [],
+  'snow-02': [1045, 1660],
+  'snow-03': [240, 1050, 2015],
+  'snow-06': [760, 1380],
+  'snow-04': [200, 715, 1965],
+  'loop-quarry': [795, 1275],
+  'loop-mesa': [650, 1375],
+  'loop-lake': [585, 1145],
+  'loop-stadium': [],
 };
 
 const TIER: Record<Biome, 1 | 2 | 3> = { forest: 1, desert: 2, snow: 3 };
@@ -151,7 +180,8 @@ function ladder(): Piece[] {
   return out;
 }
 
-export const STAGES: readonly StageParams[] = [
+/** The stages at drawing-board size; every distance in here is before enlarging. */
+const DRAFTS: readonly StageParams[] = [
   // ---------------- forest ----------------
   {
     def: def('forest-01', 'forest', 990, { guaranteedBronze: true }),
@@ -558,6 +588,26 @@ export const STAGES: readonly StageParams[] = [
     character: 'Challenge duels',
   },
 ];
+
+/** Same layout, bigger world: longer, wider, with rounder corners. */
+export function enlarge(p: StageParams): StageParams {
+  const { length: L, width: W, height: H } = CONFIG.stageScale;
+  const seg = p.walk?.segmentM ?? CONFIG.stage.segmentM;
+  return {
+    ...p,
+    def: { ...p.def, lengthM: Math.round(p.def.lengthM * L) },
+    targetS: Math.round((p.targetS * 1.25) / 5) * 5,
+    widthM: p.widthM * W,
+    narrow: p.narrow.map((n) => ({ ...n, widthM: n.widthM * W })),
+    jumps: [...(JUMPS[p.def.id] ?? p.jumps.map((j) => Math.round(j * L)))],
+    barriers: p.barriers.map((b) => ({ ...b, from: b.from * L, to: b.to * L })),
+    walk: { ...p.walk, segmentM: [seg[0] * L, seg[1] * L], heightMaxM: (p.walk?.heightMaxM ?? CONFIG.stage.heightMaxM) * H },
+    ...(p.script ? { script: p.script.map((q) => ({ ...q, len: q.len * L, dh: (q.dh ?? 0) * H })) } : {}),
+    ...(p.plan ? { plan: p.plan.map(([e, n, h]): PlanPoint => [e * L, n * L, h * H]) } : {}),
+  };
+}
+
+export const STAGES: readonly StageParams[] = DRAFTS.map(enlarge);
 
 /** Career stages run in the three regions, point to point or laps; 'loop-' circuits are Time Attack / Challenge. */
 export const isCareer = (s: StageParams): boolean => !s.def.id.startsWith('loop-');

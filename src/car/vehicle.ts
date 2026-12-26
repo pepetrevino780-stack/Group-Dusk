@@ -434,6 +434,17 @@ export class Vehicle {
       this.addTorque(_tmp);
     }
 
+    // Help in the air: the car levels itself and stops tumbling, so it lands on its wheels.
+    if (easy && grounded === 0) {
+      const av = body.angvel(_rapVec2);
+      // Turn that brings the car's up axis back to vertical (up x worldUp)
+      _tmp.set(-_up.z * E.airLevel - av.x * E.airDamp, -av.y * E.airDamp * 0.35, _up.x * E.airLevel - av.z * E.airDamp).multiplyScalar(this.massKg);
+      this.addTorque(_tmp);
+      // Steering bends the flight, so a crooked take-off can be saved.
+      _tmp.set(_right.x, 0, _right.z).multiplyScalar(input.steer * E.airSteer * this.massKg * clamp(absV / 20, 0, 1));
+      this.addForce(_tmp);
+    }
+
     // Auto-right
     if (_up.y < H.autoRightUpDot && absV < H.autoRightMaxSpeed) {
       this.upsideDownTime += dt;

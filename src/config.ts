@@ -5,7 +5,7 @@ export const CONFIG = {
     step: 1 / 60,
     gravity: -9.81,
     /** Bumped when vehicle/physics behaviour changes; ghosts from older versions are "legacy". */
-    version: 3, // 3: held drifts; 2: easier handling, nitro, faster reverse
+    version: 4, // 4: bigger stages, steering help; 3: held drifts; 2: easier handling, nitro, faster reverse
   },
   loop: {
     maxFrameS: 0.25, // clamp after tab switch (spiral-of-death guard)
@@ -65,6 +65,22 @@ export const CONFIG = {
     handbrakeGripMul: 0.95,
     slideYawMul: 1.35, // the nose swings round faster in a handbrake slide
     offroadGrip: 1.12,
+    airLevel: 16, // N*m per kg: brings the car level in the air...
+    airSteer: 11, // m/s^2 sideways at full lock in the air
+    airDamp: 5, // ...without swinging past
+  },
+  /** Steering help (game/steerHelp.ts). */
+  steerHelp: {
+    aheadM: 6, // aims this far ahead...
+    aheadS: 0.42, // ...plus this many seconds
+    edgeM: 1.6, // brings the car back this far inside the road edge
+    idle: 0.85, // share of the work it does with no key pressed
+    idleBelow: 0.3,
+    against: 0.62, // steering away from the road's direction at speed: calmer
+    againstMs: [12, 30],
+    blend: 0.5, // while steering the same way as the road
+    minSpeed: 5,
+    leaveM: -1.2, // main road edge distance from which a side road takes over
   },
   /** Drift: handbrake + steering starts a held slide (Easy handling). Steering then sets its angle
    *  and how tight it turns; straightening up ends it with a kick of speed. */
@@ -444,7 +460,7 @@ export const CONFIG = {
   },
   analytics: { forceMediumN: 500_000, forceHeavyN: 1_200_000 },
   input: {
-    steerRampUp: 4, // /s
+    steerRampUp: 3.6, // /s
     steerReturn: 6, // /s
     deadzone: 0.15,
   },
@@ -551,8 +567,8 @@ export const CONFIG = {
     controlPoints: [12, 30],
     clearanceM: 20, // centerline must not come within width + this of itself
     maxAttempts: 60,
-    startStraightM: 70,
-    finishStraightM: 50,
+    startStraightM: 98,
+    finishStraightM: 70,
     spawnS: 6, // car spawn distance along the centerline
     spawnLift: 1.0, // chassis origin above the road surface at spawn
     startLineS: 14,
@@ -573,9 +589,33 @@ export const CONFIG = {
     jumpMaxBaseGrade: 0.03,
     killBelowM: 12, // respawn if the car is this far under the lowest terrain point
   },
+  /** Every stage is laid out at its drawing-board size and enlarged by this (stage/stages.ts). */
+  stageScale: { length: 1.4, width: 1.45, height: 1.15 },
+  /** Alternative paths (stage/sideRoads.ts). */
+  sideRoads: {
+    widthM: 7,
+    handle: 0.38, // how early a short cut turns off
+    ramp: 0.36, // share of a loop used to swing out (and back)
+    blendM: 12,
+    clearGroundM: 0.07, // the ground stays at least this far below a path
+    sinkM: 0.04, // under the main road where they overlap
+    jumpMul: 1.25,
+    minRadiusM: 15,
+    maxGrade: 0.15,
+    maxOffM: 48,
+    maxSkipM: 60,
+    minIslandM: 8,
+    clearOtherM: 26,
+    signScale: 1.45,
+    signM: 4.4, // the fork sign stands where the two roads are this far apart
+  },
+  /** Hidden finds (stage/eggs.ts). */
+  eggs: { offM: 4.2, radiusM: 9.5, clearM: 7, scale: 1.15, coins: 150, allCoins: 1500 },
+  /** Sponsor boards beside the road (stage/extrasVisual.ts), knocked flat by cars. */
+  boards: { lenM: 4.6, heightM: 0.86, edgeM: 3.6, hitM: 1.3 },
   terrain: {
     cellM: 4,
-    maxCells: 300, // per side; cell size grows for very large stages
+    maxCells: 380, // per side; cell size grows for very large stages
     marginM: 120,
     noiseScaleM: 190,
     noiseAmpM: 16,
@@ -594,14 +634,14 @@ export const CONFIG = {
   },
   trees: {
     poissonR: { forest: 7.5, desert: 22, snow: 9 },
-    clearRoadM: 4, // reject within road half-width + this
-    corridorM: 130, // only scatter this far from the road (fog hides the rest)
-    colliderFromEdgeM: 12, // trees nearer than this to the road edge get cylinder colliders
+    clearRoadM: 6.5, // reject within road half-width + this
+    corridorM: 98, // only scatter this far from the road (fog hides the rest)
+    colliderFromEdgeM: 14, // trees nearer than this to the road edge get cylinder colliders
     trunkRadius: 0.35,
     trunkHeight: 2.2,
     scale: [0.8, 1.5],
     sinkM: 0.15, // trunks start slightly below the ground
-    chunkM: 200, // one InstancedMesh per tree type per chunk of this size
+    chunkM: 120, // one InstancedMesh per tree type per chunk of this size
     candidates: 24, // Bridson attempts per active point
     seedEveryM: 40, // Poisson seeds along both sides of the road
   },
@@ -626,7 +666,7 @@ export const CONFIG = {
     seedSalt: 0x70c4,
   },
   gates: {
-    spacingM: 250,
+    spacingM: 300,
     min: 3,
     max: 10,
     sensorHalfX: 1.2,
@@ -646,12 +686,14 @@ export const CONFIG = {
       tarmac: { base: 0x4a4458, track: 0x3a3548, speck: 0x6a6478 },
       snow: { base: 0xdfe4f8, track: 0xb8c0e0, speck: 0xffffff },
     },
+    /** Alternative paths: a shade apart from the main road. */
+    sideTint: { gravel: 0xd8b8a0, tarmac: 0xd0c8d8, snow: 0xc4ccec },
     shoulderShade: 0.62, // vertex colour at the outer shoulder edge
     roadTexPx: [64, 256],
     bale: 0xe0b85a,
   },
   tutorial: {
-    steerAtM: 120, // step 2 trigger (first gentle bend)
+    steerAtM: 165, // step 2 trigger (first gentle bend)
     noteLeadM: 70, // step 3: ~2.5 s before the first note at tutorial speed
     jumpLeadM: 60,
     jumpPassM: 40,
@@ -776,8 +818,8 @@ export const CONFIG = {
     rallyStages: 3,
     freeRepairs: 1,
     adRepairs: 1,
-    lengthM: [1100, 1500],
-    rallyLengthM: [900, 1300],
+    lengthM: [1500, 2100],
+    rallyLengthM: [1250, 1800],
     /** Author time = simulated profile time x this (calibrated against the autopilot). */
     authorFromSimMul: 1.0,
   },
@@ -814,7 +856,7 @@ export const CONFIG = {
   /** Grids (game/field.ts). */
   field: {
     career: { high: 5, low: 3 }, // rivals on a Career stage, by quality
-    careerPace: [0.86, 0.96], // slowest .. fastest rival, grip use of the player's car
+    careerPace: [0.92, 1.0], // slowest .. fastest rival, grip use of the player's car
     careerPacePerTier: 0.015,
     challengeCars: [4, 5, 6, 6, 8], // cars on the grid per tier, player included
     challengeLowMax: 5,
@@ -824,6 +866,32 @@ export const CONFIG = {
     form: { start: -2, veteran: 1, veteranRaces: 5, min: -3, max: 6, pace: 0.03 },
     rowM: 7,
   },
+  /** Rivals who remember (game/grudge.ts). */
+  grudge: {
+    fromRaces: 1, // finishes before Roxy and Silas turn up
+    heatMin: -3,
+    heatMax: 5,
+    respectAt: -2,
+    revengeAt: 3,
+    hitHeat: 1, // per hard knock (at most two count)
+    stealHeat: 2,
+    pacePerHeat: 0.012,
+    duelBeats: 3, // finishes ahead of one of them until they want a duel
+    duelAgainBeats: 5,
+    duelHeat: 4,
+    duelPace: 0.03,
+    duelCoins: 300,
+    knockN: 260_000, // contact force of a hard knock
+    knockM: 5.4,
+    knockGapS: 2.5,
+    stealS: 9, // passed for the win this close to the end
+    leanM: 1.1, // out for revenge: moves this far toward you alongside...
+    leanS: 1.1, // ...for this long...
+    leanEveryS: 4.5, // ...this often
+    leanReachM: 6,
+  },
+  /** Names over the cars. */
+  nameTags: { nearM: 5, farM: 62, liftM: 1.45 },
   /** Slipstream: tuck in behind a rival for a tow. */
   draft: { minM: 3.5, maxM: 22, widthM: 1.7, minSpeed: 17, rise: 1.6, fall: 2.5, dragCut: 0.85, engineAdd: 0.14, vmaxAdd: 0.05 },
   /** Sense of speed. */

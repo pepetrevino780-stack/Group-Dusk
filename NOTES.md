@@ -941,3 +941,23 @@ rays use membership CAR / filter WORLD.
 - `save.form` (-3..6): a Career win makes the grid one step (3% grip) faster, the lower half one slower.
 - `npm run probe -- rivals` (HEAT = form) races three stand-in drivers on eight stages. Before -> form -2:
   last rival +6.0 -> +2.2 s behind the middling one, someone within 25 m 81 -> 92% of the race.
+
+## Bigger world, side roads, grudges (25 Dec)
+
+- `STAGES = DRAFTS.map(enlarge)`: every draft is 1.4x longer and 1.45x wider (`CONFIG.stageScale`); daily stages
+  match. Jump lips are in `JUMPS` (straight landings only). Times and ghosts from the old size are dropped
+  once (`save.layoutV`), medals stay. Author times re-measured. `physics.version` 4.
+- **Alternative paths**: `stage/sideRoads.ts` (geometry, ground, limits), `sideRoadTable.ts` (62 of them, chosen by
+  `npm run probe -- sideroads`), always between two checkpoints. `npm run probe -- poke` looks for ground
+  showing through; `SIDES=1 npm run probe -- help` drives every one. Rivals stay on the main road.
+- **Steering help** (`game/steerHelp.ts`, Settings > STEERING HELP, Easy handling only): follows the road with the
+  keys released, trims while steering with the road, never helps in drifts. Easy cars level themselves
+  and can steer in the air. `npm run probe -- help`: a late, keys-only driver over 22 stages.
+- **Hidden finds**: `stage/eggs.ts` (9), drawn in `extrasVisual.ts` with the fork signs and sponsor boards.
+- **Rivals who remember**: `game/grudge.ts` (heat -3..5, lines, portraits, duels), `field.ts addGrudges`, in the race
+  `session.ts watchRivals / lean / greet`, `ui/rivalHud.ts`. Career pace raised for the wider roads.
+
+### After full launch (owner's decision, 25 Dec)
+- Online races
+- Track editor
+- The other three named rivals, if the first two prove fun

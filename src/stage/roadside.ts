@@ -5,6 +5,7 @@ import { CONFIG } from '../config';
 import { Rng } from '../core/rng';
 import type { StagePhysics } from './stagePhysics';
 import { makeRoadHit } from './roadIndex';
+import { sideEdge } from './sideRoads';
 import { terrainHeightAt } from './terrain';
 
 const R = CONFIG.roadside;
@@ -62,7 +63,7 @@ export function buildRoadside(st: StagePhysics): Roadside {
     const h = Math.hypot(d.right[k] ?? 0, d.right[k + 2] ?? 1) || 1;
     const x = (d.pos[k] ?? 0) + ((d.right[k] ?? 0) / h) * lat;
     const z = (d.pos[k + 2] ?? 0) + ((d.right[k + 2] ?? 1) / h) * lat;
-    if (!st.index.nearest(x, z, 40, hit) || hit.dist - hit.width / 2 < clear) return null;
+    if (!st.index.nearest(x, z, 40, hit) || Math.min(hit.dist - hit.width / 2, sideEdge(st.sides, x, z, 20)) < clear) return null;
     return [x, terrainHeightAt(st.terrain, x, z), z];
   };
   const treeNear = (x: number, z: number, r: number): boolean => {

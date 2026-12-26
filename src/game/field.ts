@@ -6,6 +6,7 @@ import { KIT_PARTS, KIT_SLOTS } from '../car/kit';
 import { CAR_IDS, type CarId, type CarKit, type CarLook, type TyreType } from '../types';
 import { defaultSetup } from '../car/setup';
 import type { Rival } from './challenge';
+import { RIVALS, attitude, type RivalId } from './grudge';
 import type { CarSetup } from '../types';
 
 const F = CONFIG.field;
@@ -34,6 +35,8 @@ export interface FieldEntry {
   setup: CarSetup;
   gripUse: number;
   seed: number;
+  /** One of the two rivals who remember you, and how angry. */
+  grudge?: { id: RivalId; heat: number };
   /** Eases off / catches up to stay in the race (never the named rival). */
   rubber: boolean;
 }
@@ -106,5 +109,37 @@ export function buildField(o: FieldOptions): FieldEntry[] {
       rubber: true,
     });
   }
+  return out;
+}
+
+/** Roxy or Silas, ready to race. pace: the grid's slowest and fastest. */
+export function grudgeEntry(id: RivalId, heat: number, o: Pick<FieldOptions, 'key' | 'pace' | 'reference' | 'tyre'>, extra = 0): FieldEntry {
+  const r = RIVALS[id];
+  const a = attitude(r, heat);
+  const c = CONFIG.cars[r.carId];
+  const ref = CONFIG.cars[o.reference];
+  const pace = o.pace[0] + (o.pace[1] - o.pace[0]) * r.pace + a.pace + extra;
+  const stock = defaultSetup(r.carId);
+  return {
+    rival: { name: r.name, carId: r.carId, personality: { ...r.personality, aggression: a.aggression } },
+    setup: { ...stock, tyre: o.tyre, look: { ...stock.look, primary: r.look.primary, secondary: r.look.secondary, liveryId: r.look.livery, rimId: r.look.rim, rimColor: r.look.rimColor, raceNumber: r.number, kit: r.look.kit } },
+    gripUse: Math.min(F.maxGripUse, (pace * ref.baseGrip * ref.gravelMul) / (c.baseGrip * c.gravelMul)),
+    seed: hashString(`grudge-${id}-${o.key}`),
+    rubber: true,
+    grudge: { id, heat },
+  };
+}
+
+/** Puts the two of them on a Career grid. Whoever is out for revenge starts right next to you. */
+export function addGrudges(field: FieldEntry[], heats: Readonly<Record<RivalId, number>>, o: Pick<FieldOptions, 'key' | 'pace' | 'reference' | 'tyre'>): FieldEntry[] {
+  if (field.length < 3) return field;
+  const out = field.slice(0, field.length - 2);
+  const silas = grudgeEntry('silas', heats.silas, o);
+  const roxy = grudgeEntry('roxy', heats.roxy, o);
+  const hunts = (e: FieldEntry): boolean => e.grudge !== undefined && attitude(RIVALS[e.grudge.id], e.grudge.heat).hunts;
+  if (hunts(silas)) out.push(silas);
+  else out.unshift(silas);
+  if (hunts(roxy)) out.push(roxy);
+  else out.splice(Math.min(2, out.length), 0, roxy);
   return out;
 }

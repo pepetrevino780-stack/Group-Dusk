@@ -10,13 +10,17 @@ import { buildRoadChunks, createRoadColliders, type RoadChunk } from './road';
 import { RoadIndex } from './roadIndex';
 import { generateStage, poseAtSample, type StageData } from './stageGen';
 import type { StageParams } from './stages';
-import { buildTerrain, createTerrainCollider, type TerrainData } from './terrain';
+import { blendEdges, buildTerrain, createTerrainCollider, type TerrainData } from './terrain';
+import { buildSideRoad, stampSideRoads, type SideRoad } from './sideRoads';
+import { SIDE_ROADS } from './sideRoadTable';
 
 export interface StagePhysics {
   data: StageData;
   index: RoadIndex;
   terrain: TerrainData;
   road: RoadChunk[];
+  /** Alternative paths. */
+  sides: SideRoad[];
   trees: TreeSet;
   bales: Box[];
   rocks: Box[];
@@ -39,8 +43,11 @@ export function generateStageGeometry(params: StageParams): Omit<StagePhysics, '
   const index = new RoadIndex(data);
   const seed = params.def.seed;
   const terrain = buildTerrain(data, index, seed);
+  const { near, far } = blendEdges(terrain.cell);
+  const sides = (params.sideRoads ?? SIDE_ROADS[params.def.id] ?? []).map((s) => buildSideRoad(data, index, s, near));
+  stampSideRoads(terrain, index, sides, near, far);
   const road = buildRoadChunks(data);
-  const trees = scatterTrees(data, index, terrain, seed);
+  const trees = scatterTrees(data, index, terrain, seed, sides);
   const bales = placeBales(data, index);
   const rocks = placeRocks(data, index);
   const lift = CONFIG.gates.respawnLift;
@@ -50,6 +57,7 @@ export function generateStageGeometry(params: StageParams): Omit<StagePhysics, '
     index,
     terrain,
     road,
+    sides,
     trees,
     bales,
     rocks,
@@ -63,6 +71,7 @@ export function generateStageGeometry(params: StageParams): Omit<StagePhysics, '
         terrain.heights,
         ...road.map((r) => r.positions),
         ...road.map((r) => r.indices),
+        ...sides.map((s) => s.chunk.positions),
         trees.pos,
         trees.scale,
       ),
@@ -82,6 +91,8 @@ export function buildStagePhysics(pw: PhysicsWorld, params: StageParams): StageP
   pw.surfaces.set(terrainCol.handle, surface0, true);
   const roadCols = createRoadColliders(world, g.road, body, COLLISION.world);
   roadCols.forEach((c, i) => pw.surfaces.set(c.handle, g.road[i]?.surface ?? surface0));
+  const sideCols = createRoadColliders(world, g.sides.map((s) => s.chunk), body, COLLISION.world);
+  sideCols.forEach((c, i) => pw.surfaces.set(c.handle, g.sides[i]?.chunk.surface ?? surface0));
   // Tree trunks near the road: static cylinders.
   const T = CONFIG.trees;
   for (let i = 0; i < g.trees.count; i++) {
@@ -108,7 +119,7 @@ export function buildStagePhysics(pw: PhysicsWorld, params: StageParams): StageP
   const gateSensors = createGateSensors(world, g.data, body);
   const gateByHandle = new Map<number, number>();
   for (const s of gateSensors) gateByHandle.set(s.handle, s.gate);
-  const handles = [terrainCol.handle, ...roadCols.map((c) => c.handle)];
+  const handles = [terrainCol.handle, ...roadCols.map((c) => c.handle), ...sideCols.map((c) => c.handle)];
   return {
     ...g,
     gateSensors,

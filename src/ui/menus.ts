@@ -1,6 +1,8 @@
 // Menu screens (section 19): main menu, first run, career (biomes + medal grid), time attack
 // (+ ghost picker), daily (record + rally), challenge (ladder + race card), settings.
 // Garage and shop live in garage.ts (re-exported here).
+import { EGG_COUNT } from '../stage/eggs';
+import { RIVALS, RIVAL_IDS } from '../game/grudge';
 import './screens.css';
 import { CONFIG } from '../config';
 import { CAR_IDS, type Biome } from '../types';
@@ -102,6 +104,7 @@ export function mainMenu(app: App): Screen {
         const b = button(col, `CONTINUE: ${cont.params.name.toUpperCase()}`, () => void app.drive(cont), { cls: 'big' });
         b.dataset['autofocus'] = '';
       }
+      for (const id of RIVAL_IDS) if (s.grudges[id].duel) button(col, `DUEL: ${RIVALS[id].name.toUpperCase()} IS WAITING`, () => app.preStage(app.duelPlan(id)), { cls: 'duel' });
       const career = button(col, 'CAREER', () => app.router.show(careerBiomes(app)), { alt: cont !== null });
       if (!cont) career.dataset['autofocus'] = '';
       button(col, 'DAILY', () => app.router.show(daily(app)), { alt: true });
@@ -111,7 +114,7 @@ export function mainMenu(app: App): Screen {
       button(col, goal && s.coins >= carPrice(goal) ? 'GARAGE · NEW CAR READY' : 'GARAGE', () => void openGarage(app, 'cars'), { alt: true });
       button(col, 'SHOP', () => void openShop(app, 'featured'), { alt: true });
       button(col, 'SETTINGS', () => app.router.show(settings(app, () => app.showMain(), false)), { alt: true });
-      h('div', 'muted small', `${medalPoints(s.medals)} medals · ${s.ownedCars.length}/${CAR_IDS.length} cars`, col);
+      h('div', 'muted small', `${medalPoints(s.medals)} medals · ${s.ownedCars.length}/${CAR_IDS.length} cars · ${s.eggs.length}/${EGG_COUNT} secrets`, col);
       todayPanel(app, root);
     },
     exit() {},
@@ -545,6 +548,7 @@ export function settings(app: App, onBack: () => void, modal: boolean): Screen {
       // Racing
       const rac = section('RACING');
       toggle(rac, { label: 'RIVALS IN CAREER', get: () => st.rivals, set: (v) => (st.rivals = v) });
+      choice(rac, 'STEERING HELP', ['on', 'off'] as const, () => (st.steerHelp ? 'on' : 'off'), (v) => (st.steerHelp = v === 'on'), { on: 'ON', off: 'OFF' });
       choice(rac, 'HANDLING', ['easy', 'sport'] as const, () => st.handling, (v) => (st.handling = v), { easy: 'EASY', sport: 'SPORT' });
       choice(rac, 'RACING LINE', ['auto', 'on', 'off'] as const, () => st.raceLine, (v) => (st.raceLine = v), { auto: 'FIRST STAGES', on: 'ALWAYS', off: 'OFF' });
       // Units

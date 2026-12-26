@@ -15,13 +15,15 @@ import { carPrice, nextCar, stageUnlockedById } from '../game/progression';
 import { progressView } from '../game/results';
 import { performanceClass, performanceRating } from '../game/economy';
 import { upgradeMultipliers } from '../car/upgrades';
-import { shopItem } from '../game/shop';
+import { isOwned, shopItem } from '../game/shop';
 import type { Screen } from './router';
 import { button, h, medalIcon } from './dom';
 import * as menus from './menus';
 import { boxReady, type Goal } from '../game/rewards';
 import { contractText } from '../game/contracts';
 import type { ReplayCam } from '../game/replay';
+import { MOOD_TEXT, RIVALS, RIVAL_IDS, lineAfter, lineBefore, moodOf, portrait, type RivalId } from '../game/grudge';
+import { EGGS, EGG_COUNT } from '../stage/eggs';
 
 const ORDINAL = ['1ST', '2ND', '3RD'];
 const MEDAL_LABEL: Record<string, string> = { none: 'NO MEDAL', bronze: 'BRONZE', silver: 'SILVER', gold: 'GOLD', author: 'AUTHOR' };
@@ -46,6 +48,20 @@ function surfaceShares(plan: DrivePlan): Record<TyreType, number> {
   return out;
 }
 
+/** Face, mood and a line of one of the two rivals who remember you. */
+function rivalCard(app: App, parent: HTMLElement, id: RivalId, text: string): HTMLElement {
+  const r = RIVALS[id];
+  const g = app.save.data.grudges[id];
+  const c = h('div', 'rcard', '', parent);
+  c.style.setProperty('--c', r.color);
+  h('div', 'face', '', c).innerHTML = portrait(id, moodOf(g.heat));
+  const t = h('div', 'txt', '', c);
+  h('b', '', r.name.toUpperCase(), t);
+  h('span', 'mood', `${MOOD_TEXT[moodOf(g.heat)]} · BEATEN ${g.beat}×`, t);
+  h('q', '', text, t);
+  return t;
+}
+
 // ---------------------------------------------------------------- Pre-stage
 
 export function preStage(app: App, plan: DrivePlan): Screen {
@@ -55,7 +71,7 @@ export function preStage(app: App, plan: DrivePlan): Screen {
       const p = plan.params;
       const s = app.save.data;
       const daily = plan.mode === 'dailyRally' || plan.mode === 'dailyRecord';
-      const panel = menus.page(root, app, daily ? p.name.toUpperCase() : `${MODE_LABEL[plan.mode]} — ${p.name.toUpperCase()}`, () => this.back());
+      const panel = menus.page(root, app, daily ? p.name.toUpperCase() : `${plan.duel ? 'DUEL' : MODE_LABEL[plan.mode]} — ${p.name.toUpperCase()}`, () => this.back());
       const info = h('div', 'gd-row info', '', panel);
       h('span', 'chip', `${p.def.biome.toUpperCase()}`, info);
       h('span', 'chip', p.surfaceLabel.toUpperCase(), info);
@@ -81,6 +97,20 @@ export function preStage(app: App, plan: DrivePlan): Screen {
         const best = plan.mode === 'dailyRecord' ? s.daily.bestMs[p.def.id] : s.bestMs[p.def.id];
         if (best !== undefined) h('div', 'muted', `YOUR BEST ${formatTime(best)}`, panel);
       }
+      if (plan.duel) {
+        const r = RIVALS[plan.duel];
+        h('h3', '', `DUEL: YOU AGAINST ${r.name.toUpperCase()}`, panel);
+        const row = h('div', 'rivals2', '', panel);
+        rivalCard(app, row, plan.duel, lineBefore(plan.duel, s.grudges[plan.duel], s.races));
+        h('p', 'muted small', `${r.about} Finish first and win ${isOwned(s.shop, r.prize) ? '' : `the ${shopItem(r.prize)?.name ?? ''} livery and `}◆ ${CONFIG.grudge.duelCoins}.`, panel);
+      } else if (plan.mode === 'career' && !plan.tutorial && app.settings.rivals && s.races >= CONFIG.grudge.fromRaces) {
+        const row = h('div', 'rivals2', '', panel);
+        for (const id of RIVAL_IDS) {
+          const t = rivalCard(app, row, id, lineBefore(id, s.grudges[id], s.races));
+          if (s.grudges[id].duel) button(t, 'DUEL NOW', () => app.preStage(app.duelPlan(id)));
+        }
+      }
+      if (plan.mode === 'career' && EGGS[p.def.id]) h('div', 'muted small', s.eggs.includes(p.def.id) ? `SECRET FOUND: ${EGGS[p.def.id]?.name ?? ''}` : `Something odd is hidden near this stage. (${s.eggs.length}/${EGG_COUNT} secrets)`, panel);
       // Sponsor contracts (section 13.8)
       if (plan.contracts.length > 0) {
         h('h3', '', 'SPONSOR CONTRACTS', panel);
@@ -117,7 +147,7 @@ export function preStage(app: App, plan: DrivePlan): Screen {
       const hint = h('div', 'muted small', '', panel);
       const shares = surfaceShares(plan);
       const best = SURFACES.reduce((a, b) => (shares[b] > shares[a] ? b : a), 'gravel' as TyreType);
-      const btns = h('div', 'gd-row btns', '', panel);
+      const btns = h('div', 'gd-row btns stick', '', panel);
       const drive = button(btns, 'DRIVE', () => {
         if (!plan.tyreLocked && !plan.testDrive && plan.mode !== 'dailyRecord') {
           const st = s.setups[plan.setup.carId];
@@ -233,6 +263,7 @@ export function finishScreen(app: App, plan: DrivePlan, r: RaceResult, a: Applie
       let title = `${plan.params.name.toUpperCase()} — FINISH`;
       if (plan.mode === 'challenge') title = r.won ? 'RACE WON' : 'RACE LOST';
       if (plan.mode === 'dailyRally' && s.dailyRally) title = `RALLY STAGE ${s.dailyRally.stage}/${CONFIG.daily.rallyStages}`;
+      if (plan.duel) title = r.won ? 'DUEL WON' : 'DUEL LOST';
       if (plan.testDrive) title = `TEST DRIVE — ${app.carName(plan.setup.carId).toUpperCase()}`;
       h('h2', plan.mode === 'challenge' ? (r.won ? 'won' : 'lost') : '', title, p);
       h('div', 'ftime', formatTime(r.timeMs), p);
@@ -243,6 +274,18 @@ export function finishScreen(app: App, plan: DrivePlan, r: RaceResult, a: Applie
         const m = h('div', `medal medal-${a.medal}`, '', p);
         h('i', '', '', m);
         h('span', '', MEDAL_LABEL[a.medal] ?? '', m);
+      }
+      // The two who remember: how they took it
+      if (a && r.grudges.length > 0) {
+        const row = h('div', 'rivals2', '', p);
+        for (const e of r.grudges) {
+          const g = s.grudges[e.id];
+          const t = rivalCard(app, row, e.id, lineAfter(e.id, g, s.races));
+          if (g.duel) button(t, plan.duel ? 'DUEL AGAIN' : 'ACCEPT DUEL', () => {
+            app.leaveRace(false);
+            app.preStage(app.duelPlan(e.id));
+          });
+        }
       }
       // Laps (loops)
       if (r.lapMs.length > 0) {
@@ -310,6 +353,7 @@ export function finishScreen(app: App, plan: DrivePlan, r: RaceResult, a: Applie
         for (const g of goals) h('div', 'fnew goal-done', `✓ GOAL: ${g.text.toUpperCase()}  +◆ ${g.coins}`, p);
         if (goals.length > 0 && boxReady(s, app.day) === 'goals') h('div', 'fnew goal-done', 'ALL 3 GOALS DONE: A MYSTERY BOX IS WAITING IN THE MENU', p);
         for (const c of a.newCars) h('div', 'fnew', `YOU CAN NOW BUY: ${app.carName(c).toUpperCase()}`, p);
+        if (a.egg) h('div', 'fnew secret', `SECRET FOUND: ${EGGS[plan.params.def.id]?.name ?? ''} (${s.eggs.length}/${EGG_COUNT})`, p);
         if (a.rewardItem) h('div', 'fnew', `REWARD: ${(shopItem(a.rewardItem)?.name ?? a.rewardItem).toUpperCase()}`, p);
         if (a.tierCompleted !== null) h('div', 'fnew', `TIER ${a.tierCompleted} COMPLETE: ${TIERS[a.tierCompleted - 1]?.name.toUpperCase() ?? ''}`, p);
       }

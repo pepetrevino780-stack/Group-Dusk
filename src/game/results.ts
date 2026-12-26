@@ -9,6 +9,7 @@ import { newlyAffordable, type ProgressView } from './progression';
 import { completeRallyStage, dailyRallyBestKey, rallyFinished, type CarDamageSnapshot } from './daily';
 import { recordResult } from './challenge';
 import { grantEarned } from './shop';
+import { collectEgg } from '../stage/eggs';
 import { contractBonus, contractMet, type Contract } from './contracts';
 import { driftCoins } from './driftScore';
 import { cleanRun, leadCoins, type RunStats } from './runStats';
@@ -31,6 +32,8 @@ export interface AppliedResult {
   /** Challenge only. */
   won: boolean | null;
   rewardItem: string | null;
+  /** A hidden find was collected on this run. */
+  egg: boolean;
   tierCompleted: number | null;
   /** Daily Rally only: rally total after this stage, and whether the rally is complete. */
   rallyTotalMs: number | null;
@@ -62,6 +65,7 @@ function base(): AppliedResult {
     newCars: [],
     won: null,
     rewardItem: null,
+    egg: false,
     tierCompleted: null,
     rallyTotalMs: null,
     rallyDone: false,
@@ -74,6 +78,22 @@ function pay(s: SaveData, r: AppliedResult, label: string, coins: number): void 
   s.coins = addCoins(s.coins, coins);
   r.coins += coins;
   r.coinLines.push({ label, coins });
+}
+
+/** Won a duel: their colours the first time, coins every time. */
+export function payDuel(s: SaveData, r: AppliedResult, prize: string): void {
+  pay(s, r, 'DUEL', CONFIG.grudge.duelCoins);
+  if (grantEarned(s.shop, prize)) r.rewardItem = prize;
+  noteCars(s, r);
+}
+
+/** The hidden find of this stage. */
+export function applyEgg(s: SaveData, r: AppliedResult, stageId: string): void {
+  const coins = collectEgg(s, stageId);
+  if (coins <= 0) return;
+  r.egg = true;
+  pay(s, r, 'SECRET', coins);
+  noteCars(s, r);
 }
 
 /** Cars this result made affordable (the finish screen says so). */
