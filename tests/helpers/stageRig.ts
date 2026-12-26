@@ -11,7 +11,7 @@ import type { AutoDriver } from '../../src/game/ai/driver';
 import { bestTyre, makeAutoDriver, planDriver } from '../../src/game/ai/aiSetup';
 import type { Personality } from '../../src/game/challenge';
 import { terrainHeightAt } from '../../src/stage/terrain';
-import type { CarId } from '../../src/types';
+import type { CarId, InputState } from '../../src/types';
 
 const A = CONFIG.ai;
 
@@ -21,6 +21,7 @@ export interface StageRig {
   vehicle: Vehicle;
   race: RaceState;
   driver: AutoDriver;
+  input: InputState;
   /** Lowest (chassis y - terrain y) seen. */
   minAboveTerrain: number;
   /** Respawns since the last restart (stuck, off-track, auto-right, fall-through). */
@@ -42,6 +43,8 @@ export interface RigOptions {
   lineBias?: number;
   personality?: Personality;
   seed?: number;
+  /** Handling of the car: rivals in the game always drive the easy one. */
+  easy?: boolean;
 }
 
 const noop = (): void => {};
@@ -54,7 +57,7 @@ export async function makeStageRig(stageId: string, o: RigOptions = {}): Promise
   const carId = o.carId ?? 'comet';
   const d = stage.data;
   const setup = { ...defaultSetup(carId), tyre: bestTyre(d) };
-  const vehicle = new Vehicle({ world: pw.world, surfaces: pw.surfaces, setup, spawn: stage.spawn, stageGripMul: params.gripMul ?? 1 });
+  const vehicle = new Vehicle({ world: pw.world, surfaces: pw.surfaces, setup, spawn: stage.spawn, easy: o.easy ?? true, stageGripMul: params.gripMul ?? 1 });
   const race = new RaceState(stage, 0, CONFIG.race.aiStuckS);
   const makeDriver = (gripUse: number, lineBias: number): AutoDriver => {
     const opts = { gripUse, lineBias, ...(o.personality ? { personality: o.personality } : {}), ...(o.seed !== undefined ? { seed: o.seed } : {}) };
@@ -75,6 +78,7 @@ export async function makeStageRig(stageId: string, o: RigOptions = {}): Promise
     vehicle,
     race,
     driver,
+    input,
     minAboveTerrain: Infinity,
     respawns: 0,
     respawnLog: [],

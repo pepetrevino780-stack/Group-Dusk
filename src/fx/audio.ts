@@ -393,11 +393,15 @@ export class CarSound {
     let slip = 0;
     let grounded = 0;
     const on = { gravel: 0, tarmac: 0, snow: 0 };
+    let soft = 0; // wheels in mud or sand: a lower, wetter sound
     for (let i = 0; i < 4; i++) {
       if (!v.wheelContact[i]) continue;
       grounded++;
       slip = Math.max(slip, v.wheelSlip[i] ?? 0);
       on[v.wheelSurface[i] ?? 'gravel']++;
+      const g = v.wheelGround[i];
+      if (g === 'mud') soft += 1;
+      else if (g === 'sand') soft += 0.5;
     }
     const spin = Math.min(0.16, Math.max(0, slip - 2) * 0.02) * thr;
     this.rev = Math.max(0, (v.rpmNorm - idle) / (1 - idle)) + spin;
@@ -430,7 +434,7 @@ export class CarSound {
     // Tyres: rolling by surface, then sliding (a scrape on loose ground, a squeal on tarmac).
     const roll = grounded > 0 && active ? sp / grounded : 0;
     const rate = 0.75 + 0.5 * sp;
-    this.set('gravel', on.gravel * roll * A.surface.gravel, rate);
+    this.set('gravel', on.gravel * roll * A.surface.gravel, rate * (1 - 0.32 * (grounded > 0 ? soft / grounded : 0)));
     this.set('tarmac', on.tarmac * roll * A.surface.tarmac, rate);
     this.set('snow', on.snow * roll * A.surface.snow, rate);
     const sk = active && grounded > 0 ? Math.max(0, Math.min(1, (slip - A.skid.minSlip) / A.skid.slipForFull)) / grounded : 0;

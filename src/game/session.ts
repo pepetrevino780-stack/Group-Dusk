@@ -250,7 +250,7 @@ export class RaceSession {
   private readonly nearRival: NearRival = { carId: 'comet', distance: 99, rev: 0.4, throttle: 1, pan: 0 };
   /** Photo mode (from pause): the translucent PB ghost would cover the car, so it hides. */
   photoMode = false;
-  private readonly camTarget: CameraTarget & { accel: number; yawRate: number; rough: number; boost: number };
+  private readonly camTarget: CameraTarget & { accel: number; yawRate: number; rough: number; boost: number; turn: number; slide: number; air: number };
   private readonly grid: Pose;
   /** drainCollisionEvents callback (collect only; preallocated). */
   readonly onCollision: (h1: number, h2: number, started: boolean) => void;
@@ -270,6 +270,7 @@ export class RaceSession {
   private reported = false;
   private restarts = 0;
   private lastSteer = 0;
+  private readonly velBefore = new THREE.Vector3();
   private paused = false;
   private readonly rivalHud: RivalHud;
   private readonly meet: Array<{ i: number; id: RivalId; heat: number; gave: number; took: number; knockT: number; ahead: boolean; passS: number; vx: number; vz: number; ox: number; oz: number }> = [];
@@ -339,7 +340,7 @@ export class RaceSession {
       if (o.grudge) this.meet.push({ i, id: o.grudge.id, heat: o.grudge.heat, gave: 0, took: 0, knockT: -999, ahead: true, passS: -999, vx: 0, vz: 0, ox: 0, oz: 0 });
     });
     if (opts.tutorial) this.startTutorial();
-    this.camTarget = { object: this.visual.root, eye: this.visual.node('seat_eye'), speed: 0, vel: this.vehicle.vel, accel: 0, yawRate: 0, rough: 0, boost: 0 };
+    this.camTarget = { object: this.visual.root, eye: this.visual.node('seat_eye'), speed: 0, vel: this.vehicle.vel, accel: 0, yawRate: 0, rough: 0, boost: 0, turn: 0, slide: 0, air: 0 };
     this.pack.push({ u: 0, lat: 0, speed: 0 });
     for (let i = 0; i < this.opponents.length; i++) this.pack.push({ u: 0, lat: 0, speed: 0 });
     deps.rig.setWorld(pw.world);
@@ -551,6 +552,7 @@ export class RaceSession {
     for (let i = 0; i < this.opponents.length; i++) {
       this.opponents[i]?.fixedUpdate(going, this.sinceGo, v.currPos, this.playerU, this.isNear(i), this.leaderU);
     }
+    this.velBefore.copy(v.vel);
     if (going) this.sinceGo++;
     // Speeds just before the crash, to see who drove into whom
     for (const m of this.meet) {
@@ -672,6 +674,7 @@ export class RaceSession {
     c.fx = fx / l;
     c.fz = fz / l;
     c.speed = v.speed;
+    c.maxYaw = v.maxYaw;
     const p = this.race.progress;
     const st = this.stage.physics;
     const side = sideRoadUnder(st.sides, c.x, c.z, p.edge);
@@ -819,7 +822,10 @@ export class RaceSession {
     this.lastSpeed = v.speed;
     t.accel += (Math.max(-20, Math.min(20, a)) - t.accel) * 0.1;
     t.yawRate += (Math.max(-3, Math.min(3, dy / STEP)) - t.yawRate) * 0.15;
-    t.boost += ((v.boosting ? 1 : 0) - t.boost) * 0.12;
+    t.boost += (v.boostLevel - t.boost) * 0.25;
+    t.air = v.airTime;
+    t.slide = v.driftDir !== 0 ? v.driftHold : Math.min(1, Math.max(0, Math.abs(v.slideAngle) - 0.1) * 3);
+    t.turn = this.bendAhead();
     t.rough += (this.visual.motion.rough - t.rough) * 0.12;
     const side = this.stage.visual.roadside;
     if (this.race.progress.edge > -2 && Math.abs(v.speed) > 2) {
@@ -830,6 +836,28 @@ export class RaceSession {
       side.hit(o.sample, o.position.x, o.position.z, 1, 0);
       this.stage.visual.extras.hit(o.position.x, o.position.z);
     }
+  }
+
+  /** How much the road under the car bends over the next stretch (rad, + = left). */
+  private bendAhead(): number {
+    const v = this.vehicle;
+    const st = this.stage.physics;
+    const p = this.race.progress;
+    const side = sideRoadUnder(st.sides, v.currPos.x, v.currPos.z, p.edge);
+    if (side && !side.index.nearest(v.currPos.x, v.currPos.z, 14, this.helpHit)) return 0;
+    const i = side ? this.helpHit.i : p.sample;
+    const d = side ? side.line : st.data;
+    const n = d.count;
+    const ds = CONFIG.stage.sampleM;
+    const at = (m: number): number => {
+      const k = i + Math.round(m / ds);
+      const j = (d.closed ? k % n : Math.min(n - 1, k)) * 3;
+      return Math.atan2(-(d.tan[j + 2] ?? 0), d.tan[j] ?? 1);
+    };
+    const near = 4;
+    const far = near + 14 + Math.abs(v.speed) * 0.9;
+    const a = at(far) - at(near);
+    return Math.atan2(Math.sin(a), Math.cos(a));
   }
 
   private trackPlayerU(): void {
@@ -1017,7 +1045,9 @@ export class RaceSession {
       this.timeFx.hitStop(f);
       if (f > DMG.damageThresholdN && this.sinceGo - this.lastCrashTick >= DMG.crashCooldownTicks) {
         this.lastCrashTick = this.sinceGo;
-        rig.addTrauma(Math.min(DMG.crashTraumaMax, f / DMG.crashTraumaDiv));
+        const s = Math.min(DMG.crashTraumaMax, f / DMG.crashTraumaDiv);
+        rig.addTrauma(s * 0.8);
+        rig.hit(this.vehicle.vel.x - this.velBefore.x, this.vehicle.vel.z - this.velBefore.z, Math.min(1, s * 1.6));
         track('crash', { stageId: this.stageId, part: e.maxPart ?? 'engine', force: forceBucket(f) });
       }
     }
@@ -1341,6 +1371,9 @@ export class RaceSession {
     this.camTarget.yawRate = 0;
     this.camTarget.rough = 0;
     this.camTarget.boost = 0;
+    this.camTarget.turn = 0;
+    this.camTarget.slide = 0;
+    this.camTarget.air = 0;
     this.lastDent = Number.NEGATIVE_INFINITY;
     this.vehicle.nitro = 1;
     this.vehicle.easy = this.deps.settings.handling === 'easy';

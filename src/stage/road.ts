@@ -3,7 +3,7 @@
 // render mesh and the trimesh collider. Pure data + Rapier (no Three/DOM).
 import { CONFIG } from '../config';
 import { RAPIER } from '../core/physics';
-import type { Surface } from '../types';
+import type { Ground, Surface } from '../types';
 import type { StageData } from './stageGen';
 import type { RoadLine } from './roadIndex';
 
@@ -14,6 +14,7 @@ export const ROAD_COLS = 4;
 export interface RoadChunk {
   index: number;
   surface: Surface;
+  ground: Ground;
   /** First and last sample (inclusive; the last is shared with the next chunk). */
   first: number;
   last: number;
@@ -34,7 +35,7 @@ function columns(w: number, out: Float32Array): void {
   out[3] = h + S.shoulderM;
 }
 
-export function buildRoadChunks(d: RoadLine & Pick<StageData, 'up' | 'chunkSurface'>, single = false): RoadChunk[] {
+export function buildRoadChunks(d: RoadLine & Pick<StageData, 'up' | 'chunkSurface' | 'chunkGround'>, single = false): RoadChunk[] {
   const chunks: RoadChunk[] = [];
   const n = d.count;
   const lat = new Float32Array(ROAD_COLS);
@@ -97,7 +98,7 @@ export function buildRoadChunks(d: RoadLine & Pick<StageData, 'up' | 'chunkSurfa
         indices[o++] = cc;
       }
     }
-    chunks.push({ index: c, surface: d.chunkSurface[c] ?? 'gravel', first, last, positions, uvs, shade, indices });
+    chunks.push({ index: c, surface: d.chunkSurface[c] ?? 'gravel', ground: d.chunkGround[c] ?? 'gravel', first, last, positions, uvs, shade, indices });
     first = last;
   }
   return chunks;

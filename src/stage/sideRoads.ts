@@ -5,7 +5,7 @@
 import { CatmullRomCurve3, Vector3 } from 'three';
 import { CONFIG } from '../config';
 import { smoothstep } from '../core/noise';
-import type { Surface } from '../types';
+import type { Biome, Ground, Surface } from '../types';
 import { buildRoadChunks, type RoadChunk } from './road';
 import { RoadIndex, makeRoadHit, type RoadHit, type RoadLine } from './roadIndex';
 import { JUMP_LIP_H, type StageData } from './stageGen';
@@ -23,6 +23,8 @@ export interface SideRoadDef {
   bulge?: number;
   /** Jump lip, as a share of the path. */
   jump?: number;
+  /** What it is made of (default: by biome). */
+  ground?: Ground;
 }
 
 export interface SideRoad {
@@ -38,9 +40,12 @@ export interface SideLine extends RoadLine {
   /** Height added by the jump at each sample. */
   kick: Float32Array;
   chunkSurface: Surface[];
+  chunkGround: Ground[];
   minRadius: number;
   maxGrade: number;
 }
+
+const SIDE_GROUND: Record<Biome, Ground> = { forest: 'dirt', desert: 'sand', snow: 'snow' };
 
 const at = (a: Float32Array, i: number, k: number): number => a[i * 3 + k] ?? 0;
 
@@ -138,8 +143,9 @@ export function sideLine(d: StageData, def: SideRoadDef): SideLine {
     bounds.minZ = Math.min(bounds.minZ, at(pos, i, 2));
     bounds.maxZ = Math.max(bounds.maxZ, at(pos, i, 2));
   }
-  const surface = d.chunkSurface[Math.min(d.chunkSurface.length - 1, Math.floor(def.from / G.chunkM))] ?? 'gravel';
-  return { count: n, lengthM: len, closed: false, pos, tan, right, up, dist, width, kick, bounds, chunkSurface: [surface === 'tarmac' ? 'gravel' : surface], minRadius, maxGrade };
+  const ground = def.ground ?? SIDE_GROUND[d.params.def.biome];
+  const main = d.chunkSurface[Math.min(d.chunkSurface.length - 1, Math.floor(def.from / G.chunkM))] ?? 'gravel';
+  return { count: n, lengthM: len, closed: false, pos, tan, right, up, dist, width, kick, bounds, chunkSurface: [main === 'snow' ? 'snow' : 'gravel'], chunkGround: [ground], minRadius, maxGrade };
 }
 
 /** Height of the side road's surface at a point: the main road's plane beside it, its own further

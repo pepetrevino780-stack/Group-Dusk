@@ -4,9 +4,10 @@
 import { CONFIG } from '../../config';
 import { Rng } from '../../core/rng';
 import { getCarDef } from '../../car/carDefs';
+import { steerLimit, yawLimit } from '../../car/vehicle';
 import { upgradeMultipliers } from '../../car/upgrades';
 import type { StageData } from '../../stage/stageGen';
-import type { CarSetup, Surface, TyreType } from '../../types';
+import type { CarSetup, Ground, Surface, TyreType } from '../../types';
 import { buildRacingLine, type RacingLine } from './racingLine';
 import { speedProfile } from './speedProfile';
 import { AutoDriver } from './driver';
@@ -14,13 +15,18 @@ import { KinematicRunner } from './kinematic';
 import type { Personality } from '../challenge';
 
 const A = CONFIG.ai;
-const H = CONFIG.handling;
 const C = CONFIG.challenge;
 
 /** Surface of the stage chunk containing sample i. */
 export function surfaceAt(d: StageData, i: number): Surface {
   const c = Math.min(d.chunkSurface.length - 1, Math.floor((d.dist[i] ?? 0) / CONFIG.stage.chunkM));
   return d.chunkSurface[Math.max(0, c)] ?? 'gravel';
+}
+
+/** What that chunk is made of. */
+export function groundAt(d: StageData, i: number): Ground {
+  const c = Math.min(d.chunkGround.length - 1, Math.floor((d.dist[i] ?? 0) / CONFIG.stage.chunkM));
+  return d.chunkGround[Math.max(0, c)] ?? 'gravel';
 }
 
 /** The tyre that matches most of the stage's length. */
@@ -43,9 +49,19 @@ export function gripScale(d: StageData, setup: CarSetup): Float32Array {
   const out = new Float32Array(d.count);
   for (let i = 0; i < d.count; i++) {
     const s = surfaceAt(d, i);
-    const g = c.baseGrip * mul.grip * CONFIG.tyreGrip[setup.tyre][s] * CONFIG.surfaceGrip[s] * (s === 'gravel' ? c.gravelMul : 1) * stage;
+    const g = c.baseGrip * mul.grip * CONFIG.tyreGrip[setup.tyre][s] * CONFIG.surfaceGrip[s] * CONFIG.grounds[groundAt(d, i)].grip * (s === 'gravel' ? c.gravelMul : 1) * stage;
     out[i] = g / refGrip;
   }
+  return out;
+}
+
+/** What the brakes really do on each sample (m/s^2), with a little in hand. */
+export function brakeDecel(d: StageData, setup: CarSetup): Float32Array {
+  const c = getCarDef(setup.carId).cfg;
+  const mul = upgradeMultipliers(setup.upgrades, setup.chassisChoice);
+  const full = (c.brakeForce * CONFIG.handling.brakeScale * mul.brakes) / (c.massKg * mul.mass);
+  const out = new Float32Array(d.count);
+  for (let i = 0; i < d.count; i++) out[i] = full * CONFIG.grounds[groundAt(d, i)].brake * A.brakeUse;
   return out;
 }
 
@@ -126,6 +142,7 @@ export function planDriver(d: StageData, setup: CarSetup, o: AiPlanOptions): AiP
     brakeMul: A.brakeMulBase + (1 - A.brakeMulBase) * aggression,
     muScale,
     vcurv: d.vcurv,
+    dec: brakeDecel(d, setup),
   });
   const baseProfile = profile.slice();
   const slowZones: AiPlan['slowZones'] = [];
@@ -165,10 +182,10 @@ export function makeKinematic(plan: AiPlan, gripUse: number): KinematicRunner {
 /** Driver for a plan (pure pursuit + PID + traction control). */
 export function makeAutoDriver(plan: AiPlan, setup: CarSetup): AutoDriver {
   const def = getCarDef(setup.carId);
-  const vmax = def.cfg.vmax;
+  const base = def.wheels[0].pos.x - def.wheels[2].pos.x;
   return new AutoDriver(plan.line, plan.profile, {
-    wheelbase: def.wheels[0].pos.x - def.wheels[2].pos.x,
-    maxSteerAt: (v) => H.maxSteerLow + (H.maxSteerHigh - H.maxSteerLow) * Math.min(1, v / vmax),
+    wheelbase: base,
+    maxSteerAt: (v) => steerLimit(v, yawLimit(v, A.steerGrip), base),
     brakeLookS: plan.brakeLookS,
   });
 }

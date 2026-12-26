@@ -41,7 +41,7 @@ function drive(st: StagePhysics, pw: ReturnType<typeof createPhysicsWorld>, help
     const fx = 1 - 2 * (q.y * q.y + q.z * q.z);
     const fz = 2 * (q.x * q.z - q.w * q.y);
     const l = Math.hypot(fx, fz) || 1;
-    const car = { x: v.currPos.x, z: v.currPos.z, fx: fx / l, fz: fz / l, speed: v.speed };
+    const car = { x: v.currPos.x, z: v.currPos.z, fx: fx / l, fz: fz / l, speed: v.speed, maxYaw: v.maxYaw };
     race.preTick();
     // What the player wants: the middle of the road (or of the side road), seen a bit ahead
     let line: RoadLine = d;

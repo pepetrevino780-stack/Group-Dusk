@@ -15,6 +15,8 @@ export interface HelpCar {
   fx: number;
   fz: number;
   speed: number;
+  /** Fastest turn of this car right now (rad/s), Vehicle.maxYaw. */
+  maxYaw?: number;
 }
 
 /** Steering (-1..1, + = right) that keeps this car going along the road at its present offset. */
@@ -33,7 +35,7 @@ export function roadSteer(road: RoadLine, sample: number, lateral: number, car: 
   const cos = (car.fx * dx + car.fz * dz) / d;
   if (cos <= 0) return 0; // facing the wrong way
   const yaw = (2 * car.speed * sin) / d;
-  const max = Math.min(CONFIG.handling.yawRateMaxLow, (CONFIG.handling.yawLatAcc * CONFIG.easy.yawLatAccMul) / Math.max(car.speed, 1));
+  const max = car.maxYaw ?? Math.min(CONFIG.handling.yawRateMaxLow, 14 / Math.max(car.speed, 1));
   return Math.max(-1, Math.min(1, yaw / max));
 }
 

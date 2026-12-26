@@ -4,6 +4,8 @@ import { CAR_IDS, type CarId } from '../types';
 
 export type CarConfig = (typeof CONFIG.cars)[CarId];
 
+export type Drive = 'FWD' | 'RWD' | 'AWD';
+
 export interface WheelDef {
   pos: { x: number; y: number; z: number };
   restLength: number;
@@ -22,13 +24,16 @@ export interface CarDef {
 
 function buildWheels(cfg: CarConfig): CarDef['wheels'] {
   const s = CONFIG.suspension;
-  const awd = cfg.drive === 'AWD';
-  const fShare = awd ? CONFIG.drivetrain.awdFrontShare / 2 : 0;
-  const rShare = awd ? (1 - CONFIG.drivetrain.awdFrontShare) / 2 : 0.5;
+  const drive: Drive = cfg.drive;
+  const front = drive === 'FWD' ? 1 : drive === 'AWD' ? CONFIG.drivetrain.awdFrontShare : 0;
+  const fShare = front / 2;
+  const rShare = (1 - front) / 2;
+  // Softer springs sag more: a longer strut keeps every car at the same ride height.
+  const rest = s.restLength + (-CONFIG.physics.gravity / (4 * s.stiffness)) * (1 / cfg.spring - 1);
   // Chassis local frame: +X forward, +Y up, +Z right (so left wheels have negative z).
   const mk = (x: number, z: number, front: boolean): WheelDef => ({
     pos: { x, y: 0, z },
-    restLength: s.restLength,
+    restLength: rest,
     radius: s.radius,
     front,
     driveShare: front ? fShare : rShare,

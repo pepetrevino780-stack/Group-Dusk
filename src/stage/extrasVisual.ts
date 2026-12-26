@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CONFIG } from '../config';
 import { Rng } from '../core/rng';
-import type { Surface } from '../types';
+import type { Ground } from '../types';
 import { eggSpot, type EggKind, type EggSpot } from './eggs';
 import type { StagePhysics } from './stagePhysics';
 import { makeRoadHit } from './roadIndex';
@@ -178,7 +178,7 @@ export class ExtrasVisual {
   private eggRoot: THREE.Group | null = null;
   private t = 0;
 
-  constructor(parent: THREE.Object3D, st: StagePhysics, roadMat: (s: Surface) => THREE.MeshStandardMaterial) {
+  constructor(parent: THREE.Object3D, st: StagePhysics, roadMat: (s: Ground) => THREE.MeshStandardMaterial) {
     this.group.name = 'extras';
     this.paths(st, roadMat);
     this.placeBoards(st);
@@ -192,19 +192,19 @@ export class ExtrasVisual {
     return x;
   }
 
-  private paths(st: StagePhysics, roadMat: (s: Surface) => THREE.MeshStandardMaterial): void {
-    const mats = new Map<Surface, THREE.MeshStandardMaterial>();
+  private paths(st: StagePhysics, roadMat: (s: Ground) => THREE.MeshStandardMaterial): void {
+    const mats = new Map<Ground, THREE.MeshStandardMaterial>();
     const signs = new Map<string, THREE.MeshStandardMaterial>();
     for (const s of st.sides) {
       const ch = s.chunk;
-      let mat = mats.get(ch.surface);
+      let mat = mats.get(ch.ground);
       if (!mat) {
-        mat = this.keep(roadMat(ch.surface).clone());
-        mat.color.set(CONFIG.stageLook.sideTint[ch.surface]);
+        mat = this.keep(roadMat(ch.ground).clone());
+        mat.color.set(CONFIG.stageLook.sideTint[ch.ground]);
         mat.polygonOffset = true; // under the main road where they overlap
         mat.polygonOffsetFactor = 1;
         mat.polygonOffsetUnits = 6;
-        mats.set(ch.surface, mat);
+        mats.set(ch.ground, mat);
       }
       const g = this.keep(new THREE.BufferGeometry());
       g.setAttribute('position', new THREE.BufferAttribute(ch.positions, 3));

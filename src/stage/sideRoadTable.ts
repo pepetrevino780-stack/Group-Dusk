@@ -1,3 +1,4 @@
+// (`ground: 'mud'` is set by hand.)
 // Where the alternative paths are, in metres along the stage. Chosen with `npm run probe -- sideroads`.
 import type { SideRoadDef } from './sideRoads';
 
@@ -11,11 +12,11 @@ export const SIDE_ROADS: Readonly<Record<string, readonly SideRoadDef[]>> = {
   ],
   'forest-02': [
     { kind: 'cut', from: 316, to: 531, jump: 0.4 },
-    { kind: 'loop', from: 920, to: 1180, bulge: 18, jump: 0.42 },
+    { kind: 'loop', from: 920, to: 1180, bulge: 18, jump: 0.42, ground: 'mud' },
     { kind: 'cut', from: 1526, to: 1786, jump: 0.4 },
   ],
   'forest-03': [
-    { kind: 'loop', from: 395, to: 565, bulge: -18 },
+    { kind: 'loop', from: 395, to: 565, bulge: -18, ground: 'mud' },
     { kind: 'cut', from: 610, to: 855, jump: 0.5 },
     { kind: 'cut', from: 919, to: 1134, jump: 0.4 },
     { kind: 'loop', from: 1563, to: 1763, bulge: 25 },
@@ -23,12 +24,12 @@ export const SIDE_ROADS: Readonly<Record<string, readonly SideRoadDef[]>> = {
   'forest-06': [
     { kind: 'cut', from: 359, to: 589, jump: 0.52 },
     { kind: 'cut', from: 646, to: 891, jump: 0.4 },
-    { kind: 'loop', from: 1265, to: 1450, bulge: 18 },
+    { kind: 'loop', from: 1265, to: 1450, bulge: 18, ground: 'mud' },
   ],
   'forest-04': [
     { kind: 'loop', from: 85, to: 255, bulge: 18 },
     { kind: 'cut', from: 318, to: 563, jump: 0.4 },
-    { kind: 'loop', from: 1244, to: 1474, bulge: 18, jump: 0.4 },
+    { kind: 'loop', from: 1244, to: 1474, bulge: 18, jump: 0.4, ground: 'mud' },
     { kind: 'loop', from: 2147, to: 2347, bulge: 18 },
   ],
   'desert-01': [

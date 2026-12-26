@@ -38,7 +38,7 @@ export class CarVisual {
   private readonly decor: CarDecor;
   private look: CarLook;
   private readonly glow: LampGlow;
-  readonly motion = new BodyMotion();
+  readonly motion: BodyMotion;
   private dentField: Dents | null = null;
   private readonly motionIn: MotionInput = { fwd: 0, up: 0, right: 0, yawRate: 0, wheelX: 1.3, contact: [], surface: [], offroad: [] };
   /** Kinematic poses: distance rolled so far, for the wheel spin. */
@@ -60,6 +60,7 @@ export class CarVisual {
     this.glow = new LampGlow(this.built.lamps);
     this.built.sprung.add(this.glow.points);
     this.motionIn.wheelX = def.cfg.wheelX;
+    this.motion = new BodyMotion(def.cfg.lean, def.cfg.spring);
     this.applyLook(look);
   }
 
@@ -142,7 +143,7 @@ export class CarVisual {
     _w.set(1, 0, 0).applyQuaternion(v.currQuat);
     m.yawRate = Math.atan2(_v.z * _w.x - _v.x * _w.z, _v.x * _w.x + _v.z * _w.z) / dt;
     m.contact = v.wheelContact;
-    m.surface = v.wheelSurface;
+    m.surface = v.wheelGround;
     m.offroad = v.wheelOffroad;
     this.motion.tick(m, dt);
   }
@@ -205,7 +206,7 @@ export class CarVisual {
     this.motion.reset();
     this.applyMotion(1);
     for (let i = 0; i < 4; i++) this.setHub(i, M.archY);
-    this.setWheelPose(-steer * CONFIG.handling.maxSteerHigh * 2, this.rolled);
+    this.setWheelPose(-steer * CONFIG.handling.showSteer, this.rolled);
   }
 
   /** Replay pose for the wheels: front steer angle (rad) and rolled distance (m). */

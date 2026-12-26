@@ -345,7 +345,7 @@ export class Opponent {
         if ((hashCombine(this.o.seed, i * 31 + lap * 7 + 1) % 1000) / 1000 >= chance) continue;
         this.path = p;
         this.pathKey = key;
-        this.pathSpeed = sideSpeeds(p.line, P.latAcc * (this.o.stage.data.params.gripMul ?? 1) * CONFIG.surfaceGrip[p.chunk.surface] / CONFIG.surfaceGrip.gravel, P.brake, P.speed[0], P.speed[1]);
+        this.pathSpeed = sideSpeeds(p.line, P.latAcc * (this.o.stage.data.params.gripMul ?? 1) * CONFIG.surfaceGrip[p.chunk.surface] * CONFIG.grounds[p.chunk.ground].grip / CONFIG.surfaceGrip.gravel, P.brake, P.speed[0], P.speed[1]);
         this.pathsTaken++;
         break;
       }
@@ -363,7 +363,7 @@ export class Opponent {
       return;
     }
     const inp = this.input;
-    inp.steer = roadSteer(p.line, this.pathHit.i, 0, k);
+    inp.steer = roadSteer(p.line, this.pathHit.i, 0, { x: k.x, z: k.z, fx: k.fx, fz: k.fz, speed: k.speed, maxYaw: this.vehicle?.maxYaw ?? 1 });
     const look = Math.min(p.line.count - 1, this.pathHit.i + Math.round((k.speed * P.lookS) / CONFIG.stage.sampleM));
     const target = (this.pathSpeed?.[look] ?? P.speed[0]) * speedMul;
     inp.throttle = k.speed < target ? 1 : 0;

@@ -14,6 +14,8 @@ export interface ProfileOptions {
   /** Per-sample vertical curvature (1/m, - = crest): crests unload the tyres,
    *  v^2 <= mu g / (k + mu |kv|) there. */
   vcurv?: Float32Array;
+  /** Per-sample limit of the brakes (m/s^2). */
+  dec?: Float32Array;
 }
 
 export function speedProfile(curvature: Float32Array, s: Float32Array, n: number, closed: boolean, lengthM: number, o: ProfileOptions): Float32Array {
@@ -25,7 +27,7 @@ export function speedProfile(curvature: Float32Array, s: Float32Array, n: number
     const den = k + mu(i) * crest;
     v[i] = den > 1e-6 ? Math.min(o.vmax, Math.sqrt((mu(i) * o.g) / den)) : o.vmax;
   }
-  const dec = (i: number): number => mu(i) * o.g * (o.brakeMul ?? 1);
+  const dec = (i: number): number => Math.min(mu(i) * o.g, o.dec?.[i] ?? Infinity) * (o.brakeMul ?? 1);
   const ds = (i: number, j: number): number => {
     const d = (s[j] ?? 0) - (s[i] ?? 0);
     return d > 0 ? d : d + lengthM; // wrap for loops

@@ -2,7 +2,7 @@
 // under power, leans in corners, drops on landings and shakes over loose ground, while each wheel
 // follows small bumps. Visual only: physics, ghosts and lap times never read it. Pure (no Three).
 import { CONFIG } from '../config';
-import type { Surface } from '../types';
+import type { Ground } from '../types';
 
 const B = CONFIG.bodyMotion;
 
@@ -15,7 +15,7 @@ export interface MotionInput {
   yawRate: number;
   wheelX: number;
   contact: readonly boolean[];
-  surface: readonly Surface[];
+  surface: readonly Ground[];
   offroad: readonly boolean[];
 }
 
@@ -47,6 +47,14 @@ export class BodyMotion {
   private lastRight = 0;
   private fresh = true;
   private dist = 0;
+  /** How much this car leans and dives (1 = the average car), and its spring rate. */
+  private readonly lean: number;
+  private readonly hz: number;
+
+  constructor(lean = 1, spring = 1) {
+    this.lean = lean;
+    this.hz = B.springHz * Math.sqrt(spring);
+  }
 
   reset(): void {
     this.prev.fill(0);
@@ -93,13 +101,13 @@ export class BodyMotion {
     }
     this.rough = rough;
 
-    this.spring(0, aFwd * B.pitchPerAccel + bumpF * B.bumpToPitch, B.pitchMax, dt);
-    this.spring(1, -aRight * B.rollPerAccel + bumpL * B.bumpToRoll, B.rollMax, dt);
+    this.spring(0, aFwd * B.pitchPerAccel * this.lean + bumpF * B.bumpToPitch, B.pitchMax * Math.max(1, this.lean), dt);
+    this.spring(1, -aRight * B.rollPerAccel * this.lean + bumpL * B.bumpToRoll, B.rollMax * Math.max(1, this.lean), dt);
     this.spring(2, -aUp * B.heavePerAccel + avg * B.bumpToHeave, B.heaveMax, dt);
   }
 
   private spring(k: number, target: number, max: number, dt: number): void {
-    const w = B.springHz * Math.PI * 2;
+    const w = this.hz * Math.PI * 2;
     const x = this.curr[k] ?? 0;
     let v = this.vel[k] ?? 0;
     v += (w * w * (target - x) - 2 * B.damping * w * v) * dt;

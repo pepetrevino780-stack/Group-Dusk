@@ -68,6 +68,9 @@ describe('Skidmarks', () => {
       wheelSlip: new Float32Array([10, 0, 0, 0]),
       wheelContact: [true, false, false, false],
       wheelSurface: ['gravel', 'gravel', 'gravel', 'gravel'],
+      wheelGround: ['gravel', 'gravel', 'gravel', 'gravel'],
+      wheelOffroad: [false, false, false, false],
+      speed: 20,
       wheelContactPos: new Float32Array(12),
     };
     for (let i = 0; i < CONFIG.skid.maxQuads + 500; i++) {
@@ -89,12 +92,19 @@ describe('input shaping', () => {
     expect(shapeAxis(0.575, 0.15)).toBeCloseTo(0.25, 2);
   });
 
-  it('digital steer ramps at 3.6/s and returns at 6/s', () => {
+  it('digital steer is almost direct: the car does the smoothing, so keys never lag twice', () => {
     let v = 0;
-    for (let i = 0; i < 17; i++) v = smoothDigital(v, 1, 1 / 60);
-    expect(v).toBeCloseTo(1, 5); // 0.28 s to full
-    let r = 1;
-    for (let i = 0; i < 10; i++) r = smoothDigital(r, 0, 1 / 60);
-    expect(r).toBeCloseTo(0, 5); // 1/6 s to zero
+    let n = 0;
+    while (v < 1 && n < 60) {
+      v = smoothDigital(v, 1, 1 / 60);
+      n++;
+    }
+    expect(n / 60).toBeLessThan(0.13);
+    n = 0;
+    while (v > 0 && n < 60) {
+      v = smoothDigital(v, 0, 1 / 60);
+      n++;
+    }
+    expect(n / 60).toBeLessThanOrEqual(0.1);
   });
 });

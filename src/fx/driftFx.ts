@@ -34,7 +34,7 @@ export class DriftFx {
         for (const i of [2, 3]) {
           if (!v.wheelContact[i]) continue;
           const [x, y, z] = at(i);
-          _c.setHex(F.puffColors[v.wheelSurface[i] ?? 'gravel']).multiplyScalar(0.86 + rand() * 0.2);
+          _c.setHex(F.puffColors[v.wheelGround[i] ?? 'gravel']).multiplyScalar(0.86 + rand() * 0.2);
           this.puffs.emit(x + (rand() - 0.5) * 0.35, y + 0.22, z + (rand() - 0.5) * 0.35, v.vel.x * 0.22 + (rand() - 0.5) * 1.6, 0.9 + rand() * 1.1, v.vel.z * 0.22 + (rand() - 0.5) * 1.6, 0.55 + rand() * 0.45, 0.75 + rand() * 0.45, _c, 0.62, 1.5);
         }
       }

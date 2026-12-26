@@ -971,3 +971,17 @@ rays use membership CAR / filter WORLD.
   and that path is not tried again on that lap. `npm run probe -- fox` drives all 62.
 - Author times of five stages are lower because the short cuts are so much quicker there.
 - `ui/rivalCards.ts`: the RIVALS screen (menu) with prize, mood and duel button.
+
+## Driving overhaul (25 Dec, night)
+
+- `car/engine.ts`: torque curves (six engine kinds), five gears with a short cut at each change, engine braking.
+  `vehicle.ts`: brake force and weight transfer, grip per wheel from load and ground, wheel angle from the yaw the tyres can give
+  (`steerLimit`, `yawLimit`), nitro as a push on the body that swells and fades (`boostLevel`).
+- **Grounds** (`CONFIG.grounds`): tarmac, gravel, dirt, sand, mud, snow, each with its own grip, bite, brakes, drag and slide.
+  `Surface` (three kinds) still decides tyres and prices. Stretches are set in `stages.ts` (`surfaces[].ground`).
+- **Drifts** follow steering, gas, drivetrain (`CONFIG.drift.drive`) and ground. The Boreal Vagn is front-wheel drive now.
+- **Chase camera**: leads into the next bend (`session.bendAhead`), swings out in slides, lifts in jumps, a sprung knock on impacts.
+- Rivals plan with the real brakes, grip and steering limits. Author times = 1.05 x a fast rival. `physics.version` 5.
+- Probes: `feel` (every car: acceleration, braking, corners, drifts, jumps, walls), `cam` (road in view), `stuck` (one ladder run).
+  Comet before -> after: corner grip at 54 / 151 km/h 1.34 / 1.73 g -> 1.45 / 1.11 g; 100-0 km/h 38.9 m on every ground ->
+  27.9 m tarmac, 36.6 gravel, 49.4 snow; drift 37 deg for every car -> 27 (Vagn) to 47 (Lucciola).

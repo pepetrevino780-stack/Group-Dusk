@@ -41,6 +41,12 @@ export interface CameraTarget {
   rough?: number;
   /** 0..1 nitro burning. */
   boost?: number;
+  /** Bend of the road ahead (rad over the next stretch, + = left): the view leads into the corner. */
+  turn?: number;
+  /** 0..1: how sideways the car is. */
+  slide?: number;
+  /** Seconds in the air (0 on the ground). */
+  air?: number;
 }
 
 /** 0 when slow .. 1 at full speed feel. */
@@ -63,6 +69,12 @@ export class CameraRig {
   private carY = 0;
   private pull = 0;
   private roll = 0;
+  private lead = 0;
+  private sideways = 0;
+  private aloft = 0;
+  /** Knock from an impact: a damped spring, metres. */
+  private readonly knock = new THREE.Vector3();
+  private readonly knockVel = new THREE.Vector3();
   private readonly lookAt = new THREE.Vector3();
   private readonly lastFlatFwd = new THREE.Vector3(1, 0, 0);
   private fov: number = C.fovMin;
@@ -95,6 +107,13 @@ export class CameraRig {
     this.trauma = Math.min(1, this.trauma + amount);
   }
 
+  /** An impact pushes the camera the way the car was thrown (world direction x strength 0..1). */
+  hit(x: number, z: number, strength: number): void {
+    const l = Math.hypot(x, z) || 1;
+    this.knockVel.x += (x / l) * strength * C.knockV;
+    this.knockVel.z += (z / l) * strength * C.knockV;
+  }
+
   update(dt: number, t: CameraTarget): void {
     this.time += dt;
     const obj = t.object;
@@ -114,16 +133,26 @@ export class CameraRig {
       if (t.vel && t.speed > 5) {
         // Blend in the direction of travel, so a drift shows the side of the car.
         _dir.set(t.vel.x, 0, t.vel.z).normalize();
-        if (_dir.dot(_flatFwd) > 0) _flatFwd.lerp(_dir, C.velLook).normalize();
+        // In a drift it swings out further: you see where you are going and the flank of the car.
+        this.sideways = damp(this.sideways, this.reduceMotion ? 0 : (t.slide ?? 0), 5, dt);
+        if (_dir.dot(_flatFwd) > 0) _flatFwd.lerp(_dir, C.velLook + C.driftLook * this.sideways).normalize();
       }
+      // Lead into the next corner: the camera slides to the outside and looks through the bend.
+      this.lead = damp(this.lead, Math.max(-C.leadMax, Math.min(C.leadMax, (t.turn ?? 0) * C.leadK)) * Math.min(1, t.speed / 12), C.leadDamp, dt);
+      _flatFwd.applyAxisAngle(WORLD_UP, this.lead);
+      // Jumps: back and up a little, looking down at the landing.
+      this.aloft = damp(this.aloft, (t.air ?? 0) > C.airFromS && !this.reduceMotion ? 1 : 0, (t.air ?? 0) > 0 ? 3.5 : 5, dt);
       const want = Math.max(-C.accelPullMax, Math.min(C.accelPullMax, (t.accel ?? 0) * C.accelPull));
       const bo = t.boost ?? 0;
       this.pull = damp(this.pull, this.reduceMotion ? 0 : want + bo * CONFIG.nitro.pull, 3, dt);
-      const dist = C.chaseDist + (C.chaseDistFast - C.chaseDist) * level + this.pull;
-      const height = C.chaseHeight + (C.chaseHeightFast - C.chaseHeight) * level;
+      const dist = C.chaseDist + (C.chaseDistFast - C.chaseDist) * level + this.pull + C.airBack * this.aloft + C.driftBack * this.sideways;
+      const height = C.chaseHeight + (C.chaseHeightFast - C.chaseHeight) * level + C.airUp * this.aloft;
       _target.copy(_flatFwd).multiplyScalar(-dist).addScaledVector(WORLD_UP, height);
-      _look.copy(_flatFwd).multiplyScalar(C.lookAhead).addScaledVector(WORLD_UP, C.lookHeight);
+      _look.copy(_flatFwd).multiplyScalar(C.lookAhead).addScaledVector(WORLD_UP, C.lookHeight - C.airDown * this.aloft);
       if (!this.initialised) {
+        this.lead = this.sideways = this.aloft = 0;
+        this.knock.set(0, 0, 0);
+        this.knockVel.set(0, 0, 0);
         this.offset.copy(_target);
         this.lookAt.copy(_look);
         this.carY = obj.position.y;
@@ -137,6 +166,11 @@ export class CameraRig {
       }
       this.pos.set(obj.position.x, this.carY, obj.position.z).add(this.offset);
       _lookW.set(obj.position.x, this.carY, obj.position.z).add(this.lookAt);
+      // Impact: a push that springs back within half a second.
+      const h = Math.min(dt, 1 / 30);
+      this.knockVel.addScaledVector(this.knock, -C.knockSpring * h).multiplyScalar(Math.exp(-C.knockDamp * h));
+      this.knock.addScaledVector(this.knockVel, h).clampLength(0, C.knockMax);
+      if (!this.reduceMotion) this.pos.add(this.knock);
       this.pos.y -= this.trauma * this.trauma * C.landingDip * (this.reduceMotion ? 0 : 1);
       // Keep the camera out of hills/walls: ray from the car to the camera.
       this.resolveCollision(obj.position);

@@ -2,7 +2,7 @@
 // Seeds are hashString(id) unless `seedSalt` is set (a salt picked for good flow, recorded here).
 import { hashString, hashCombine } from '../core/rng';
 import { medalTimesFromAuthor } from '../game/medals';
-import type { Biome, StageDef, Surface } from '../types';
+import type { Biome, Ground, StageDef, Surface } from '../types';
 import { CONFIG } from '../config';
 import type { SideRoadDef } from './sideRoads';
 import { IGLOO, SAWMILL, SCORPION, corkscrew, switchbacks, type PlanPoint } from './layouts';
@@ -42,7 +42,7 @@ export interface StageParams {
   /** Narrow sections as fractions of the length. */
   narrow: Array<{ from: number; to: number; widthM: number }>;
   /** Surface by share of length (first entry from 0). */
-  surfaces: Array<{ from: number; surface: Surface }>;
+  surfaces: Array<{ from: number; surface: Surface; ground?: Ground }>;
   /** Jump lips, metres along the centerline. */
   jumps: number[];
   /** Hand-made layout (tutorial, hairpin ladder). Without it: seeded random walk / loop. */
@@ -73,33 +73,32 @@ export interface StageParams {
 }
 
 /**
- * Author times (ms). PROVISIONAL: the autopilot's time (comet, top AI tier, rounded up to 0.5 s),
- * measured by tests/probe/author.probe.test.ts. Replace with the developer's own times after
+ * Author times (ms). PROVISIONAL: 1.05 x a fast rival's lap on the main road (`npm run probe -- fox`). Replace with the developer's own times after
  * playtesting (section 21). Loops: total time over all laps. Where the alternative paths are much
  * quicker (`npm run probe -- fox`) most of that gain is taken off.
  */
 export const AUTHOR_MS: Record<string, number> = {
-  'forest-01': 47_500,
+  'forest-01': 46_500,
   'forest-02': 70_000,
-  'forest-03': 75_000,
-  'forest-04': 73_000,
-  'forest-05': 73_000,
-  'forest-06': 75_000,
-  'desert-01': 60_500,
-  'desert-02': 73_500,
-  'desert-03': 72_000,
-  'desert-04': 85_500,
-  'desert-05': 77_500,
-  'desert-06': 79_000,
-  'snow-01': 57_000,
-  'snow-02': 92_000,
-  'snow-03': 73_500,
-  'snow-04': 80_000,
-  'snow-05': 103_500,
-  'snow-06': 68_500,
-  'loop-quarry': 132_500,
-  'loop-mesa': 136_500,
-  'loop-lake': 142_500,
+  'forest-03': 78_500,
+  'forest-04': 75_000,
+  'forest-05': 83_500,
+  'forest-06': 77_000,
+  'desert-01': 60_000,
+  'desert-02': 75_000,
+  'desert-03': 71_500,
+  'desert-04': 85_000,
+  'desert-05': 84_000,
+  'desert-06': 84_000,
+  'snow-01': 55_500,
+  'snow-02': 92_500,
+  'snow-03': 74_500,
+  'snow-04': 81_000,
+  'snow-05': 108_500,
+  'snow-06': 69_000,
+  'loop-quarry': 132_000,
+  'loop-mesa': 138_000,
+  'loop-lake': 144_000,
   'loop-stadium': 49_500,
 };
 
@@ -226,7 +225,7 @@ const DRAFTS: readonly StageParams[] = [
       { from: 0.3, to: 0.42, widthM: 5 },
       { from: 0.7, to: 0.8, widthM: 5 },
     ],
-    surfaces: gravel,
+    surfaces: [{ from: 0, surface: 'gravel' }, { from: 0.55, surface: 'gravel', ground: 'dirt' }],
     jumps: [],
     barriers: [],
     treeDensity: 1.15,
@@ -234,7 +233,7 @@ const DRAFTS: readonly StageParams[] = [
     targetS: 60,
     stars: 2,
     unlock: { kind: 'stage', id: 'forest-01' },
-    surfaceLabel: 'gravel',
+    surfaceLabel: 'gravel → dirt',
     character: 'Narrow sections',
   },
   {
@@ -242,7 +241,7 @@ const DRAFTS: readonly StageParams[] = [
     name: 'Fern Crest',
     widthM: 7,
     narrow: [],
-    surfaces: gravel,
+    surfaces: [{ from: 0, surface: 'gravel' }, { from: 0.4, surface: 'gravel', ground: 'mud' }, { from: 0.56, surface: 'gravel', ground: 'dirt' }],
     jumps: [420, 900, 1330],
     walk: { heightMaxM: 7 },
     barriers: [],
@@ -251,15 +250,15 @@ const DRAFTS: readonly StageParams[] = [
     targetS: 70,
     stars: 2,
     unlock: { kind: 'stage', id: 'forest-02' },
-    surfaceLabel: 'gravel',
-    character: 'Crests and 3 jumps',
+    surfaceLabel: 'gravel → mud → dirt',
+    character: 'Crests, jumps and a mud hole',
   },
   {
     def: def('forest-06', 'forest', 1300),
     name: 'Eagle Switchbacks',
     widthM: 7.5,
     narrow: [],
-    surfaces: gravel,
+    surfaces: [{ from: 0, surface: 'gravel', ground: 'dirt' }],
     jumps: [],
     plan: switchbacks([120, 150, 110, 160, 120, 150], 11, 44),
     barriers: [],
@@ -268,7 +267,7 @@ const DRAFTS: readonly StageParams[] = [
     targetS: 60,
     stars: 3,
     unlock: { kind: 'stage', id: 'forest-03' },
-    surfaceLabel: 'gravel',
+    surfaceLabel: 'dirt',
     character: 'Mountain climb, 5 hairpins',
   },
   {
@@ -276,10 +275,7 @@ const DRAFTS: readonly StageParams[] = [
     name: 'Old Mill Run',
     widthM: 7,
     narrow: [{ from: 0.58, to: 0.72, widthM: 6 }],
-    surfaces: [
-      { from: 0, surface: 'gravel' },
-      { from: 0.5, surface: 'tarmac' },
-    ],
+    surfaces: [{ from: 0, surface: 'gravel' }, { from: 0.26, surface: 'gravel', ground: 'mud' }, { from: 0.4, surface: 'gravel' }, { from: 0.5, surface: 'tarmac' }],
     jumps: [],
     barriers: [
       { from: 1080, to: 1150, side: 'L' },
@@ -290,8 +286,8 @@ const DRAFTS: readonly StageParams[] = [
     targetS: 80,
     stars: 3,
     unlock: { kind: 'stage', id: 'forest-03' },
-    surfaceLabel: 'gravel → tarmac',
-    character: 'Village section, tyre choice matters',
+    surfaceLabel: 'gravel → mud → tarmac',
+    character: 'Mud, then the village road',
   },
   // ---------------- desert ----------------
   {
@@ -299,7 +295,7 @@ const DRAFTS: readonly StageParams[] = [
     name: 'Mesa Dash',
     widthM: 9,
     narrow: [],
-    surfaces: gravel,
+    surfaces: [{ from: 0, surface: 'gravel' }, { from: 0.6, surface: 'gravel', ground: 'sand' }, { from: 0.82, surface: 'gravel' }],
     jumps: [],
     walk: { headingMaxDeg: 26, segmentM: [60, 100] },
     barriers: [],
@@ -308,7 +304,7 @@ const DRAFTS: readonly StageParams[] = [
     targetS: 55,
     stars: 2,
     unlock: { kind: 'medals', n: 8 },
-    surfaceLabel: 'sand-gravel',
+    surfaceLabel: 'gravel → sand',
     character: 'Wide and fast',
   },
   {
@@ -316,7 +312,7 @@ const DRAFTS: readonly StageParams[] = [
     name: 'Scorpion Bowl',
     widthM: 9.5,
     narrow: [],
-    surfaces: gravel,
+    surfaces: [{ from: 0, surface: 'gravel', ground: 'sand' }],
     jumps: [470],
     plan: SCORPION,
     barriers: [],
@@ -325,15 +321,15 @@ const DRAFTS: readonly StageParams[] = [
     targetS: 60,
     stars: 3,
     unlock: { kind: 'stage', id: 'desert-01' },
-    surfaceLabel: 'sand-gravel',
-    character: 'Fast circuit with a jump, 2 laps',
+    surfaceLabel: 'sand',
+    character: 'Fast sand circuit with a jump, 2 laps',
   },
   {
     def: def('desert-02', 'desert', 1550),
     name: 'Dry Wash',
     widthM: 8,
     narrow: [],
-    surfaces: gravel,
+    surfaces: [{ from: 0, surface: 'gravel' }, { from: 0.28, surface: 'gravel', ground: 'sand' }, { from: 0.62, surface: 'gravel' }],
     jumps: [500, 1050],
     walk: { heightMaxM: 8 },
     barriers: [],
@@ -342,8 +338,8 @@ const DRAFTS: readonly StageParams[] = [
     targetS: 65,
     stars: 3,
     unlock: { kind: 'stage', id: 'desert-01' },
-    surfaceLabel: 'sand-gravel',
-    character: 'Dips and jumps',
+    surfaceLabel: 'gravel → sand',
+    character: 'Dips, jumps and a dry river',
   },
   {
     def: def('desert-03', 'desert', 1600),
@@ -374,7 +370,7 @@ const DRAFTS: readonly StageParams[] = [
     name: 'Corkscrew Butte',
     widthM: 8,
     narrow: [],
-    surfaces: gravel,
+    surfaces: [{ from: 0, surface: 'gravel' }, { from: 0.5, surface: 'gravel', ground: 'sand' }],
     jumps: [],
     plan: corkscrew(),
     barriers: [],
@@ -383,7 +379,7 @@ const DRAFTS: readonly StageParams[] = [
     targetS: 60,
     stars: 4,
     unlock: { kind: 'stage', id: 'desert-03' },
-    surfaceLabel: 'sand-gravel',
+    surfaceLabel: 'gravel → sand',
     character: 'Round and round to the summit',
   },
   {
@@ -412,7 +408,7 @@ const DRAFTS: readonly StageParams[] = [
     name: 'Pine Frost',
     widthM: 8,
     narrow: [],
-    surfaces: snow,
+    surfaces: [{ from: 0, surface: 'snow' }, { from: 0.8, surface: 'tarmac' }],
     jumps: [],
     walk: { headingMaxDeg: 28 },
     barriers: [],
@@ -421,8 +417,8 @@ const DRAFTS: readonly StageParams[] = [
     targetS: 60,
     stars: 3,
     unlock: { kind: 'medals', n: 16 },
-    surfaceLabel: 'snow',
-    character: 'Gentle, low grip',
+    surfaceLabel: 'snow → tarmac',
+    character: 'Gentle, then a cleared road',
   },
   {
     def: def('snow-05', 'snow', 760, { kind: 'loop', laps: 2 }),
@@ -558,7 +554,7 @@ const DRAFTS: readonly StageParams[] = [
     surfaces: snow,
     jumps: [],
     loop: { aspect: 1.2, wobble: 0.16, heightAmpM: 0.6, points: 20 },
-    gripMul: 0.85,
+    gripMul: 0.9,
     barriers: [],
     treeDensity: 0.7,
     tutorial: false,

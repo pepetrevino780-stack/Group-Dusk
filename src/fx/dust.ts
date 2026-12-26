@@ -9,7 +9,7 @@ import { Particles } from './particles';
 
 const P = CONFIG.particles;
 const G = CONFIG.groundFx;
-type Ground = keyof typeof G;
+type Kind = keyof typeof G;
 const _c = new THREE.Color();
 const _d = new THREE.Color();
 
@@ -33,11 +33,11 @@ export class DustFx {
     scene.add(this.particles.points, this.bits.points, this.glow.points);
   }
 
-  private ground(v: Vehicle, i: number): Ground {
+  private ground(v: Vehicle, i: number): Kind {
     if (v.wheelOffroad[i]) return this.biome === 'desert' ? 'desert' : this.biome === 'snow' ? 'deepSnow' : 'grass';
-    const s = v.wheelSurface[i] ?? 'gravel';
-    if (s === 'gravel' && this.biome === 'desert') return 'desert';
-    return s;
+    const g = v.wheelGround[i] ?? 'gravel';
+    if (g === 'sand' || (g === 'gravel' && this.biome === 'desert')) return 'desert';
+    return g;
   }
 
   /** dt = scaled visual dt (slow-mo slows dust too). */

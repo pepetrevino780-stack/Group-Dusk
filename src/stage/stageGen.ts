@@ -8,7 +8,7 @@
 import { CatmullRomCurve3, Matrix4, Quaternion, Vector3 } from 'three';
 import { CONFIG } from '../config';
 import { Rng } from '../core/rng';
-import type { PaceNote, Surface } from '../types';
+import type { Ground, PaceNote, Surface } from '../types';
 import { buildPaceNotes } from './paceNotes';
 import type { LoopShape, Piece, StageParams, WalkParams } from './stages';
 import type { Pose } from '../car/vehicle';
@@ -43,6 +43,7 @@ export interface StageData {
   bank: Float32Array; // rad, + = left edge lower (leans into a left turn)
   width: Float32Array;
   chunkSurface: Surface[];
+  chunkGround: Ground[];
   notes: PaceNote[];
   /** Sample index of each checkpoint gate; the last one is the finish. */
   gates: number[];
@@ -394,11 +395,18 @@ function sample(params: StageParams, pts: Vector3[], closed: boolean, attempts: 
   // Surfaces per chunk.
   const chunks = Math.max(1, Math.ceil(lengthM / G.chunkM));
   const chunkSurface: Surface[] = [];
+  const chunkGround: Ground[] = [];
   for (let c = 0; c < chunks; c++) {
     const mid = Math.min(1, ((c + 0.5) * G.chunkM) / lengthM);
     let surf: Surface = params.surfaces[0]?.surface ?? 'gravel';
-    for (const e of params.surfaces) if (e.from <= mid) surf = e.surface;
+    let ground: Ground = params.surfaces[0]?.ground ?? surf;
+    for (const e of params.surfaces) {
+      if (e.from > mid) continue;
+      surf = e.surface;
+      ground = e.ground ?? e.surface;
+    }
     chunkSurface.push(surf);
+    chunkGround.push(ground);
   }
   const notes = buildPaceNotes({ count: n, dist, curvature, vcurv, width });
   // Gates every ~250 m (3..10); the last one is the finish line, a little before the end.
@@ -439,6 +447,7 @@ function sample(params: StageParams, pts: Vector3[], closed: boolean, attempts: 
     bank,
     width,
     chunkSurface,
+    chunkGround,
     notes,
     gates,
     jumps: [...params.jumps],

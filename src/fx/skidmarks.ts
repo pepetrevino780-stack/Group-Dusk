@@ -22,6 +22,8 @@ export class Skidmarks {
   private readonly active = [false, false, false, false];
   private readonly baseColor = new THREE.Color(K.color);
   private readonly snowColor = new THREE.Color(K.snowColor);
+  private readonly mudColor = new THREE.Color(K.mudColor);
+  private readonly sandColor = new THREE.Color(K.sandColor);
 
   constructor(scene: THREE.Scene) {
     const n = K.maxQuads;
@@ -59,7 +61,10 @@ export class Skidmarks {
   update(v: Vehicle): void {
     for (let i = 0; i < 4; i++) {
       const slip = v.wheelSlip[i] ?? 0;
-      if (!v.wheelContact[i] || slip < K.minSlip) {
+      const ground = v.wheelGround[i] ?? 'gravel';
+      // Soft ground keeps a rut even from a rolling wheel.
+      const rut = v.wheelOffroad[i] ? 0 : K.rut[ground] * Math.min(1, Math.abs(v.speed) / 12);
+      if (!v.wheelContact[i] || (slip < K.minSlip && rut < 0.05)) {
         this.active[i] = false;
         continue;
       }
@@ -91,8 +96,8 @@ export class Skidmarks {
       // side vector perpendicular to the segment, on the ground plane
       const sx = (-dz / d) * K.width * 0.5;
       const sz = (dx / d) * K.width * 0.5;
-      const alpha = Math.min(1, (slip - K.minSlip) / (K.slipForFull - K.minSlip)) * K.maxAlpha;
-      const color = v.wheelSurface[i] === 'snow' ? this.snowColor : this.baseColor;
+      const alpha = Math.max(rut, Math.min(1, Math.max(0, slip - K.minSlip) / (K.slipForFull - K.minSlip))) * K.maxAlpha;
+      const color = ground === 'snow' ? this.snowColor : ground === 'mud' ? this.mudColor : ground === 'sand' ? this.sandColor : this.baseColor;
       const hasPrevSide = (this.lastSide[i3] ?? 0) !== 0 || (this.lastSide[i3 + 2] ?? 0) !== 0;
       this.addQuad(
         this.last[i3] ?? 0, this.last[i3 + 1] ?? 0, this.last[i3 + 2] ?? 0,

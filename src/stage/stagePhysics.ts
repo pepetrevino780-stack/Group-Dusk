@@ -4,6 +4,7 @@ import { COLLISION, CONFIG } from '../config';
 import { RAPIER, type PhysicsWorld } from '../core/physics';
 import { hashArrays } from '../core/rng';
 import type { Pose } from '../car/vehicle';
+import type { Ground } from '../types';
 import { createGateSensors, type GateSensor } from './checkpoints';
 import { placeBales, placeRocks, scatterTrees, treeHasCollider, type Box, type TreeSet } from './decoration';
 import { buildRoadChunks, createRoadColliders, type RoadChunk } from './road';
@@ -88,11 +89,13 @@ export function buildStagePhysics(pw: PhysicsWorld, params: StageParams): StageP
   const body = world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
   const surface0 = params.surfaces[0]?.surface ?? 'gravel';
   const terrainCol = createTerrainCollider(world, g.terrain, body, COLLISION.world);
-  pw.surfaces.set(terrainCol.handle, surface0, true);
+  // Beside the road: earth in the forest, sand in the desert, snow in the mountains.
+  const wild: Ground = params.def.biome === 'desert' ? 'sand' : params.def.biome === 'snow' ? 'snow' : 'dirt';
+  pw.surfaces.set(terrainCol.handle, CONFIG.grounds[wild].base, true, wild);
   const roadCols = createRoadColliders(world, g.road, body, COLLISION.world);
-  roadCols.forEach((c, i) => pw.surfaces.set(c.handle, g.road[i]?.surface ?? surface0));
+  roadCols.forEach((c, i) => pw.surfaces.set(c.handle, g.road[i]?.surface ?? surface0, false, g.road[i]?.ground));
   const sideCols = createRoadColliders(world, g.sides.map((s) => s.chunk), body, COLLISION.world);
-  sideCols.forEach((c, i) => pw.surfaces.set(c.handle, g.sides[i]?.chunk.surface ?? surface0));
+  sideCols.forEach((c, i) => pw.surfaces.set(c.handle, g.sides[i]?.chunk.surface ?? surface0, false, g.sides[i]?.chunk.ground));
   // Tree trunks near the road: static cylinders.
   const T = CONFIG.trees;
   for (let i = 0; i < g.trees.count; i++) {

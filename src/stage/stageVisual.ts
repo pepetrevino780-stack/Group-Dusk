@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CONFIG } from '../config';
 import { Rng } from '../core/rng';
-import type { Biome, Surface } from '../types';
+import type { Biome, Ground } from '../types';
 import { BIOME_TREES, treeVisible, type TreeKind } from './decoration';
 import type { StagePhysics } from './stagePhysics';
 import { buildRoadside } from './roadside';
@@ -54,7 +54,7 @@ function hex(c: number): string {
 }
 
 /** Gravel/tarmac/snow strip: base colour, darker wheel tracks, seeded specks. */
-function roadTexture(surface: Surface, seed: number): THREE.CanvasTexture {
+function roadTexture(surface: Ground, seed: number): THREE.CanvasTexture {
   const [w, h] = L.roadTexPx;
   const cv = document.createElement('canvas');
   cv.width = w;
@@ -148,11 +148,11 @@ export function buildStageVisual(scene: THREE.Scene, st: StagePhysics, treeDensi
   const look = L[biome];
 
   // --- Road ---
-  const roadMats = new Map<Surface, THREE.MeshStandardMaterial>();
-  const roadMat = (s: Surface): THREE.MeshStandardMaterial => {
+  const roadMats = new Map<Ground, THREE.MeshStandardMaterial>();
+  const roadMat = (s: Ground): THREE.MeshStandardMaterial => {
     let m = roadMats.get(s);
     if (!m) {
-      m = own.mat(new THREE.MeshStandardMaterial({ map: own.tex(roadTexture(s, d.params.def.seed)), vertexColors: true, roughness: 1, metalness: 0 }));
+      m = own.mat(new THREE.MeshStandardMaterial({ map: own.tex(roadTexture(s, d.params.def.seed)), vertexColors: true, roughness: s === 'mud' ? 0.42 : 1, metalness: 0 }));
       roadMats.set(s, m);
     }
     return m;
@@ -172,7 +172,7 @@ export function buildStageVisual(scene: THREE.Scene, st: StagePhysics, treeDensi
     g.setIndex(new THREE.BufferAttribute(ch.indices, 1));
     g.computeVertexNormals();
     g.computeBoundingSphere();
-    const m = new THREE.Mesh(g, roadMat(ch.surface));
+    const m = new THREE.Mesh(g, roadMat(ch.ground));
     m.receiveShadow = true;
     m.name = `road_${ch.index}`;
     group.add(m);

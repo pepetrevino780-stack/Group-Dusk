@@ -71,7 +71,7 @@ describe('steering help', () => {
   };
 
   it('points a car that drifted off its heading back along the road', () => {
-    expect(Math.abs(roadSteer(d, 30, 0, car(30)))).toBeLessThan(0.15);
+    expect(Math.abs(roadSteer(d, 30, 0, car(30)))).toBeLessThan(0.25);
     expect(roadSteer(d, 30, 0, car(30, 0.3))).toBeLessThan(-0.2);
     expect(roadSteer(d, 30, 0, car(30, -0.3))).toBeGreaterThan(0.2);
     expect(roadSteer(d, 30, 0, car(30, Math.PI))).toBe(0);
