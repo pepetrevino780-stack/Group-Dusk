@@ -36,7 +36,11 @@ export function goldCount(p: ProgressView): number {
   return n + p.challenge.won.length;
 }
 
+/** The private test page opens every stage (it sets this before the game loads); the real game never does. */
+const allOpen = (): boolean => (globalThis as { groupDuskAllOpen?: boolean }).groupDuskAllOpen === true;
+
 function unlockMet(u: Unlock, p: ProgressView): boolean {
+  if (allOpen()) return true;
   switch (u.kind) {
     case 'start':
       return true;

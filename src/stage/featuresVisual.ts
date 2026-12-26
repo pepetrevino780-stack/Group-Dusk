@@ -137,7 +137,7 @@ export class FeaturesVisual {
     if (list.length === 0) return;
     const parts: Painted[] = [];
     for (const b of list) {
-      const g = new THREE.IcosahedronGeometry(1, 1).toNonIndexed();
+      const g = new THREE.IcosahedronGeometry(1, 1);
       const p = g.getAttribute('position');
       const push = new Map<string, number>();
       for (let i = 0; i < p.count; i++) {

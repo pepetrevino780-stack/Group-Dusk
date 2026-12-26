@@ -89,7 +89,8 @@
 .hud.compact .nitro { top: calc(max(10px, env(safe-area-inset-top)) + 64px); bottom: auto; right: max(10px, env(safe-area-inset-right)); width: 150px; }
 .hud .hint { position: absolute; left: 50%; bottom: max(18px, env(safe-area-inset-bottom)); transform: translateX(-50%); padding: 8px 16px; opacity: 0; transition: opacity 0.3s; text-align: center; max-width: 60vw; }
 .hud .hint.on { opacity: 1; }
-.hud.compact .hint { bottom: auto; top: 34%; }
+/* Between the steering and the pedals: higher up it would hide the pace notes */
+.hud.compact .hint { max-width: 40vw; left: 48%; font-size: 0.82em; padding: 6px 12px; }
 /* Mobile layout (section 23). Top right, from the edge: PAUSE, CAMERA (touch pad), speed. */
 .hud.compact { font-size: calc(12px * var(--hud-scale)); }
 .hud.compact .head { position: relative; display: flex; justify-content: center; }
