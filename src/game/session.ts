@@ -94,6 +94,8 @@ export interface OpponentSpec {
   ghost: boolean;
   /** One of the two rivals who remember you. */
   grudge?: { id: RivalId; heat: number };
+  /** Chance of taking each alternative path. */
+  explore?: number;
 }
 
 export interface SessionOptions {
@@ -143,7 +145,7 @@ export interface RaceResult {
   penaltyMs: number;
   /** What happened during the run (contracts, achievements). */
   run: RunStats;
-  /** What happened with Roxy and Silas. */
+  /** What happened with the rivals who remember. */
   grudges: Encounter[];
   /** Hidden find reached. */
   egg: boolean;
@@ -273,6 +275,7 @@ export class RaceSession {
   private readonly meet: Array<{ i: number; id: RivalId; heat: number; gave: number; took: number; knockT: number; ahead: boolean; passS: number; vx: number; vz: number; ox: number; oz: number }> = [];
   private eggFound = false;
   private leanT = 0;
+  private slingT = 0;
   private talk = 0;
   private readonly helpCar: HelpCar = { x: 0, z: 0, fx: 1, fz: 0, speed: 0 };
   private readonly helpHit = makeRoadHit();
@@ -325,7 +328,7 @@ export class RaceSession {
     for (const o of opts.opponents) {
       if (!OpponentClass) break;
       const pose = o.ghost ? st.spawn : (grid[slot++] ?? st.spawn);
-      this.opponents.push(new OpponentClass({ pw, stage: st, scene: rc.scene, rival: o.rival, setup: o.setup, gripUse: o.gripUse, tier: o.tier, seed: o.seed, ghost: o.ghost, grid: pose, rubber: o.rubber ?? false, nitro: opts.nitro, dust: density * 0.3 }));
+      this.opponents.push(new OpponentClass({ pw, stage: st, scene: rc.scene, rival: o.rival, setup: o.setup, gripUse: o.gripUse, tier: o.tier, seed: o.seed, ghost: o.ghost, grid: pose, rubber: o.rubber ?? false, explore: o.explore ?? 0, nitro: opts.nitro, dust: density * 0.3 }));
       this.passSide.push(0);
       this.mapCars.push({ x: 0, z: 0, u: 0, place: 0, color: o.setup.look.primary });
     }
@@ -607,7 +610,7 @@ export class RaceSession {
       const racing = this.race.running && !this.finished;
       const polite = this.meet.some((x) => x.i === i && x.heat <= CONFIG.grudge.respectAt);
       const shift = racing && !polite ? defend(this.pack[i + 1] ?? me, me, o.lineOffset, o.halfRoad, this.packOut.shift, o.aggression, o.curvAhead) : this.packOut.shift;
-      o.setPack(shift + this.lean(i, o, dt), this.packOut.cap);
+      o.setPack(this.style(i, o, me, shift, dt) + this.lean(i, o, dt), this.packOut.cap);
       o.setDraft(this.race.running && inTow(this.pack, i + 1));
     }
   }
@@ -685,16 +688,51 @@ export class RaceSession {
   /** On the grid: whoever has the stronger feelings has something to say. */
   private greet(): void {
     const g = this.opts.grudges;
-    if (!g || this.meet.length === 0) return;
-    const id = this.meet.length === 1 ? this.meet[0]?.id : g.roxy.met !== g.silas.met ? (g.roxy.met ? 'silas' : 'roxy') : loudest(g);
+    if (!g) return;
+    const id = loudest(g, this.meet.map((m) => m.id));
     if (id) this.say(id, g[id].heat, lineBefore(id, g[id], this.opts.races ?? 0), 4.2);
+  }
+
+  /** Driving styles that need to know about the race: Juno's slingshot and Greta's long finish. */
+  private style(i: number, o: Opponent, me: PackCar, shift: number, dt: number): number {
+    const m = this.meet.find((x) => x.i === i);
+    if (!m) return shift;
+    const G = CONFIG.grudge;
+    const kind = RIVALS[m.id].style;
+    const d = this.stage.physics.data;
+    const f = Math.max(0, Math.min(1, o.u / Math.max(1, d.lengthM * (d.closed ? d.params.def.laps : 1)))); // how much of the race is done
+    if (kind === 'late') {
+      o.tempo = G.lateFrom + (G.lateTo - G.lateFrom) * f;
+    } else if (kind === 'sling') {
+      const gap = me.u - o.u;
+      const near = gap > G.slingM[0] && gap < G.slingM[1] && !o.onPath;
+      if (this.slingT > G.slingTowS) {
+        // Go!
+        o.burst = true;
+        o.tempo = G.slingGo;
+        this.slingT += dt;
+        if (this.slingT > G.slingTowS + G.slingGoS) this.slingT = 0;
+      } else {
+        o.burst = false;
+        // In front of you she lets off a little, until she is back in your slipstream
+        o.tempo = gap < 0 && f < G.slingWaitUntil ? G.slingWait[0] + (G.slingWait[1] - G.slingWait[0]) * Math.min(1, -gap / G.slingWaitM) : 1;
+        const bend = Math.abs(o.curvAhead) > CONFIG.pack.tightCurv;
+        if (!near) this.slingT = Math.max(0, this.slingT - dt);
+        else if (!bend || this.slingT < G.slingTowS - 0.2) this.slingT += dt; // ready, but never fires into a tight bend
+        if (near && !bend) {
+          const room = Math.max(0, o.halfRoad - CONFIG.pack.edgeM);
+          return Math.max(-room, Math.min(room, me.lat)) - o.lineOffset;
+        }
+      }
+    }
+    return shift;
   }
 
   /** Out for revenge: beside you, it leans over now and then. Never in a corner. */
   private lean(i: number, o: Opponent, dt: number): number {
     const G = CONFIG.grudge;
     const m = this.meet.find((x) => x.i === i);
-    if (!m || !this.race.running || this.finished || !attitude(RIVALS[m.id], m.heat).hunts) return 0;
+    if (!m || !this.race.running || this.finished || !attitude(RIVALS[m.id], m.heat).leans) return 0;
     this.leanT = (this.leanT + dt) % G.leanEveryS;
     if (this.leanT > G.leanS || Math.abs(o.curvAhead) > CONFIG.pack.tightCurv * 0.6) return 0;
     const dl = this.race.progress.hit.lateral - o.lateral;
@@ -1295,6 +1333,7 @@ export class RaceSession {
     this.stage.visual.extras.reset();
     this.eggFound = false;
     for (const m of this.meet) Object.assign(m, { gave: 0, took: 0, knockT: -999, ahead: true, passS: -999 });
+    this.slingT = 0;
     this.vehicle.mods.draft = 0;
     this.vehicle.mods.catchUp = 0;
     this.leaderU = this.lastS;

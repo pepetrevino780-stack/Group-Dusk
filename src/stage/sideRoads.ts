@@ -245,6 +245,26 @@ export function sideEdge(sides: readonly SideRoad[], x: number, z: number, maxR:
   return e;
 }
 
+/** Speed a car can carry at every sample: by the bends, braking in time for each (m/s). */
+export function sideSpeeds(l: SideLine, latAcc: number, brake: number, min: number, max: number): Float32Array {
+  const n = l.count;
+  const out = new Float32Array(n);
+  const w = 5; // samples each side: bends, not the wobble of single points
+  const head = (i: number): number => Math.atan2(at(l.tan, i, 2), at(l.tan, i, 0));
+  for (let i = 0; i < n; i++) {
+    const a = Math.max(0, i - w);
+    const b = Math.min(n - 1, i + w);
+    const d = head(b) - head(a);
+    const curv = Math.abs(Math.atan2(Math.sin(d), Math.cos(d))) / Math.max(1, (l.dist[b] ?? 0) - (l.dist[a] ?? 0));
+    out[i] = Math.max(min, Math.min(max, Math.sqrt(latAcc / Math.max(1e-4, curv))));
+  }
+  for (let i = n - 2; i >= 0; i--) {
+    const next = out[i + 1] ?? max;
+    out[i] = Math.min(out[i] ?? max, Math.sqrt(next * next + 2 * brake * ((l.dist[i + 1] ?? 0) - (l.dist[i] ?? 0))));
+  }
+  return out;
+}
+
 /** Why a side road would not work here, or null when it is fine (used to choose them). */
 export function sideRoadProblem(d: StageData, index: RoadIndex, def: SideRoadDef): string | null {
   const l = sideLine(d, def);

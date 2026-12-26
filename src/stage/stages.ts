@@ -75,26 +75,27 @@ export interface StageParams {
 /**
  * Author times (ms). PROVISIONAL: the autopilot's time (comet, top AI tier, rounded up to 0.5 s),
  * measured by tests/probe/author.probe.test.ts. Replace with the developer's own times after
- * playtesting (section 21). Loops: total time over all laps.
+ * playtesting (section 21). Loops: total time over all laps. Where the alternative paths are much
+ * quicker (`npm run probe -- fox`) most of that gain is taken off.
  */
 export const AUTHOR_MS: Record<string, number> = {
   'forest-01': 47_500,
   'forest-02': 70_000,
   'forest-03': 75_000,
   'forest-04': 73_000,
-  'forest-05': 85_000,
-  'forest-06': 77_000,
+  'forest-05': 73_000,
+  'forest-06': 75_000,
   'desert-01': 60_500,
   'desert-02': 73_500,
   'desert-03': 72_000,
   'desert-04': 85_500,
   'desert-05': 77_500,
-  'desert-06': 84_000,
+  'desert-06': 79_000,
   'snow-01': 57_000,
   'snow-02': 92_000,
-  'snow-03': 75_000,
+  'snow-03': 73_500,
   'snow-04': 80_000,
-  'snow-05': 111_500,
+  'snow-05': 103_500,
   'snow-06': 68_500,
   'loop-quarry': 132_500,
   'loop-mesa': 136_500,

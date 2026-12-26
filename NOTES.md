@@ -961,3 +961,13 @@ rays use membership CAR / filter WORLD.
 - Online races
 - Track editor
 - The other three named rivals, if the first two prove fun
+
+## Five rivals (25 Dec, evening)
+
+- `RIVAL_IDS`: roxy (leans), silas (tidy, faster when angry), wren (takes the alternative paths), juno (waits in front, tucks
+  into your slipstream, then nitro), greta (starts at 95% pace, ends at 106%). They join after 1, 1, 4, 7, 10 races.
+  `lineUp()` picks three per grid (two on low quality): newcomers, strong feelings, and a rotation so all get a turn.
+- Rivals on alternative paths: `opponent.ts followPath` (fillers 12% of paths, Wren 85%). Knocked off = back to the main road,
+  and that path is not tried again on that lap. `npm run probe -- fox` drives all 62.
+- Author times of five stages are lower because the short cuts are so much quicker there.
+- `ui/rivalCards.ts`: the RIVALS screen (menu) with prize, mood and duel button.

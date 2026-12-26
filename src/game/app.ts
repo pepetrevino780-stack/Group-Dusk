@@ -36,7 +36,7 @@ import { canShowMidgame, newAdClock, noteMidgame, type AdClock } from './adPolic
 import { countRace } from './rewards';
 import { stageUnlockedById } from './progression';
 import { nextForm } from './form';
-import { RIVALS, afterDuel, afterRace, type RivalId } from './grudge';
+import { RIVALS, afterDuel, afterRace, lineUp, type RivalId } from './grudge';
 import { applyChallenge, applyContracts, applyDailyRallyStage, applyDailyRecord, applyRunBonuses, applyStageResult, type AppliedResult, type GameMode, applyEgg, payDuel, progressView } from './results';
 import { pickContracts, type Contract } from './contracts';
 import { hashCombine } from '../core/rng';
@@ -377,6 +377,12 @@ export class App {
     };
   }
 
+  /** Which of the rivals who remember you are on the next Career grid. */
+  rivalsHere(): RivalId[] {
+    const s = this.save.data;
+    return this.settings.rivals ? lineUp(s.grudges, s.races, CONFIG.grudge[this.settings.quality === 'low' ? 'gridLow' : 'gridHigh']) : [];
+  }
+
   /** One on one, on their home stage (or the last one you raced while that is locked). */
   duelPlan(id: RivalId): DrivePlan {
     const s = this.save.data;
@@ -562,7 +568,11 @@ export class App {
       const o = { key: plan.params.def.id, pace: careerPace(plan.params.def.tier, s.form), reference: plan.setup.carId, tyre: bestTyre(st.physics.data) };
       let field = buildField({ ...o, count: rivals });
       if (plan.duel) field = [grudgeEntry(plan.duel, s.grudges[plan.duel].heat, o, CONFIG.grudge.duelPace)];
-      else if (s.races >= CONFIG.grudge.fromRaces) field = addGrudges(field, { roxy: s.grudges.roxy.heat, silas: s.grudges.silas.heat }, o);
+      else {
+        const g = s.grudges;
+        field = addGrudges(field, this.rivalsHere(), { roxy: g.roxy.heat, silas: g.silas.heat, wren: g.wren.heat, juno: g.juno.heat, greta: g.greta.heat }, o);
+        for (const f of field) f.explore ??= CONFIG.rivalPaths.others;
+      }
       for (const f of field) opponents.push({ ...f, tier: plan.params.def.tier, ghost: false });
     }
     // Racing line: the way round for this car, with its braking points.

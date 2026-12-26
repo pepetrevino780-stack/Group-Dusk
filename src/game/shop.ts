@@ -89,6 +89,9 @@ export const CATALOGUE: readonly ShopItem[] = [
   item('livery-sunset', 'Sunset Fade', 'livery', 1500, 'livery-sunset'),
   item('livery-roxy', 'Bulldozer', 'livery', 0, 'livery-roxy', 'Win a duel against Roxy'),
   item('livery-silas', 'The Clock', 'livery', 0, 'livery-silas', 'Win a duel against Silas'),
+  item('livery-wren', 'Fox Tail', 'livery', 0, 'livery-wren', 'Win a duel against Wren'),
+  item('livery-juno', 'Slingshot', 'livery', 0, 'livery-juno', 'Win a duel against Juno'),
+  item('livery-greta', 'The Legend', 'livery', 0, 'livery-greta', 'Win a duel against Greta'),
   item('livery-dusk', 'Group Dusk', 'livery', 0, 'livery-dusk', 'Win Challenge tier 4'),
   ...KIT_PARTS.map((p) => item(`body-${p.slot}-${p.opt}`, p.name, 'body', p.price, `${p.slot}:${p.opt}`)),
 ];

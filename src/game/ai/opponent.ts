@@ -15,6 +15,10 @@ import { makePose, type StagePhysics } from '../../stage/stagePhysics';
 import { terrainHeightAt } from '../../stage/terrain';
 import { ticksToMs } from '../medals';
 import type { CarSetup, InputState } from '../../types';
+import { hashCombine } from '../../core/rng';
+import { makeRoadHit } from '../../stage/roadIndex';
+import { sideSpeeds, type SideRoad } from '../../stage/sideRoads';
+import { roadSteer } from '../steerHelp';
 import { DustFx } from '../../fx/dust';
 import { catchUp, draftStep, rubberBand } from './pack';
 import { behindAssist, biorhythm, type Rival } from '../challenge';
@@ -45,6 +49,8 @@ export interface OpponentOptions {
   ghost: boolean;
   /** Part of a pack: eases off when far ahead, pushes when far behind. */
   rubber?: boolean;
+  /** Chance of taking each alternative path. */
+  explore?: number;
   /** May use nitro (default yes). */
   nitro?: boolean;
   /** Dust density (0 = no dust). */
@@ -90,6 +96,16 @@ export class Opponent {
   private cap = Infinity;
   private readonly dust: DustFx | null = null;
   private readonly pose: Pose = makePose();
+  /** Alternative path it is on, and those it takes this race (lap by lap). */
+  private path: SideRoad | null = null;
+  private pathSpeed: Float32Array | null = null;
+  private readonly pathHit = makeRoadHit();
+  pathsTaken = 0;
+  /** The path it last took or gave up (with the lap), so it is not tried twice. */
+  private pathKey = -1;
+  /** Pace change from its driving style (session), and nitro held ready for a pass. */
+  tempo = 1;
+  burst = false;
 
   constructor(o: OpponentOptions) {
     this.o = o;
@@ -184,6 +200,11 @@ export class Opponent {
     return this.progress.sample;
   }
 
+  /** Out on an alternative path. */
+  get onPath(): boolean {
+    return this.path !== null;
+  }
+
   get aggression(): number {
     return this.o.rival.personality.aggression;
   }
@@ -201,6 +222,11 @@ export class Opponent {
   }
 
   reset(): void {
+    this.path = null;
+    this.pathsTaken = 0;
+    this.pathKey = -1;
+    this.tempo = 1;
+    this.burst = false;
     this.shift = 0;
     this.cap = Infinity;
     this.dust?.clear();
@@ -252,6 +278,7 @@ export class Opponent {
     const grip = biorhythm(this.o.gripUse * (1 + this.assist), tS);
     let speedMul = Math.sqrt(grip / this.o.gripUse);
     if (this.o.rubber) speedMul *= rubberBand(ahead);
+    speedMul *= this.tempo;
     // Behind the leader: the same engine help the player gets.
     const help = running && !this.finished && !this.ghost ? catchUp(leaderU - this.u) : 0;
     if (this.vehicle) this.vehicle.mods.catchUp = help;
@@ -279,8 +306,9 @@ export class Opponent {
       this.driver.lateral = this.shift;
       this.driver.speedCap = this.cap;
       this.driver.update(k, STEP, this.input);
+      if (running && !this.finished) this.followPath(k, speedMul);
       // Nitro on the straights: off the line, and to stay in the fight.
-      this.input.boost = this.o.nitro !== false && running && !this.finished && this.input.throttle > 0.9 && this.cap === Infinity && v.nitro > (v.boosting ? 0.12 : Math.abs(ahead) < CONFIG.pack.nitroFightM ? 0.4 : 0.7) && ahead < 40 && Math.abs(this.curvAhead) < 0.006;
+      this.input.boost = this.o.nitro !== false && running && !this.finished && this.input.throttle > 0.9 && (this.cap === Infinity || this.path !== null) && v.nitro > (v.boosting || this.burst ? 0.12 : Math.abs(ahead) < CONFIG.pack.nitroFightM ? 0.4 : 0.7) && ahead < 40 && Math.abs(this.curvAhead) < 0.006;
       if (!running) {
         this.input.throttle = 0;
         this.input.brake = 0;
@@ -298,6 +326,57 @@ export class Opponent {
       }
       this.kinematicPose();
     }
+  }
+
+  /** Leaves the main road for an alternative path, drives it, and comes back. Overwrites the input. */
+  private followPath(k: CarKinematics, speedMul: number): void {
+    const P = CONFIG.rivalPaths;
+    const s = this.progress.s;
+    if (!this.path) {
+      const chance = this.o.explore ?? 0;
+      if (chance <= 0) return;
+      const sides = this.o.stage.sides;
+      for (let i = 0; i < sides.length; i++) {
+        const p = sides[i];
+        if (!p || s < p.def.from - P.enterM || s > p.def.from + P.enterM) continue;
+        const lap = Math.floor(this.u / this.o.stage.data.lengthM);
+        const key = lap * 100 + i;
+        if (key === this.pathKey) continue;
+        if ((hashCombine(this.o.seed, i * 31 + lap * 7 + 1) % 1000) / 1000 >= chance) continue;
+        this.path = p;
+        this.pathKey = key;
+        this.pathSpeed = sideSpeeds(p.line, P.latAcc * (this.o.stage.data.params.gripMul ?? 1) * CONFIG.surfaceGrip[p.chunk.surface] / CONFIG.surfaceGrip.gravel, P.brake, P.speed[0], P.speed[1]);
+        this.pathsTaken++;
+        break;
+      }
+    }
+    const p = this.path;
+    if (!p) return;
+    if (s > p.def.to - P.leaveM || s < p.def.from - P.enterM * 3 || !p.index.nearest(k.x, k.z, 40, this.pathHit)) {
+      this.leavePath();
+      return;
+    }
+    // Knocked off it, or spun round: back to the main road.
+    const i3 = this.pathHit.i * 3;
+    if (this.pathHit.dist > P.lostM || k.fx * (p.line.tan[i3] ?? 1) + k.fz * (p.line.tan[i3 + 2] ?? 0) < P.lostDot) {
+      this.leavePath();
+      return;
+    }
+    const inp = this.input;
+    inp.steer = roadSteer(p.line, this.pathHit.i, 0, k);
+    const look = Math.min(p.line.count - 1, this.pathHit.i + Math.round((k.speed * P.lookS) / CONFIG.stage.sampleM));
+    const target = (this.pathSpeed?.[look] ?? P.speed[0]) * speedMul;
+    inp.throttle = k.speed < target ? 1 : 0;
+    inp.brake = k.speed > target + 3 ? 0.7 : 0;
+    inp.handbrake = false;
+  }
+
+  private leavePath(): void {
+    if (!this.path) return;
+    this.path = null;
+    this.shift = 0;
+    const v = this.vehicle;
+    if (v) this.driver.relocate(v.currPos.x, v.currPos.z);
   }
 
   /** After world.step: progress, finish, stuck / off-track respawn. */
@@ -326,7 +405,7 @@ export class Opponent {
         }
         const ground = terrainHeightAt(this.o.stage.terrain, v.currPos.x, v.currPos.z);
         const fell = v.currPos.y < ground - CONFIG.race.fallThroughM;
-        if (fell || wedged || this.progress.edge > CONFIG.race.offTrackM || v.events.autoRight || this.stuckTicks >= Math.round(CONFIG.race.aiStuckS / STEP)) {
+        if (fell || wedged || (this.path === null && this.progress.edge > CONFIG.race.offTrackM) || v.events.autoRight || this.stuckTicks >= Math.round(CONFIG.race.aiStuckS / STEP)) {
           this.respawnOnLine();
         }
       }
@@ -346,6 +425,8 @@ export class Opponent {
   private respawnOnLine(): void {
     const v = this.vehicle;
     if (!v) return;
+    this.path = null;
+    this.shift = 0;
     const d = this.o.stage.data;
     const back = Math.round(CONFIG.challenge.respawnBackM / CONFIG.stage.sampleM);
     let i = this.progress.sample - back;
@@ -362,6 +443,7 @@ export class Opponent {
   private toKinematic(): void {
     const v = this.vehicle;
     if (!v) return;
+    this.path = null; // too far away to see: back on the main road
     const lap = Math.max(0, Math.floor(this.u / this.o.stage.data.lengthM));
     const i = this.progress.sample;
     this.kin.set((this.plan.line.s[i] ?? 0) + (this.plan.line.closed ? lap * this.plan.line.lengthM : 0), Math.max(0, v.speed));

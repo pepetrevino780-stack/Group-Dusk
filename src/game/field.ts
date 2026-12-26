@@ -35,8 +35,10 @@ export interface FieldEntry {
   setup: CarSetup;
   gripUse: number;
   seed: number;
-  /** One of the two rivals who remember you, and how angry. */
+  /** One of the rivals who remember you, and how angry. */
   grudge?: { id: RivalId; heat: number };
+  /** Chance of taking each alternative path (default CONFIG.rivalPaths.others). */
+  explore?: number;
   /** Eases off / catches up to stay in the race (never the named rival). */
   rubber: boolean;
 }
@@ -112,7 +114,7 @@ export function buildField(o: FieldOptions): FieldEntry[] {
   return out;
 }
 
-/** Roxy or Silas, ready to race. pace: the grid's slowest and fastest. */
+/** A named rival, ready to race. pace: the grid's slowest and fastest. */
 export function grudgeEntry(id: RivalId, heat: number, o: Pick<FieldOptions, 'key' | 'pace' | 'reference' | 'tyre'>, extra = 0): FieldEntry {
   const r = RIVALS[id];
   const a = attitude(r, heat);
@@ -126,20 +128,19 @@ export function grudgeEntry(id: RivalId, heat: number, o: Pick<FieldOptions, 'ke
     gripUse: Math.min(F.maxGripUse, (pace * ref.baseGrip * ref.gravelMul) / (c.baseGrip * c.gravelMul)),
     seed: hashString(`grudge-${id}-${o.key}`),
     rubber: true,
+    explore: r.style === 'fox' ? CONFIG.rivalPaths.fox : 0,
     grudge: { id, heat },
   };
 }
 
-/** Puts the two of them on a Career grid. Whoever is out for revenge starts right next to you. */
-export function addGrudges(field: FieldEntry[], heats: Readonly<Record<RivalId, number>>, o: Pick<FieldOptions, 'key' | 'pace' | 'reference' | 'tyre'>): FieldEntry[] {
-  if (field.length < 3) return field;
-  const out = field.slice(0, field.length - 2);
-  const silas = grudgeEntry('silas', heats.silas, o);
-  const roxy = grudgeEntry('roxy', heats.roxy, o);
-  const hunts = (e: FieldEntry): boolean => e.grudge !== undefined && attitude(RIVALS[e.grudge.id], e.grudge.heat).hunts;
-  if (hunts(silas)) out.push(silas);
-  else out.unshift(silas);
-  if (hunts(roxy)) out.push(roxy);
-  else out.splice(Math.min(2, out.length), 0, roxy);
+/** Puts them on a Career grid in place of the slowest fillers. Whoever is out for revenge starts right
+ *  next to you; Greta always starts at the back. */
+export function addGrudges(field: FieldEntry[], ids: readonly RivalId[], heats: Readonly<Record<RivalId, number>>, o: Pick<FieldOptions, 'key' | 'pace' | 'reference' | 'tyre'>): FieldEntry[] {
+  if (field.length < ids.length || ids.length === 0) return field;
+  const out = field.slice(0, field.length - ids.length);
+  const back = (id: RivalId): number => (attitude(RIVALS[id], heats[id]).hunts ? 2 : RIVALS[id].style === 'late' ? 1 : 0);
+  const byPace = [...ids].sort((a, b) => RIVALS[b].pace - RIVALS[a].pace);
+  for (const id of byPace) if (back(id) === 0) out.splice(Math.round((1 - RIVALS[id].pace) * out.length), 0, grudgeEntry(id, heats[id], o));
+  for (const want of [1, 2]) for (const id of byPace) if (back(id) === want) out.push(grudgeEntry(id, heats[id], o));
   return out;
 }

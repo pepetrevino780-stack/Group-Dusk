@@ -2,7 +2,8 @@
 // (+ ghost picker), daily (record + rally), challenge (ladder + race card), settings.
 // Garage and shop live in garage.ts (re-exported here).
 import { EGG_COUNT } from '../stage/eggs';
-import { RIVALS, RIVAL_IDS } from '../game/grudge';
+import { RIVAL_IDS } from '../game/grudge';
+import { rivals } from './rivalCards';
 import './screens.css';
 import { CONFIG } from '../config';
 import { CAR_IDS, type Biome } from '../types';
@@ -104,9 +105,10 @@ export function mainMenu(app: App): Screen {
         const b = button(col, `CONTINUE: ${cont.params.name.toUpperCase()}`, () => void app.drive(cont), { cls: 'big' });
         b.dataset['autofocus'] = '';
       }
-      for (const id of RIVAL_IDS) if (s.grudges[id].duel) button(col, `DUEL: ${RIVALS[id].name.toUpperCase()} IS WAITING`, () => app.preStage(app.duelPlan(id)), { cls: 'duel' });
       const career = button(col, 'CAREER', () => app.router.show(careerBiomes(app)), { alt: cont !== null });
       if (!cont) career.dataset['autofocus'] = '';
+      const duels = RIVAL_IDS.filter((id) => s.grudges[id].duel).length;
+      if (s.races > 0) button(col, duels > 0 ? `RIVALS · ${duels} DUEL${duels === 1 ? '' : 'S'} READY` : 'RIVALS', () => app.router.show(rivals(app)), { alt: duels === 0 });
       button(col, 'DAILY', () => app.router.show(daily(app)), { alt: true });
       button(col, 'CHALLENGE', () => app.router.show(challengeLadder(app)), { alt: true });
       button(col, 'TIME ATTACK', () => app.router.show(timeAttack(app)), { alt: true });

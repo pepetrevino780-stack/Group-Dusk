@@ -868,7 +868,8 @@ export const CONFIG = {
   },
   /** Rivals who remember (game/grudge.ts). */
   grudge: {
-    fromRaces: 1, // finishes before Roxy and Silas turn up
+    gridHigh: 3, // how many of them are on one grid (of 5 rivals)...
+    gridLow: 2, // ...and on the small grid (of 3)
     heatMin: -3,
     heatMax: 5,
     respectAt: -2,
@@ -889,7 +890,20 @@ export const CONFIG = {
     leanS: 1.1, // ...for this long...
     leanEveryS: 4.5, // ...this often
     leanReachM: 6,
+    // Juno: tucks in behind you this far back, for this long, then goes for it
+    slingM: [6, 28],
+    slingTowS: 3.2,
+    slingGoS: 3.4,
+    slingGo: 1.07,
+    slingWait: [0.94, 0.84], // in front of you, just ahead .. slingWaitM away, until this much of the race is done
+    slingWaitM: 90,
+    slingWaitUntil: 0.8,
+    // Greta: pace at the start and at the end of the race
+    lateFrom: 0.955,
+    lateTo: 1.06,
   },
+  /** Rivals on the alternative paths (game/ai/opponent.ts). */
+  rivalPaths: { fox: 0.85, others: 0.12, enterM: 8, leaveM: 6, lostM: 9, lostDot: 0.45, latAcc: 18, brake: 6, lookS: 0.3, speed: [14, 36] },
   /** Names over the cars. */
   nameTags: { nearM: 5, farM: 62, liftM: 1.45 },
   /** Slipstream: tuck in behind a rival for a tow. */

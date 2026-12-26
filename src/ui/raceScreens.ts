@@ -22,7 +22,8 @@ import * as menus from './menus';
 import { boxReady, type Goal } from '../game/rewards';
 import { contractText } from '../game/contracts';
 import type { ReplayCam } from '../game/replay';
-import { MOOD_TEXT, RIVALS, RIVAL_IDS, lineAfter, lineBefore, moodOf, portrait, type RivalId } from '../game/grudge';
+import { RIVALS, lineAfter, lineBefore } from '../game/grudge';
+import { rivalCard } from './rivalCards';
 import { EGGS, EGG_COUNT } from '../stage/eggs';
 
 const ORDINAL = ['1ST', '2ND', '3RD'];
@@ -46,20 +47,6 @@ function surfaceShares(plan: DrivePlan): Record<TyreType, number> {
     out[s.surface] += Math.max(0, to - s.from);
   });
   return out;
-}
-
-/** Face, mood and a line of one of the two rivals who remember you. */
-function rivalCard(app: App, parent: HTMLElement, id: RivalId, text: string): HTMLElement {
-  const r = RIVALS[id];
-  const g = app.save.data.grudges[id];
-  const c = h('div', 'rcard', '', parent);
-  c.style.setProperty('--c', r.color);
-  h('div', 'face', '', c).innerHTML = portrait(id, moodOf(g.heat));
-  const t = h('div', 'txt', '', c);
-  h('b', '', r.name.toUpperCase(), t);
-  h('span', 'mood', `${MOOD_TEXT[moodOf(g.heat)]} · BEATEN ${g.beat}×`, t);
-  h('q', '', text, t);
-  return t;
 }
 
 // ---------------------------------------------------------------- Pre-stage
@@ -103,9 +90,9 @@ export function preStage(app: App, plan: DrivePlan): Screen {
         const row = h('div', 'rivals2', '', panel);
         rivalCard(app, row, plan.duel, lineBefore(plan.duel, s.grudges[plan.duel], s.races));
         h('p', 'muted small', `${r.about} Finish first and win ${isOwned(s.shop, r.prize) ? '' : `the ${shopItem(r.prize)?.name ?? ''} livery and `}◆ ${CONFIG.grudge.duelCoins}.`, panel);
-      } else if (plan.mode === 'career' && !plan.tutorial && app.settings.rivals && s.races >= CONFIG.grudge.fromRaces) {
+      } else if (plan.mode === 'career' && !plan.tutorial) {
         const row = h('div', 'rivals2', '', panel);
-        for (const id of RIVAL_IDS) {
+        for (const id of app.rivalsHere()) {
           const t = rivalCard(app, row, id, lineBefore(id, s.grudges[id], s.races));
           if (s.grudges[id].duel) button(t, 'DUEL NOW', () => app.preStage(app.duelPlan(id)));
         }
@@ -275,7 +262,7 @@ export function finishScreen(app: App, plan: DrivePlan, r: RaceResult, a: Applie
         h('i', '', '', m);
         h('span', '', MEDAL_LABEL[a.medal] ?? '', m);
       }
-      // The two who remember: how they took it
+      // The ones who remember: how they took it
       if (a && r.grudges.length > 0) {
         const row = h('div', 'rivals2', '', p);
         for (const e of r.grudges) {

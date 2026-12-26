@@ -306,6 +306,27 @@ function drawSide(ctx: Ctx, c: Cell, look: CarLook, carId: CarId, L: number, yb:
       band(mid - 0.055, mid - 0.035, '#5ad8ff');
       for (let x = -2.4, k = 0; x < 2.4; x += 0.2, k++) shape(ctx, m, [[x, mid + 0.1], [x + 0.035, mid + 0.1], [x + 0.035, mid + (k % 5 ? 0.15 : 0.22)], [x, mid + (k % 5 ? 0.15 : 0.22)]], sec);
       break;
+    case 'livery-wren':
+      // A fox tail: sweeps up to the back and ends in a white tip
+      ribbon(ctx, m, 1.8, -0.36, -1.35, 0.06, 0.03, 0.3, sec);
+      ribbon(ctx, m, -1.3, 0.05, -2.2, 0.16, 0.3, 0.12, CREAM);
+      ribbon(ctx, m, 1.6, -0.2, -1.3, 0.2, 0.012, 0.05, CREAM);
+      break;
+    case 'livery-juno':
+      // Arrows that grow toward the nose
+      for (let k = 0; k < 7; k++) {
+        const x = -2 + k * 0.52;
+        const hh = 0.05 + k * 0.026;
+        shape(ctx, m, [[x, mid - hh], [x + 0.16, mid - hh], [x + 0.42, mid], [x + 0.16, mid + hh], [x, mid + hh], [x + 0.26, mid]], k % 3 === 2 ? CREAM : sec);
+      }
+      band(yb - 1, yb + 0.07, sec);
+      break;
+    case 'livery-greta':
+      // Old works colours: a chequered belt between two lines
+      for (let x = -3, k = 0; x < 3; x += 0.12, k++) for (const row of [0, 1]) if ((k + row) % 2 === 0) shape(ctx, m, [[x, mid - 0.06 + row * 0.08], [x + 0.12, mid - 0.06 + row * 0.08], [x + 0.12, mid + 0.02 + row * 0.08], [x, mid + 0.02 + row * 0.08]], sec);
+      band(mid + 0.12, mid + 0.145, sec);
+      band(mid - 0.105, mid - 0.08, sec);
+      break;
     case 'livery-plain':
       break;
     default:

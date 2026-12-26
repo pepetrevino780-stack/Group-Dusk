@@ -14,7 +14,8 @@ import { getStage } from '../../src/stage/stages';
 import { Opponent } from '../../src/game/ai/opponent';
 import { bestTyre, makeAutoDriver, planDriver } from '../../src/game/ai/aiSetup';
 import { catchUp, defend, draftStep, inTow, packMove, type PackCar, type PackMove } from '../../src/game/ai/pack';
-import { buildField } from '../../src/game/field';
+import { addGrudges, buildField } from '../../src/game/field';
+import { RIVAL_IDS, type RivalId } from '../../src/game/grudge';
 import { gridPoses } from '../../src/game/session';
 
 const SKILL = { novice: 0.98, decent: 1.18, good: 1.36 } as const;
@@ -30,7 +31,10 @@ it('rivals', async () => {
     const tyre = bestTyre(d);
     const F = CONFIG.field;
     const add = (tier - 1) * F.careerPacePerTier + Number(process.env['HEAT'] ?? 0) * F.form.pace;
-    const field = buildField({ key: id, count: 5, reference: 'comet', tyre, pace: [F.careerPace[0] + add, F.careerPace[1] + add] });
+    const fo = { key: id, reference: 'comet' as const, tyre, pace: [F.careerPace[0] + add, F.careerPace[1] + add] as const };
+    const k0 = STAGES.indexOf(id);
+    const who = [0, 2, 4].map((k) => RIVAL_IDS[(k0 + k) % RIVAL_IDS.length] as RivalId); // three named rivals, changing by stage
+    const field = addGrudges(buildField({ ...fo, count: 5 }), who, { roxy: 0, silas: 0, wren: 0, juno: 0, greta: 0 }, fo).map((f) => ({ ...f, explore: f.explore ?? CONFIG.rivalPaths.others }));
     const grid = gridPoses(d, 6);
     const scene = new THREE.Scene();
     const setup = { ...defaultSetup('comet'), tyre };

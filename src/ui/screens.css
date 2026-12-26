@@ -340,3 +340,16 @@ body.gd-photo .hud, body.gd-photo .hood-overlay, body.gd-photo .gd-ach, body.gd-
 .finish .rivals2 { margin: 8px 0; }
 .fnew.secret { color: var(--ui-cyan); }
 .btns.stick { position: sticky; bottom: calc(-1 * var(--pad, 16px)); padding: 10px 0; background: #1a1030; z-index: 2; }
+.rivals2.all { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); }
+.rivals2.all .rcard .face { width: 96px; }
+.rcard .about { font-size: 0.86em; line-height: 1.3; }
+.rcard .dprize { font-size: 0.74em; letter-spacing: 0.06em; color: var(--ui-cyan); }
+.rcard.locked { --c: #6a5a8a !important; }
+.rcard.locked .face { background: #3b2a63; }
+.rcard.locked .face svg { filter: brightness(0) opacity(0.55); }
+.rcard.locked .face svg > rect:first-child, .rcard.locked .face svg > rect:first-child + path { display: none; }
+/* Short screens: two columns, so every menu entry is visible */
+@media (max-height: 820px) and (min-width: 900px) {
+  .main-menu { display: grid; grid-template-columns: 1fr 1fr; align-content: start; width: min(470px, 90vw); }
+  .main-menu > .logo, .main-menu > .gd-btn.big, .main-menu > :not(.gd-btn) { grid-column: 1 / -1; }
+}
