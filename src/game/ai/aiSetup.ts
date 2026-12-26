@@ -185,7 +185,7 @@ export function makeAutoDriver(plan: AiPlan, setup: CarSetup): AutoDriver {
   const base = def.wheels[0].pos.x - def.wheels[2].pos.x;
   return new AutoDriver(plan.line, plan.profile, {
     wheelbase: base,
-    maxSteerAt: (v) => steerLimit(v, yawLimit(v, A.steerGrip), base),
+    maxSteerAt: (v) => steerLimit(v, yawLimit(v, A.steerGrip, true), base),
     brakeLookS: plan.brakeLookS,
   });
 }

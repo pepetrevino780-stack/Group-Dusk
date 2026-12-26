@@ -5,6 +5,7 @@ import { Gearbox, torqueAt } from '../src/car/engine';
 import { allCarDefs } from '../src/car/carDefs';
 import { initRapier } from '../src/core/physics';
 import { emptyInput } from '../src/core/input';
+import { helpedSteer } from '../src/game/steerHelp';
 import { makeOpenSim, type Sim } from './helpers/sim';
 import type { CarId, Ground, InputState } from '../src/types';
 
@@ -131,6 +132,28 @@ async function drift(car: CarId, ground: Ground, gas: number): Promise<{ deg: nu
   sim.dispose();
   return r;
 }
+
+describe('steering', () => {
+  it('moves the car at speed: one second of a key turns it at least 20 degrees at 140 km/h', async () => {
+    for (const car of ['comet', 'vagn', 'blitz'] as const) {
+      const sim = await makeOpenSim(car, 'gravel', true);
+      reach(sim, 140);
+      let turned = 0;
+      for (let t = 0; t < 60; t++) {
+        sim.tick(press({ throttle: 0.6, steer: helpedSteer(1, 0, sim.car.speed) }));
+        turned += Math.abs(sim.car.yawNow) * DT * (180 / Math.PI);
+      }
+      expect(turned, car).toBeGreaterThan(20);
+      expect(turned, car).toBeLessThan(40); // not twitchy either
+      expect(Math.abs(sim.car.slideAngle), car).toBeLessThan(0.2);
+      sim.dispose();
+    }
+  }, 60_000);
+
+  it('is never cut by the steering help on a straight', () => {
+    for (const v of [10, 25, 45]) expect(helpedSteer(1, 0, v)).toBe(1);
+  });
+});
 
 describe('drifts', () => {
   it('differ by drivetrain, and the gas opens or closes the slide', async () => {

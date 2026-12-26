@@ -93,9 +93,14 @@ export function slipGrip(ground: Ground, slipRad: number): number {
   return 1 - (1 - g.slide) * smooth(g.slideDeg[0] * RAD, g.slideDeg[1] * RAD, Math.abs(slipRad));
 }
 /** Cornering (rad/s) the steering asks for: what the front tyres hold (friction `grip`), less at high speed. */
-export function yawLimit(absV: number, grip: number): number {
+/** Easy handling: the tyres hold on harder the faster you go, so a key press moves the car as much at speed as in town. */
+export function speedGrip(absV: number): number {
+  const [v0, v1, top] = CONFIG.easy.speedGrip;
+  return 1 + (top - 1) * clamp((absV - v0) / (v1 - v0), 0, 1);
+}
+export function yawLimit(absV: number, grip: number, easy = false): number {
   const [v0, v1, low] = H.yawFade;
-  const fade = 1 - (1 - low) * clamp((absV - v0) / (v1 - v0), 0, 1);
+  const fade = easy ? speedGrip(absV) : 1 - (1 - low) * clamp((absV - v0) / (v1 - v0), 0, 1);
   return Math.min(H.yawRateMaxLow, (grip * 9.81 * H.yawLatShare * fade) / Math.max(absV, 1));
 }
 /** Front wheel angle at full lock: just enough for that turn, so the wheel is light in town and heavy at speed. */
@@ -350,7 +355,7 @@ export class Vehicle {
 
     // 2. steering: quick and light when slow, heavy at speed, back to the centre by itself
     const turning = Math.abs(input.steer) > Math.abs(this.steerIn) && input.steer * this.steerIn >= 0;
-    this.steerIn = moveToward(this.steerIn, input.steer, lerp(H.steerRate, H.steerRateFast, fast) * c.steer * (turning ? 1 : H.steerReturnMul) * dt);
+    this.steerIn = moveToward(this.steerIn, input.steer, lerp(H.steerRate, easy ? E.steerRateFast : H.steerRateFast, fast) * c.steer * (turning ? 1 : H.steerReturnMul) * dt);
     if (easy) this.updateDrift(input, dt);
     const drifting = this.driftDir !== 0;
     let maxSteer = steerLimit(absV, this.maxYaw, c.wheelX * 2);
@@ -426,6 +431,7 @@ export class Vehicle {
       if (f > hold * traction && absV < 30) f = hold * traction;
       vc.setWheelEngineForce(i, f);
       vc.setWheelBrake(i, f !== 0 ? 0 : b);
+      if (easy && !drifting) grip *= speedGrip(absV);
       vc.setWheelFrictionSlip(i, grip);
       // Side flex of the tyre: how much it slips sideways before it bites (more on loose ground).
       vc.setWheelSideFrictionStiffness(i, CONFIG.grounds[this.wheelGround[i] ?? 'gravel'].bite * (rear ? S.rearBite : 1));
@@ -510,7 +516,8 @@ export class Vehicle {
       const agile = easy ? Math.max(0.88, 1 + (c.rotation - 1) * 0.5) * (this.slideOkS > 0 ? E.slideYawMul : 1) : c.rotation;
       const nose = c.drive === 'FWD' ? 0.07 - 0.17 * gas : c.drive === 'AWD' ? 0.02 - 0.05 * gas : 0.03 * gas;
       const tuck = nose + 0.08 * Math.min(input.brake, 0.6);
-      this.maxYaw = yawLimit(absV, frontGrip * (1 + tuck)) * agile;
+      this.maxYaw = yawLimit(absV, frontGrip * (1 + tuck), easy) * agile;
+      if (easy && this.slideOkS <= 0) this.maxYaw = Math.min(this.maxYaw, (E.maxG * 9.81) / Math.max(absV, 1));
       const targetYaw = -this.steerIn * this.maxYaw * (speed < 0 ? -1 : 1);
       // Turning faster than asked for (the tail is coming round): held back harder.
       const over = easy && Math.abs(yawRate) > Math.abs(targetYaw) + 0.02 && yawRate * targetYaw >= 0 ? E.overYawMul : 1;

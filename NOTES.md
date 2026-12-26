@@ -1007,3 +1007,11 @@ rays use membership CAR / filter WORLD.
 - `CAR=blitz npm run probe -- help`, a late keys-only driver, 22 stages x 8 cars: off the road 250 -> 91 s, resets 50 -> 6, not finished 2 -> 0.
   `npm run probe -- tidy`: a good driver loses 0.1%. Weakest left: Blitz and Kaze on snow.
 
+## More turning at speed (25 Dec, late; the owner found the overhaul too stiff)
+
+- One second of a key at 140 km/h: 21 deg before the overhaul, 9 deg after it, 26 deg now (Comet; `npm run probe -- nudge`).
+  Easy handling only: `easy.speedGrip` (tyres hold harder with speed), `easy.maxG`, quicker wheel (`steerRateFast`, `steerRampUp`,
+  `yawGainMul`). Steering help no longer cuts steering away from the road (`against` 1) and trims less (`blend` 0.2).
+  Drifts, SPORT handling and rival pace unchanged.
+- Late keys-only driver, 8 cars x 22 stages: 70 s off the road, 3 resets. `tests/driving.test.ts` guards the movement per key press.
+

@@ -12,7 +12,7 @@ export const CONFIG = {
     accEpsilonS: 1e-7, // float tolerance in the accumulator
   },
   handling: {
-    steerRate: 9, // full lock per second, standing still (x car.steer)...
+    steerRate: 13, // full lock per second, standing still (x car.steer)...
     steerRateFast: 4.2, // ...and at top speed: the wheel gets heavy
     steerReturnMul: 1.5, // it centres itself faster than you can turn it
     downforceK: 0.9,
@@ -62,9 +62,12 @@ export const CONFIG = {
    *  goes where it points; big slides only happen on purpose, with the handbrake. */
   easy: {
     grip: 1.36, // all tyres
+    speedGrip: [12, 40, 1.6], // x this from 12 to 40 m/s: as much movement per key press at speed
+    maxG: 2.3, // cornering at speed ends here, or the nimble cars get twitchy
+    steerRateFast: 13, // full lock per second at top speed (handling.steerRateFast is SPORT)
     rearGripMin: 1.04, // rear axle at least this much of the front (no surprise spins)
     throttleLossMul: 0.4, // power oversteer left over
-    yawGainMul: 1.6,
+    yawGainMul: 2.3,
     overYawMul: 2.6,
     unwind: 2.5, // the front wheels straighten this much per share of too much turn...
     unwindMin: 0.35, // ...down to this
@@ -89,9 +92,9 @@ export const CONFIG = {
     edgeM: 1.6, // brings the car back this far inside the road edge
     idle: 0.85, // share of the work it does with no key pressed
     idleBelow: 0.3,
-    against: 0.62, // steering away from the road's direction at speed: calmer
+    against: 1, // steering away from the road's direction at speed: all yours (was 0.62: the car felt stuck)
     againstMs: [12, 30],
-    blend: 0.5, // while steering the same way as the road
+    blend: 0.2, // while steering the same way as the road
     minSpeed: 5,
     leaveM: -1.2, // main road edge distance from which a side road takes over
     // Too fast for the bend: the tyres hold on harder and the car eases off by itself.
@@ -552,7 +555,7 @@ export const CONFIG = {
   },
   analytics: { forceMediumN: 500_000, forceHeavyN: 1_200_000 },
   input: {
-    steerRampUp: 9, // /s
+    steerRampUp: 14, // /s
     steerReturn: 12, // /s (the car itself smooths the steering: Vehicle.steerIn)
     deadzone: 0.15,
   },
