@@ -13,7 +13,7 @@ import { nextUpgradeCost, performanceClass, performanceRating, trySpend, nitroPr
 import { upgradeMultipliers, clampLevel } from '../car/upgrades';
 import { getCarDef } from '../car/carDefs';
 import { defaultSetup } from '../car/setup';
-import { CATALOGUE, addAdProgress, adsToday, buyWithCoins, canClaimFree, claimFree, featuredItems, isFeatured, isOwned, priceToday, type ShopCategory, type ShopItem } from '../game/shop';
+import { CATALOGUE, addAdProgress, adsToday, buyWithCoins, canClaimFree, claimFree, featuredItems, isFeatured, isOwned, lookWith, priceToday, type ShopCategory, type ShopItem } from '../game/shop';
 import { track } from '../game/analytics';
 import { page } from './menus';
 import { GaragePreview } from './garagePreview';
@@ -448,29 +448,7 @@ function paintTab(app: App, body: HTMLElement): void {
 function tryOn(app: App, it: ShopItem): void {
   const s = app.save.data;
   const id = s.selectedCar;
-  const look = { ...app.setupFor(id).look };
-  switch (it.category) {
-    case 'paint':
-      look.primary = it.value;
-      break;
-    case 'finish':
-      look.finish = it.value as CarLook['finish'];
-      break;
-    case 'rim':
-      look.rimId = it.value;
-      break;
-    case 'decal':
-      look.decalIds = [it.value];
-      break;
-    case 'livery':
-      look.liveryId = it.value;
-      break;
-    case 'body': {
-      const [slot, opt] = it.value.split(':');
-      look.kit = { ...look.kit, [slot as KitSlot]: opt ?? 'stock' };
-      break;
-    }
-  }
+  const look = lookWith(app.setupFor(id).look, it);
   app.showGarageView(id, { ...app.setupFor(id), look }, newPreview);
 }
 

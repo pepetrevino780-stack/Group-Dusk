@@ -985,3 +985,17 @@ rays use membership CAR / filter WORLD.
 - Probes: `feel` (every car: acceleration, braking, corners, drifts, jumps, walls), `cam` (road in view), `stuck` (one ladder run).
   Comet before -> after: corner grip at 54 / 151 km/h 1.34 / 1.73 g -> 1.45 / 1.11 g; 100-0 km/h 38.9 m on every ground ->
   27.9 m tarmac, 36.6 gravel, 49.4 snow; drift 37 deg for every car -> 27 (Vagn) to 47 (Lucciola).
+
+## Loading screens, podium, mystery box (25 Dec, night)
+
+- **Loading** (`game/intro.ts`): DRIVE -> `ui/loadingScreen.ts` (drawn dusk strips moved by CSS, so they glide while the track
+  is built; the player's own car from `render/carShot.ts`; a tip from `game/tips.ts`) -> opening shots (`camera/flyby.ts`: glide
+  over the best stretch, fast low run, grid, into the driving camera). Any key, tap or pad button goes to the countdown; the race
+  is held with `RaceState.hold`. Not on retries, in the tutorial or on test drives. Settings > OPENING SHOTS.
+- **Podium** (`src/podium/`, its own chunk, loaded while the race is built): `acts.ts` = key poses per rival and place (pure),
+  `figure.ts` = jointed low-poly drivers, `cast.ts` = who stands where, `ceremony.ts` = scene and cameras, `show.ts` = captions and
+  sounds. The player keeps the helmet on, in the car's colours; fourth and lower applaud beside it. The results open next to it.
+  R retries at once. Settings > PODIUM. Only our invented brands are on the wall.
+- **Mystery box** (`ui/crateScene.ts`, own chunk): 3D crate, knocks, burst, a model per prize. Rarity names and colours are in
+  `CONFIG.crate` (looks only); prizes and odds stay in `CONFIG.rewards`.
+

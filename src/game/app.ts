@@ -105,6 +105,11 @@ const _look = new THREE.Vector3();
 /** Two steps on: the browser has drawn what was just put on the page. */
 const paint = (): Promise<void> => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
 
+export interface MenuScene {
+  update(dt: number, aspect: number): void;
+  render(r: THREE.WebGLRenderer): void;
+}
+
 export class App {
   readonly platform: Platform;
   readonly save: SaveStore;
@@ -153,6 +158,8 @@ export class App {
   /** Podium after the race; its code is loaded while the race is built. */
   private podium: PodiumModule.PodiumShow | null = null;
   private podiumCode: typeof PodiumModule | null = null;
+  /** A menu screen with its own 3D scene instead of the stage (mystery box). */
+  private menuScene: MenuScene | null = null;
   private readonly achToasts: AchToasts;
   /** Finish screen of the current run (re-opened after the replay; keeps its 2x state). */
   private finishModal: Screen | null = null;
@@ -314,6 +321,11 @@ export class App {
     this.preview.setCar(carId, setup.look);
     this.preview.attach(this.rc.renderer.domElement);
     this.view = 'garage';
+  }
+
+  /** Draw this scene while a menu screen is up; null = back to the stage. */
+  showMenuScene(v: MenuScene | null): void {
+    this.menuScene = v;
   }
 
   hideGarageView(): void {
@@ -1113,6 +1125,11 @@ export class App {
     if (this.view === 'garage' && this.preview) {
       this.preview.update(dt, rc.camera.aspect);
       this.preview.render(rc.renderer);
+      return;
+    }
+    if (this.menuScene) {
+      this.menuScene.update(Math.min(dt, 0.05), rc.camera.aspect);
+      this.menuScene.render(rc.renderer);
       return;
     }
     const s = this.session;

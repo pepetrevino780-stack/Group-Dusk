@@ -610,6 +610,19 @@ export const CONFIG = {
     overM: 0.9,
     artMinS: 1.5, // the drawn screen stays at least this long, unless a key is pressed
   },
+  /** Mystery box (ui/crateScene.ts). Looks only: prizes and odds are in `rewards`. */
+  crate: {
+    yaw: 0.5,
+    tierOf: { small: 'common', big: 'rare', item: 'rare', upgrade: 'epic', jackpot: 'legendary' },
+    shakeS: 1.75,
+    beats: 3,
+    tiers: {
+      common: { label: 'COMMON', color: 0xffc060, extraS: 0, rays: 0.16, chips: 0.6 },
+      rare: { label: 'RARE', color: 0x2de2e6, extraS: 0.1, rays: 0.24, chips: 0.8 },
+      epic: { label: 'EPIC', color: 0xff5ac8, extraS: 0.3, rays: 0.32, chips: 1 },
+      legendary: { label: 'LEGENDARY', color: 0xffd83a, extraS: 0.8, rays: 0.5, chips: 1 },
+    },
+  },
   /** Podium after a race (podium/ceremony.ts). */
   podium: {
     steps: [{ x: 0, h: 0.95 }, { x: -1.78, h: 0.62 }, { x: 1.78, h: 0.4 }], // 1st, 2nd, 3rd

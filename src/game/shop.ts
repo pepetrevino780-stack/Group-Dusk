@@ -3,7 +3,7 @@
 import { KIT_PARTS } from '../car/kit';
 import { CONFIG } from '../config';
 import { Rng, hashString } from '../core/rng';
-import type { CarLook } from '../types';
+import type { CarLook, KitSlot } from '../types';
 import { trySpend } from './economy';
 
 const S = CONFIG.shop;
@@ -186,6 +186,34 @@ export function grantEarned(shop: ShopState, id: string): boolean {
   if (!it || shop.owned.includes(id)) return false;
   shop.owned.push(id);
   return true;
+}
+
+/** The same car wearing `it` (a preview: ownership is not checked). */
+export function lookWith(from: CarLook, it: ShopItem): CarLook {
+  const look = { ...from };
+  switch (it.category) {
+    case 'paint':
+      look.primary = it.value;
+      break;
+    case 'finish':
+      look.finish = it.value as CarLook['finish'];
+      break;
+    case 'rim':
+      look.rimId = it.value;
+      break;
+    case 'decal':
+      look.decalIds = [it.value];
+      break;
+    case 'livery':
+      look.liveryId = it.value;
+      break;
+    case 'body': {
+      const [slot, opt] = it.value.split(':');
+      look.kit = { ...look.kit, [slot as KitSlot]: opt ?? 'stock' };
+      break;
+    }
+  }
+  return look;
 }
 
 /** A look that only uses owned items (unowned fields fall back to the free defaults). */
