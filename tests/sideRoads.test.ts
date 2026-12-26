@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { CONFIG } from '../src/config';
 import { createPhysicsWorld, initRapier, RAPIER } from '../src/core/physics';
 import { parseSave } from '../src/core/save';
-import { helpedSteer, roadSteer, sideRoadUnder } from '../src/game/steerHelp';
+import { bendHelp, easeHelp, helpedSteer, roadSteer, sideRoadUnder } from '../src/game/steerHelp';
 import { collectEgg, eggSpot, EGGS, EGG_COUNT } from '../src/stage/eggs';
 import { SIDE_ROADS } from '../src/stage/sideRoadTable';
 import { buildStagePhysics, generateStageGeometry } from '../src/stage/stagePhysics';
@@ -83,6 +83,29 @@ describe('steering help', () => {
     expect(helpedSteer(1, 0.3, 25)).toBeGreaterThan(0.3);
     expect(helpedSteer(-1, 0.8, 8)).toBe(-1); // turning off the road, slowly: all yours
     expect(helpedSteer(-1, 0.8, 35)).toBeLessThan(-0.5);
+  });
+
+  it('catches a car that runs wide in a bend, and leaves a tidy or turning-off one alone', () => {
+    let i = 0;
+    for (let k = d.spawnIndex; k < d.count; k++) if (Math.abs(d.curvature[k] ?? 0) > Math.abs(d.curvature[i] ?? 0)) i = k;
+    const c = d.curvature[i] ?? 0;
+    const out = Math.sign(c); // + = left bend, so the outside is on the right (+)
+    const half = (d.width[i] ?? 8) / 2;
+    const v = 24;
+    const b = { hold: 0, ease: 0 };
+    const at = (demand: number, lateral: number, steer: number): { hold: number; ease: number } => {
+      bendHelp(d, d.curvature, i, lateral, v, (Math.abs(c) * v) / demand, steer, b);
+      return { ...b };
+    };
+    expect(at(0.7, 0, -out).ease).toBe(0); // well inside the limit
+    expect(at(1, -out * half * 0.5, -out).ease).toBeLessThan(0.05); // at the limit on a good line
+    const wide = at(1.1, out * half * 0.8, -out);
+    expect(wide.hold).toBeGreaterThan(0.9);
+    expect(wide.ease).toBeGreaterThan(0.6);
+    expect(at(1.1, out * half * 0.8, out).hold).toBe(0); // steering off the road is the player's choice
+    const m = { hold: 0, ease: 0 };
+    easeHelp(m, wide, 1 / 60);
+    expect(m.hold).toBeLessThan(0.2); // never in one jump
   });
 
   it('switches to an alternative path once the car is on it', () => {

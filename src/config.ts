@@ -94,6 +94,18 @@ export const CONFIG = {
     blend: 0.5, // while steering the same way as the road
     minSpeed: 5,
     leaveM: -1.2, // main road edge distance from which a side road takes over
+    // Too fast for the bend: the tyres hold on harder and the car eases off by itself.
+    // Turn the road asks for / fastest turn of this car: [starts, all of it]. First pair on a good line,
+    // second pair once the car is at the outside of the bend: a tidy driver is left alone.
+    hold: [[0.95, 1.4], [0.72, 1.05]],
+    ease: [[1.15, 1.8], [0.86, 1.15]],
+    wide: [0, 0.6], // outside of the bend, share of half the road
+    holdGrip: 0.34, // extra grip then
+    lookS: [0.35, 0.8, 1.25], // looks at the road this many seconds ahead
+    easeGas: 0.85, // gas taken away
+    easeSlow: 6.5, // m/s^2 on top
+    holdUp: 6, // /s
+    holdDown: 2.5,
   },
   /** Drift: handbrake + steering breaks the rear loose (Easy handling). From there the tyres, the gas and
    *  the driven wheels decide: steering in and gas swing the tail out, opposite lock or lifting brings it

@@ -999,3 +999,11 @@ rays use membership CAR / filter WORLD.
 - **Mystery box** (`ui/crateScene.ts`, own chunk): 3D crate, knocks, burst, a model per prize. Rarity names and colours are in
   `CONFIG.crate` (looks only); prizes and odds stay in `CONFIG.rewards`.
 
+## Bends taken too fast (25 Dec, late)
+
+- `steerHelp.ts bendHelp / easeHelp` (Easy handling + STEERING HELP): when the road asks for more turn than the car has, and more so the
+  further outside it already is, the tyres hold on harder (`mods.hold`) and the car comes off the gas and slows (`mods.ease`).
+  Rivals and SPORT do not get it.
+- `CAR=blitz npm run probe -- help`, a late keys-only driver, 22 stages x 8 cars: off the road 250 -> 91 s, resets 50 -> 6, not finished 2 -> 0.
+  `npm run probe -- tidy`: a good driver loses 0.1%. Weakest left: Blitz and Kaze on snow.
+

@@ -45,7 +45,7 @@ import { GhostCar } from './ghostCar';
 import { MEDAL_RANK, medalFor, ticksToMs } from './medals';
 import { Tutorial, tutorialSteps } from './tutorial';
 import type { Opponent } from './ai/opponent';
-import { helpedSteer, roadSteer, sideRoadUnder, type HelpCar } from './steerHelp';
+import { bendHelp, easeHelp, helpedSteer, roadSteer, sideRoadUnder, type BendHelp, type HelpCar } from './steerHelp';
 import { RIVALS, attitude, lineBefore, lineRoad, loudest, moodOf, type Encounter, type Grudges, type RivalId } from './grudge';
 import { RivalHud } from '../ui/rivalHud';
 import { EGGS } from '../stage/eggs';
@@ -279,6 +279,7 @@ export class RaceSession {
   private restarts = 0;
   private lastSteer = 0;
   private readonly velBefore = new THREE.Vector3();
+  private readonly bend: BendHelp = { hold: 0, ease: 0 };
   private paused = false;
   private readonly rivalHud: RivalHud;
   private readonly meet: Array<{ i: number; id: RivalId; heat: number; gave: number; took: number; knockT: number; ahead: boolean; passS: number; vx: number; vz: number; ox: number; oz: number }> = [];
@@ -700,8 +701,16 @@ export class RaceSession {
   /** Easy handling: the car follows the road while you do not steer (game/steerHelp.ts). */
   private helpSteer(g: InputState): number {
     const v = this.vehicle;
-    if (!v.easy || !this.deps.settings.steerHelp || !this.race.running) return g.steer;
-    if (g.handbrake || v.driftDir !== 0 || v.speed < CONFIG.steerHelp.minSpeed) return g.steer;
+    const on = v.easy && this.deps.settings.steerHelp && this.race.running && !g.handbrake && v.driftDir === 0 && v.speed >= CONFIG.steerHelp.minSpeed;
+    this.bend.hold = this.bend.ease = 0;
+    const steer = on ? this.followRoad(g) : g.steer;
+    easeHelp(v.mods, this.bend, STEP);
+    return steer;
+  }
+
+  /** Steering along the road; this.bend = how much too fast the car is for it. */
+  private followRoad(g: InputState): number {
+    const v = this.vehicle;
     const c = this.helpCar;
     const q = v.currQuat;
     const fx = 1 - 2 * (q.y * q.y + q.z * q.z);
@@ -718,6 +727,7 @@ export class RaceSession {
     const side = sideRoadUnder(st.sides, c.x, c.z, p.edge);
     if (side && side.index.nearest(c.x, c.z, 14, this.helpHit)) return helpedSteer(g.steer, roadSteer(side.line, this.helpHit.i, this.helpHit.lateral, c), c.speed);
     if (p.edge > 7) return g.steer;
+    bendHelp(st.data, st.data.curvature, p.sample, p.hit.lateral, v.speed, v.maxYaw / (1 + CONFIG.steerHelp.holdGrip * v.mods.hold), g.steer, this.bend);
     return helpedSteer(g.steer, roadSteer(st.data, p.sample, p.hit.lateral, c), c.speed);
   }
 
@@ -1407,6 +1417,8 @@ export class RaceSession {
     this.slingT = 0;
     this.vehicle.mods.draft = 0;
     this.vehicle.mods.catchUp = 0;
+    this.vehicle.mods.hold = 0;
+    this.vehicle.mods.ease = 0;
     this.leaderU = this.lastS;
     this.camTarget.accel = 0;
     this.camTarget.yawRate = 0;

@@ -1,5 +1,5 @@
 // A clumsy keyboard player (keys only, late, no feathering) with and without steering help, and a
-// drive down every alternative path. npm run probe -- help   [STAGES=..] [SIDES=1]
+// drive down every alternative path. npm run probe -- help   [STAGES=..] [SIDES=1] [CAR=blitz]
 import { it } from 'vitest';
 import { CONFIG } from '../../src/config';
 import { emptyInput, smoothDigital } from '../../src/core/input';
@@ -11,8 +11,9 @@ import { RaceState } from '../../src/game/race';
 import { STAGES } from '../../src/stage/stages';
 import { bestTyre } from '../../src/game/ai/aiSetup';
 import { makeRoadHit, type RoadLine } from '../../src/stage/roadIndex';
-import { helpedSteer, roadSteer, sideRoadUnder } from '../../src/game/steerHelp';
+import { bendHelp, easeHelp, helpedSteer, roadSteer, sideRoadUnder } from '../../src/game/steerHelp';
 import type { SideRoad } from '../../src/stage/sideRoads';
+import type { CarId } from '../../src/types';
 
 const only = process.env['STAGES']?.split(',');
 const hit = makeRoadHit();
@@ -21,13 +22,14 @@ interface Run { ms: number; off: number; respawns: number; air: number; bump: nu
 
 function drive(st: StagePhysics, pw: ReturnType<typeof createPhysicsWorld>, help: boolean, side: SideRoad | null, late = 14): Run {
   const d = st.data;
-  const setup = { ...defaultSetup('comet'), tyre: bestTyre(d) };
+  const setup = { ...defaultSetup((process.env['CAR'] ?? 'comet') as CarId), tyre: bestTyre(d) };
   const v = new Vehicle({ world: pw.world, surfaces: pw.surfaces, setup, spawn: st.spawn, easy: true, stageGripMul: d.params.gripMul ?? 1 });
   const race = new RaceState(st, 0, 2.5);
   const a = v.collider.handle;
   const b = v.cabin.handle;
   const inp = emptyInput();
   let digital = 0;
+  const bend = { hold: 0, ease: 0 };
   const keys: number[] = [];
   const out: Run = { ms: -1, off: 0, respawns: 0, air: 0, bump: 0, onSide: 0, maxS: 0, miss: '' };
   let vy = 0;
@@ -60,11 +62,16 @@ function drive(st: StagePhysics, pw: ReturnType<typeof createPhysicsWorld>, help
     const key = keys.length > late ? keys[keys.length - 1 - (side ? 2 : late)]! : 0;
     digital = smoothDigital(digital, key, 1 / 60);
     let steer = side ? want : digital;
+    bend.hold = bend.ease = 0;
     if (help && !side && v.speed > CONFIG.steerHelp.minSpeed) {
       const on = sideRoadUnder(st.sides, car.x, car.z, race.progress.edge);
       if (on) { on.index.nearest(car.x, car.z, 12, hit); steer = helpedSteer(steer, roadSteer(on.line, hit.i, hit.lateral, car), car.speed); }
-      else steer = helpedSteer(steer, roadSteer(d, race.progress.sample, race.progress.hit.lateral, car), car.speed);
+      else if (race.progress.edge <= 7) {
+        if (!process.env['OLD']) bendHelp(d, d.curvature, race.progress.sample, race.progress.hit.lateral, v.speed, v.maxYaw / (1 + CONFIG.steerHelp.holdGrip * v.mods.hold), steer, bend);
+        steer = helpedSteer(steer, roadSteer(d, race.progress.sample, race.progress.hit.lateral, car), car.speed);
+      }
     }
+    easeHelp(v.mods, bend, 1 / 60);
     // Slow down for corners like a beginner: by the sharpest bend in the next 1.6 s
     let c = 0;
     for (let k = 0; k < 8 + v.speed * 1.5; k += 2) c = Math.max(c, Math.abs(d.curvature[Math.min(d.count - 1, race.progress.sample + k)]!));
@@ -79,7 +86,7 @@ function drive(st: StagePhysics, pw: ReturnType<typeof createPhysicsWorld>, help
     v.captureCurrent();
     { const k = race.progress.sample * 3; if (!side && race.running && car.fx * d.tan[k]! + car.fz * d.tan[k + 2]! < -0.2) race.respawn(v); }
     const s0 = race.progress.s;
-    if (process.env['TRACE'] && s0 > Number(process.env['TRACE']) && t % 6 === 0 && t < 60 * 90) { const r = v.chassis.rotation(); console.log('T', (t / 60).toFixed(1), 's', s0.toFixed(0), 'v', v.speed.toFixed(1), 'lat', race.progress.hit.lateral.toFixed(1), 'edge', race.progress.edge.toFixed(1), 'air', v.airTime.toFixed(2), 'steer', inp.steer.toFixed(2), 'key', key, 'want', want.toFixed(2), 'up', (1 - 2 * (r.x * r.x + r.z * r.z)).toFixed(2), 'slide', (v.slideAngle * 57).toFixed(0), 'vy', v.vel.y.toFixed(1)); }
+    if (process.env['TRACE'] && s0 > Number(process.env['TRACE']) && t % 6 === 0 && t < 60 * 90) { const r = v.chassis.rotation(); console.log('T', (t / 60).toFixed(1), 's', s0.toFixed(0), 'v', v.speed.toFixed(1), 'lat', race.progress.hit.lateral.toFixed(1), 'edge', race.progress.edge.toFixed(1), 'air', v.airTime.toFixed(2), 'steer', inp.steer.toFixed(2), 'key', key, 'want', want.toFixed(2), 'up', (1 - 2 * (r.x * r.x + r.z * r.z)).toFixed(2), 'slide', (v.slideAngle * 57).toFixed(0), 'vy', v.vel.y.toFixed(1), 'hold', v.mods.hold.toFixed(2), 'ease', v.mods.ease.toFixed(2), 'curvR', (1 / Math.max(1e-4, Math.abs(d.curvature[race.progress.sample]!))).toFixed(0), 'maxYaw', v.maxYaw.toFixed(2), 'g', (Math.abs(v.yawNow) * v.speed / 9.81).toFixed(2), 'thr', inp.throttle, 'br', inp.brake); }
     race.postTick(v);
     if (race.events.respawned) { out.respawns++; if (!out.miss) out.miss = `${race.lastRespawnReason}@${s0.toFixed(0)}`; }
     if (race.progress.edge > 0 && !side) out.off++;

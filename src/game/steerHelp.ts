@@ -39,6 +39,42 @@ export function roadSteer(road: RoadLine, sample: number, lateral: number, car: 
   return Math.max(-1, Math.min(1, yaw / max));
 }
 
+export interface BendHelp {
+  /** 0..1: extra grip, the car is running wide. */
+  hold: number;
+  /** 0..1: comes off the gas and slows down, the bend ahead is too tight for this speed. */
+  ease: number;
+}
+
+/** How much too fast this car is for the road under it and just ahead. `curvature` is per road sample. */
+export function bendHelp(road: RoadLine, curvature: Float32Array, sample: number, lateral: number, speed: number, maxYaw: number, steer: number, out: BendHelp): void {
+  out.hold = out.ease = 0;
+  if (maxYaw <= 0 || speed < S.againstMs[0]) return;
+  const n = road.count;
+  const at = (m: number): number => {
+    const k = sample + Math.round(m / CONFIG.stage.sampleM);
+    return curvature[road.closed ? ((k % n) + n) % n : Math.min(n - 1, k)] ?? 0;
+  };
+  const now = (at(speed * 0.12) * speed) / maxYaw;
+  let ahead = Math.abs(now);
+  for (const s of S.lookS) ahead = Math.max(ahead, Math.abs(at(speed * s) * speed) / maxYaw);
+  const share = (x: number, a: number, b: number): number => Math.max(0, Math.min(1, (x - a) / (b - a)));
+  // Curvature + = left, so the outside is on the right (+ lateral); steering + = right.
+  const wide = share((lateral * Math.sign(now)) / Math.max(1, (road.width[sample] ?? 8) / 2), S.wide[0], S.wide[1]);
+  const from = (p: typeof S.hold | typeof S.ease, k: 0 | 1): number => p[0][k] + (p[1][k] - p[0][k]) * wide;
+  out.ease = share(ahead, from(S.ease, 0), from(S.ease, 1));
+  // Extra grip only into the bend, never for turning off the road.
+  if (Math.abs(steer) < S.idleBelow || steer * now <= 0) out.hold = share(Math.abs(now), from(S.hold, 0), from(S.hold, 1));
+}
+
+/** Moves the car's help toward `want`: quickly on, gently off. */
+export function easeHelp(mods: BendHelp, want: BendHelp, dt: number): void {
+  for (const k of ['hold', 'ease'] as const) {
+    const w = want[k];
+    mods[k] = w > mods[k] ? Math.min(w, mods[k] + S.holdUp * dt) : Math.max(w, mods[k] - S.holdDown * dt);
+  }
+}
+
 /** What the car gets for what the player presses. */
 export function helpedSteer(steer: number, road: number, speed: number): number {
   const a = Math.abs(steer);

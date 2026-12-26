@@ -50,6 +50,9 @@ export interface VehicleMods {
   draft: number;
   /** Catch-up help 0..1 while behind the leader. */
   catchUp: number;
+  /** Steering help in a bend taken too fast, 0..1: more grip / off the gas and slower (game/steerHelp.ts). */
+  hold: number;
+  ease: number;
 }
 
 const H = CONFIG.handling;
@@ -126,7 +129,7 @@ export class Vehicle {
   readonly cabin: RAPIER.Collider;
   readonly vc: RAPIER.DynamicRayCastVehicleController;
   readonly massKg: number;
-  readonly mods: VehicleMods = { topSpeedMul: 1, engineMul: 1, steerOffset: 0, draft: 0, catchUp: 0 };
+  readonly mods: VehicleMods = { topSpeedMul: 1, engineMul: 1, steerOffset: 0, draft: 0, catchUp: 0, hold: 0, ease: 0 };
   /** Whole-stage grip multiplier (ice). */
   readonly stageGripMul: number;
   readonly events: VehicleEvents = { landingImpact: 0, airTimeOnLand: 0, tookOff: false, autoRight: false, shifted: false };
@@ -368,7 +371,7 @@ export class Vehicle {
     this.gear = this.box.gear;
     this.rpmNorm = this.box.rpm * (0.85 + 0.15 * input.throttle);
     const launch = absV < perk.launchBelow ? perk.launch : 1;
-    const baseForce = (this.kickS > 0 ? CONFIG.drift.kickEngine : 1) * launch * c.engineForce * H.engineForceScale * this.mul.engine * this.mods.engineMul * (1 + CONFIG.draft.engineAdd * c.perk.draft * this.mods.draft) * (1 + CONFIG.catchUp.engineAdd * this.mods.catchUp);
+    const baseForce = (this.kickS > 0 ? CONFIG.drift.kickEngine : 1) * launch * c.engineForce * H.engineForceScale * this.mul.engine * this.mods.engineMul * (1 + CONFIG.draft.engineAdd * c.perk.draft * this.mods.draft) * (1 + CONFIG.catchUp.engineAdd * this.mods.catchUp) * (1 - CONFIG.steerHelp.easeGas * this.mods.ease);
     const gas = this.boosting ? 1 : input.throttle;
     let engine = gas * baseForce * this.box.pull * this.turboLag * clamp((vmax - speed) / 0.8, 0, 1);
 
@@ -405,6 +408,7 @@ export class Vehicle {
       let b = (brakeImpulse * (rear ? 1 - H.brakeFront : H.brakeFront)) / 2 + engineBrake * w.driveShare + rolling / 4;
       let grip = this.wheelGrip[i] ?? 1;
       if (easy) grip *= E.grip * (rear ? rearFix : 1) * (this.wheelOffroad[i] ? E.offroadGrip : 1);
+      if (this.mods.hold > 0) grip *= 1 + CONFIG.steerHelp.holdGrip * this.mods.hold;
       if (this.wheelOffroad[i]) grip *= perk.offroad;
       if (!rear) frontGrip += grip / 2;
       const hold = grip * (this.wheelLoad[i] ?? 0); // N this tyre can pass on
@@ -470,6 +474,7 @@ export class Vehicle {
     // Aerodynamic drag (Rapier vehicles have none).
     const linLen = _lin.length();
     if (linLen > 0.01) {
+      if (this.mods.ease > 0 && this.groundedCount > 0 && linLen > 8) this.addForce(_tmp.copy(_lin).multiplyScalar((-CONFIG.steerHelp.easeSlow * this.mods.ease * this.massKg) / linLen));
       _tmp.copy(_lin).multiplyScalar(-H.dragK * (1 - Math.min(1, CONFIG.draft.dragCut * c.perk.draft) * this.mods.draft) * linLen);
       this.addForce(_tmp);
     }
