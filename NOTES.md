@@ -1014,4 +1014,6 @@ rays use membership CAR / filter WORLD.
   `yawGainMul`). Steering help no longer cuts steering away from the road (`against` 1) and trims less (`blend` 0.2).
   Drifts, SPORT handling and rival pace unchanged.
 - Late keys-only driver, 8 cars x 22 stages: 70 s off the road, 3 resets. `tests/driving.test.ts` guards the movement per key press.
+- Same evening, asked for more again: `speedGrip` [6, 36, 2.1], `maxG` 2.95. Comet, one second of a key: 59 / 46 / 33 deg at
+  60 / 100 / 140 km/h (was 46 / 35 / 26). Late driver: 113 s off the road, 8 resets (Lucciola, Ferro and Zero most of it).
 

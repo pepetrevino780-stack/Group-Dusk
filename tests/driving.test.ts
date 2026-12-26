@@ -134,7 +134,7 @@ async function drift(car: CarId, ground: Ground, gas: number): Promise<{ deg: nu
 }
 
 describe('steering', () => {
-  it('moves the car at speed: one second of a key turns it at least 20 degrees at 140 km/h', async () => {
+  it('moves the car at speed: one second of a key turns it at least 27 degrees at 140 km/h', async () => {
     for (const car of ['comet', 'vagn', 'blitz'] as const) {
       const sim = await makeOpenSim(car, 'gravel', true);
       reach(sim, 140);
@@ -143,8 +143,8 @@ describe('steering', () => {
         sim.tick(press({ throttle: 0.6, steer: helpedSteer(1, 0, sim.car.speed) }));
         turned += Math.abs(sim.car.yawNow) * DT * (180 / Math.PI);
       }
-      expect(turned, car).toBeGreaterThan(20);
-      expect(turned, car).toBeLessThan(40); // not twitchy either
+      expect(turned, car).toBeGreaterThan(27);
+      expect(turned, car).toBeLessThan(48); // not twitchy either
       expect(Math.abs(sim.car.slideAngle), car).toBeLessThan(0.2);
       sim.dispose();
     }

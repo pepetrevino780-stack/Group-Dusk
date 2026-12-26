@@ -62,8 +62,8 @@ export const CONFIG = {
    *  goes where it points; big slides only happen on purpose, with the handbrake. */
   easy: {
     grip: 1.36, // all tyres
-    speedGrip: [12, 40, 1.6], // x this from 12 to 40 m/s: as much movement per key press at speed
-    maxG: 2.3, // cornering at speed ends here, or the nimble cars get twitchy
+    speedGrip: [6, 36, 2.1], // x this from 6 to 36 m/s: as much movement per key press at speed
+    maxG: 2.95, // cornering at speed ends here, or the nimble cars get twitchy
     steerRateFast: 13, // full lock per second at top speed (handling.steerRateFast is SPORT)
     rearGripMin: 1.04, // rear axle at least this much of the front (no surprise spins)
     throttleLossMul: 0.4, // power oversteer left over
