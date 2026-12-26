@@ -168,7 +168,7 @@ export class WeatherFx {
     this.group.name = 'weather';
     const mats = [...roadMats];
     this.uniforms = (mats.find((m) => m.userData['wet'])?.userData['wet'] as WetUniforms | undefined) ?? makeWetUniforms(L.wet, L.fall?.kind === 'rain');
-    if (L.wet > 0) for (const m of mats) wetMaterial(m, this.uniforms);
+    if (L.wet > 0) for (const m of mats) wetMaterial(m, this.uniforms, this.lampSlots);
     this.far.renderOrder = -1;
     if (L.fall) this.fallObj = this.precipitation(L.fall, density);
     if (L.clouds > 0) this.clouds(L.clouds, L.cloud, night);
@@ -470,9 +470,11 @@ export class WeatherFx {
     const near = this.near;
     near.length = 0;
     const reach = X.lampReachM;
+    const look = this.rc.camera.getWorldDirection(_v);
     for (let i = 0; i < g.length; i += 7) {
       const d = Math.hypot((g[i] ?? 0) - this.cam.x, (g[i + 2] ?? 0) - this.cam.z);
-      if (d < reach) near.push({ i, d });
+      // Behind the camera it cannot be seen in the road
+      if (d < reach && ((g[i] ?? 0) - this.cam.x) * look.x + ((g[i + 2] ?? 0) - this.cam.z) * look.z > -4) near.push({ i, d });
     }
     near.sort((a, b) => a.d - b.d);
     // The one that would be the ninth sets where the others have faded out, so none pops in or out
@@ -519,7 +521,7 @@ export class WeatherFx {
         const d = Math.hypot(dx, dz) || 1;
         const facing = Math.max(0, -(c.fx * dx + c.fz * dz) / d);
         const fade = n.i === 0 ? 1 : Math.max(0, Math.min(1, (edge - d) / (edge * 0.3)));
-        v.set(x, c.y + X.tailUpM - c.slope * 2.1, z, facing * fade * (c.brake ? 1.7 : 0.8));
+        v.set(x, c.y + X.tailUpM - c.slope * 2.1, z, facing * fade * (c.brake ? 1.6 : 0.62));
         u.uLampCol.value[k * 2 + side]?.setRGB(1, 0.05, 0.07);
       }
     }

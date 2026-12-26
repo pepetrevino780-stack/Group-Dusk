@@ -303,6 +303,8 @@ export class FeaturesVisual {
         this.glows.push(d.pos[k] ?? 0, y - 0.1, d.pos[k + 2] ?? 0, 3.4, 1, 0.72, 0.38);
       }
     }
+    // The low walls that lead into it
+    for (const b of st.features.walls) if (b.hy < 1) shell.push([place(box(b.hx * 2.02, b.hy * 2, b.hz * 2), b.x, b.y, b.z, b.yaw, b.pitch), c.frame]);
     // Two-sided and lit from low down: it would stripe itself with its own shadow
     const hills = this.mesh(shell, 0.26, rng, { side: THREE.DoubleSide });
     if (hills) hills.receiveShadow = false;

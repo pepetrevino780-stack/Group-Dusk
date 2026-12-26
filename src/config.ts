@@ -1056,8 +1056,9 @@ export const CONFIG = {
     adRepairs: 1,
     lengthM: [1900, 2500],
     rallyLengthM: [1600, 2100],
-    /** Author time = simulated profile time x this (calibrated against the autopilot). */
-    authorFromSimMul: 1.0,
+    /** Medal times of a stage nobody has driven: a car that corners, accelerates and brakes like this (m/s^2)
+     *  drives the centre line; times mul = 1.045 x the quickest rival, within 5% (24 daily stages). */
+    estimate: { lat: 24, accel: 6, brake: 8, vmax: 62, mul: 0.97 },
   },
   /** Two cars touching: they slide off each other, and at speed a side swipe is a shove, not a launch. */
   carHit: {

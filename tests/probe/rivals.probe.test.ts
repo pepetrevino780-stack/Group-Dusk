@@ -18,7 +18,7 @@ import { addGrudges, buildField } from '../../src/game/field';
 import { RIVAL_IDS, type RivalId } from '../../src/game/grudge';
 import { gridPoses } from '../../src/game/session';
 
-const SKILL = { novice: 0.87, decent: 0.95, good: 1.02 } as const;
+const SKILL = { novice: 0.82, decent: 0.92, good: 1.04 } as const;
 const STAGES = (process.env['STAGES'] ?? 'forest-01,desert-01,snow-01,forest-02,forest-03,desert-05,snow-05,snow-06').split(',');
 
 it('rivals', async () => {

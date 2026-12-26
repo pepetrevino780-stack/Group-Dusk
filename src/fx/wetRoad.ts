@@ -81,7 +81,7 @@ const BODY = /* glsl */ `
   gl_FragColor.rgb = mix(gl_FragColor.rgb, sky, k);
   // Lamps and signs: long streaks toward the camera, broken up by the ripples
   vec2 Rh = R.xz / max(0.001, length(R.xz));
-  for (int i = 0; i < ${ALL}; i++) {
+  for (int i = 0; i < WET_LAMPS; i++) {
     if (uLamp[i].w <= 0.0) continue;
     vec3 D = uLamp[i].xyz - vWetPos;
     float l = length(D);
@@ -107,14 +107,15 @@ const BODY = /* glsl */ `
 
 /** Patches a road material; all patched materials of a stage share the uniforms. They stay with the material
  *  (a stage is kept for the next try), so the ones it already has are handed back. */
-export function wetMaterial(m: THREE.MeshStandardMaterial, u: WetUniforms): void {
+export function wetMaterial(m: THREE.MeshStandardMaterial, u: WetUniforms, lamps: number): void {
   if (m.userData['wet']) return;
   m.userData['wet'] = u;
+  m.defines = { ...m.defines, WET_LAMPS: MIRROR_TAILS + lamps };
   m.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, u);
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWetPos;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvWetPos = (modelMatrix * vec4(position, 1.0)).xyz;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\n${HEAD}`).replace('#include <tonemapping_fragment>', BODY);
   };
-  m.customProgramCacheKey = () => 'wet-road';
+  m.customProgramCacheKey = () => `wet-road-${lamps}`;
   m.needsUpdate = true;
 }

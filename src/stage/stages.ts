@@ -6,7 +6,7 @@ import type { Biome, Ground, StageDef, Surface } from '../types';
 import { CONFIG } from '../config';
 import type { SideRoadDef } from './sideRoads';
 import type { OpenParams } from './openUp';
-import { SURFACE_OF, compileCourse, type Course, type Leg } from './course';
+import { SURFACE_OF, compileCourse, estimateMs, type Course, type Leg } from './course';
 import { WEATHER_GRIP, type WeatherId } from './weather';
 import * as C from './courses';
 
@@ -122,7 +122,7 @@ const JUMPS: Readonly<Record<string, readonly number[]>> = {
 
 const TIER: Record<Biome, 1 | 2 | 3> = { forest: 1, desert: 2, snow: 3 };
 
-function def(id: string, biome: Biome, lengthM: number, opts: { kind?: 'point' | 'loop'; laps?: number; technical?: boolean; seedSalt?: number; guaranteedBronze?: boolean } = {}): StageDef {
+function def(id: string, biome: Biome, lengthM: number, opts: { kind?: 'point' | 'loop'; laps?: number; technical?: boolean; authorMs?: number; seedSalt?: number; guaranteedBronze?: boolean } = {}): StageDef {
   const seed = opts.seedSalt ? hashCombine(hashString(id), opts.seedSalt) : hashString(id);
   return {
     id,
@@ -132,7 +132,7 @@ function def(id: string, biome: Biome, lengthM: number, opts: { kind?: 'point' |
     laps: opts.laps ?? 1,
     lengthM,
     tier: TIER[biome],
-    medalTimesMs: medalTimesFromAuthor(AUTHOR_MS[id] ?? lengthM * 50, opts.guaranteedBronze ?? false, opts.technical ?? false),
+    medalTimesMs: medalTimesFromAuthor(AUTHOR_MS[id] ?? opts.authorMs ?? lengthM * 50, opts.guaranteedBronze ?? false, opts.technical ?? false),
   };
 }
 
@@ -279,7 +279,8 @@ export function rally(id: string, biome: Biome, r: RallyStage, seed?: number): S
   const m = course.marks;
   const kinds = [...new Set(m.grounds.map((g) => g.ground))];
   const lengthM = Math.round(m.lengthM);
-  const d = def(id, biome, lengthM, { technical: true, ...(loop ? { kind: 'loop' as const, laps: r.laps ?? 1 } : {}) });
+  const authorMs = AUTHOR_MS[id] ?? estimateMs(course) * (r.laps ?? 1);
+  const d = def(id, biome, lengthM, { technical: true, authorMs, ...(loop ? { kind: 'loop' as const, laps: r.laps ?? 1 } : {}) });
   return {
     def: seed === undefined ? d : { ...d, seed },
     name: r.name,
@@ -296,7 +297,7 @@ export function rally(id: string, biome: Biome, r: RallyStage, seed?: number): S
     ...(r.night !== undefined ? { night: r.night } : {}),
     ...(r.bankMul !== undefined ? { bankMul: r.bankMul } : {}),
     gripMul: (r.gripMul ?? 1) * WEATHER_GRIP[r.weather],
-    targetS: Math.round(((AUTHOR_MS[id] ?? lengthM * 28) / 1000 / (r.laps ?? 1)) * 1.1),
+    targetS: Math.round((authorMs / 1000 / (r.laps ?? 1)) * 1.1),
     stars: r.stars,
     unlock: r.unlock,
     surfaceLabel: kinds.slice(0, 3).map((g) => GROUND_WORD[g]).join(' → '),

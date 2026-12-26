@@ -88,6 +88,10 @@ describe('daily stages', () => {
       if (!p.course || !p.weather) continue;
       expect(meetsItself(p.course, 40)).toBe(false);
       expect(WEATHER_OF[p.def.biome]).toContain(p.weather);
+      // Medal times fit the road: 21..29 s per km for the author
+      const perKm = p.def.medalTimesMs.author / p.course.marks.lengthM;
+      expect(perKm).toBeGreaterThan(20);
+      expect(perKm).toBeLessThan(31);
       seen.add(p.course.marks.lengthM.toFixed(1));
       expect(dailyParamsFor(p.def.id)?.course?.marks.lengthM).toBe(p.course.marks.lengthM);
     }

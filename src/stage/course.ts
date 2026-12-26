@@ -3,6 +3,7 @@
 // out, no kinks) and into marks along it (jumps, bridges, tunnels, widths, grounds ...).
 // Pure: three.js math only.
 import { Vector3 } from 'three';
+import { CONFIG } from '../config';
 import type { Ground, Surface } from '../types';
 
 export type ZoneKind = 'bridge' | 'tunnel' | 'wade' | 'dust' | 'village';
@@ -335,4 +336,35 @@ export function compileCourse(notes: readonly Leg[], closed: boolean, base: { wi
   });
   if ((marks.grounds[1]?.from ?? 99) < 1) marks.grounds.shift();
   return { pts, marks };
+}
+
+/** Time (ms) a quick car needs from start to end, from the shape of the road alone. */
+export function estimateMs(c: Course): number {
+  const E = CONFIG.daily.estimate;
+  const p = c.pts;
+  const n = p.length;
+  const ds: number[] = [];
+  const h: number[] = [];
+  for (let i = 1; i < n; i++) {
+    const [a, b] = [p[i - 1] as Vector3, p[i] as Vector3];
+    ds.push(Math.hypot(b.x - a.x, b.z - a.z));
+    h.push(Math.atan2(b.z - a.z, b.x - a.x));
+  }
+  const bend = (i: number): number => {
+    const d = (h[i] ?? 0) - (h[i - 1] ?? h[i] ?? 0);
+    return Math.abs(Math.atan2(Math.sin(d), Math.cos(d))) / (ds[i] ?? 3);
+  };
+  const v = ds.map((_, i) => {
+    let k = 0;
+    for (let j = -2; j <= 2; j++) k += bend(Math.max(1, Math.min(ds.length - 1, i + j))) / 5;
+    return Math.min(E.vmax, Math.sqrt(E.lat / Math.max(k, 1e-4)));
+  });
+  for (let i = v.length - 2; i >= 0; i--) v[i] = Math.min(v[i] ?? 0, Math.sqrt((v[i + 1] ?? 0) ** 2 + 2 * E.brake * (ds[i] ?? 0)));
+  v[0] = 0;
+  let t = 0;
+  for (let i = 1; i < v.length; i++) {
+    v[i] = Math.min(v[i] ?? 0, Math.sqrt((v[i - 1] ?? 0) ** 2 + 2 * E.accel * (ds[i] ?? 0)));
+    t += (ds[i] ?? 0) / Math.max(3, v[i] ?? 0);
+  }
+  return Math.round(t * E.mul * 1000);
 }

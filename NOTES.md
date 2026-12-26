@@ -1029,3 +1029,39 @@ Wish: complete the tracks at full speed, around 200 mph, and turn comfortably.
 - **Car against car** (`carHit`, `Vehicle.softenHit`): bodies slide off each other, and a side swipe shoves instead of launching. Not when the car is also against a tree or rock.
 - **Wedged** (`race.wedgedS`): gas or reverse held for 3.2 s without getting 5 m: back to the checkpoint.
 - Proof: `FLAT=1 CAR=.. npm run probe -- help` holds the gas from start to finish with keys 0.23 s late: 8 cars x 22 tracks = 176 runs, 0 unfinished, 5 resets, 58 s off the road in all. `SIDES=1` does the same for the 62 paths. With SPORT handling or steering help off you still have to slow down.
+
+## Technical stages, weather, wet roads (26 Dec, evening; requested by the owner)
+
+Overrides "flat out" above for all but three stages. **Pinewood Sprint, Mesa Dash and Mesa Oval stay flat out**
+(`FAST` in `stage/stages.ts`, still opened up by `openUp.ts`); the other 19 are written by hand.
+
+- **Courses** (`stage/course.ts`, `stage/courses.ts`): a stage is a list of legs, like a co-driver's notes:
+  `S(len)`, `L(deg, r)`, `R(deg, r)`, `esses()`, `chicane()`, each with its climb, crest, jump, ground, width,
+  bank and what stands there. `compileCourse()` eases bends in and out, closes circuits by changing the `flex`
+  straights as little as possible, and returns centre line + marks. Draw them: `npm run probe -- map`.
+- **What stands there** (`stage/features.ts` data, `featuresVisual.ts` picture, `stagePhysics.ts` colliders): bridges
+  over dug river beds, tunnels, water crossings (`wade`), boulders, villages, arrow boards. `sunk` = down in the
+  river bed: back to the checkpoint.
+- **Smooth walls** (`stage/guards.ts`): rails, tunnel walls, rocks and bales are one trimesh face per row
+  (`FIX_INTERNAL_EDGES`, every triangle facing the road, friction 0.05). Separate boxes stopped a car dead at
+  every little step; the boxes stay 16 cm behind the face.
+- **Weather** (`stage/weather.ts`, table `CONFIG.weather`): fixed per stage so best times stay comparable; daily
+  stages draw it from the date. Grip `WEATHER_GRIP` (rain 0.94 ... storm 0.91), for rivals too. Drawn by
+  `render/weatherFx.ts`: rain, snow, sand, clouds, stars, aurora, lightning (one soft pulse, off with reduced
+  motion), headlight cones, lamp glow, dark tunnels, dust sections. Sound: `fx/weatherSound.ts`, from noise.
+- **Wet road** (`fx/wetRoad.ts`): the road materials mirror the sky, the 8 nearest lamps/signs and the tail lamps of
+  3 cars (worked out per pixel, all qualities; 3 lamps on low), and on high also last frame's picture. No
+  second render of the scene. `render/post.ts`: glow at quarter size, high only.
+- **Rivals**: racing line `flowLine()` (out-in-out, already inside where the road is about to get narrow), look-ahead
+  0.25 s (0.6 before: they ran wide in S-bends), pace = how hard they corner and brake (`CONFIG.ai.course`), so the
+  form steps spread them from about 78 s to 63 s on Sawmill Circuit.
+- **Medals** on written stages: gold x1.07, silver x1.22, bronze x1.6. Author times: 1.045 x the quickest rival
+  (`PACE=1.05 npm run probe -- fox`), still PROVISIONAL.
+- **Daily stages** (`stage/randomCourse.ts`): short passages in random order, steered so the road never meets itself.
+- **Checkpoints** every ~270 m on written stages, moved off side paths, bridges, tunnels and water.
+- Probes: `fox` (HITS=1 lists everything a rival drives into, FROM/TO traces, DAYS=n daily stages), `poke` (things
+  lying on side paths), `sidejump` (path jumps too near the main road), `marks`, `map`.
+
+Checked by machine, not by a person: rival alone on all 22 stages, all side paths and 32 daily stages: 0 resets;
+all 8 cars, keys only, 0.23 s late, braking for 1.3 g: all finish, 5 resets in 176 runs. Not checked: a real phone,
+the new sounds by ear.
