@@ -58,6 +58,9 @@ export const TIPS: readonly Tip[] = [
   { id: 'nitro', tag: 'NITRO', early: 4, when: (c) => c.nitro, text: 'Hold [SHIFT] or [E] for nitro. It builds up, so press it as you leave the corner, not in the middle.', touch: 'Hold NITRO as you leave the corner. It builds up, so do not wait for the straight.' },
   // Driving
   { id: 'hold', tag: 'DRIFT', text: 'The longer you hold a drift, the bigger the push when you straighten up on the gas.' },
+  { id: 'angle', tag: 'DRIFT', text: 'You set the angle. Steer in for more, steer out for less. A big angle turns tighter, a small one keeps more speed.' },
+  { id: 'tight', tag: 'DRIFT', when: (c) => !c.fast, text: 'Hairpins go round tighter sideways. Wide, fast bends do not: stay on your tyres there.' },
+  { id: 'swing', tag: 'DRIFT', when: (c) => !c.fast, text: 'Two corners in a row? In the drift, steer the other way and tap [SPACE]. The tail swings straight over.', touch: 'Two corners in a row? In the drift, steer the other way and tap the handbrake. The tail swings straight over.' },
   { id: 'refill', tag: 'NITRO', when: (c) => c.nitro, text: 'Sliding and sitting in a slipstream both refill nitro faster.' },
   { id: 'out', tag: 'CORNERS', when: (c) => c.fast, text: 'A light touch is enough at full speed. Steer early, then let the car settle.' },
   { id: 'wide', tag: 'CORNERS', text: 'Start wide, touch the inside, let the car run wide again. Same corner, more speed.' },

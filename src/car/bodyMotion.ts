@@ -2,6 +2,7 @@
 // under power, leans in corners, drops on landings and shakes over loose ground, while each wheel
 // follows small bumps. Visual only: physics, ghosts and lap times never read it. Pure (no Three).
 import { CONFIG } from '../config';
+import { bumpNoise } from '../core/noise';
 import type { Ground } from '../types';
 
 const B = CONFIG.bodyMotion;
@@ -20,18 +21,6 @@ export interface MotionInput {
 }
 
 const clamp = (v: number, a: number): number => Math.max(-a, Math.min(a, v));
-
-/** Smooth 1D value noise, -1..1, same everywhere (bumps belong to the road, not to a car). */
-export function bumpNoise(x: number): number {
-  const i = Math.floor(x);
-  const f = x - i;
-  const h = (n: number): number => {
-    let t = Math.imul(n ^ 0x5bd1e995, 0x27d4eb2d);
-    t = Math.imul(t ^ (t >>> 15), 0x85ebca6b);
-    return ((t ^ (t >>> 13)) >>> 0) / 2147483648 - 1;
-  };
-  return h(i) + (h(i + 1) - h(i)) * f * f * (3 - 2 * f);
-}
 
 /** Index layout of `curr` / `prev`: 0 pitch, 1 roll, 2 heave, 3..6 wheel bumps (FL FR RL RR). */
 export const MOTION_CHANNELS = 7;

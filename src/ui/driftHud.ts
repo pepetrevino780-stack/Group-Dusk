@@ -85,7 +85,7 @@ export class DriftHud {
     const head = document.createElement('b');
     head.textContent = bad ? 'BONK!' : r.kind === 'scrappy' ? 'SCRAPPY' : r.rating === 'DRIFT' ? 'NICE' : r.rating;
     const sub = document.createElement('span');
-    sub.textContent = bad ? (r.combo > 0 ? 'CHAIN LOST' : 'DRIFT LOST') : `+${r.points} · ${r.timeS.toFixed(2)} s${r.combo > 1 ? ` · CHAIN ${r.combo}` : ''}`;
+    sub.textContent = bad ? (r.combo > 0 ? 'CHAIN LOST' : 'DRIFT LOST') : `+${r.points} · ${r.timeS.toFixed(2)} s${r.clean ? ' · CLEAN EXIT' : ''}${r.combo > 1 ? ` · CHAIN ${r.combo}` : ''}`;
     s.append(head, sub);
     s.style.setProperty('--c', bad ? '#ff4f4f' : r.kind === 'scrappy' ? '#b9a8d0' : COLOR[r.rating]);
     s.style.left = `${this.x.toFixed(0)}px`;

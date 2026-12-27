@@ -12,6 +12,7 @@ const G = CONFIG.groundFx;
 type Kind = keyof typeof G;
 const _c = new THREE.Color();
 const _d = new THREE.Color();
+const _side = new THREE.Vector3();
 
 export class DustFx {
   readonly particles: Particles;
@@ -50,6 +51,10 @@ export class DustFx {
     const rand = this.particles.rand;
     const lin = v.vel;
     const power = v.boosting ? 1.8 : 1;
+    // A sliding tyre throws the ground out to the side it slides to
+    _side.set(0, 0, 1).applyQuaternion(v.currQuat);
+    const across = lin.dot(_side);
+    const push = Math.abs(across) > 2.5 ? across * P.throwOut : 0;
     for (let i = 0; i < 4; i++) {
       if (!emit || !v.wheelContact[i]) {
         this.acc[i] = 0;
@@ -66,8 +71,8 @@ export class DustFx {
       const lift = splash ? 0.35 : 0;
       const out = splash ? (i % 2 === 0 ? -1 : 1) * Math.min(6.5, speed * 0.24) : 0;
       const vl = Math.hypot(lin.x, lin.z) || 1;
-      const ox = (-lin.z / vl) * out;
-      const oz = (lin.x / vl) * out;
+      const ox = (-lin.z / vl) * out + _side.x * push * (rear ? 1 : 0.6);
+      const oz = (lin.x / vl) * out + _side.z * push * (rear ? 1 : 0.6);
       const slide = Math.max(0, slip - g.minSlip);
       const x = v.wheelContactPos[i * 3] ?? 0;
       const y = v.wheelContactPos[i * 3 + 1] ?? 0;
