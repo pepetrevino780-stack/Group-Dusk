@@ -16,14 +16,15 @@ it('side roads', () => {
   const jumpsOut: string[] = [];
   const sidesOut: string[] = [];
   for (const q0 of STAGES) {
-    const keep = !!process.env['SKIPJUMPS'];
+    const C = !!q0.course;
+    const keep = C || !!process.env['SKIPJUMPS'];
     const p = keep ? q0 : { ...q0, jumps: [] };
     let d = generateStage({ ...p });
     const gateS = d.gates.map((g) => d.dist[g] ?? 0);
     // Jumps
     const want = keep || p.def.id === 'loop-stadium' ? 0 : q0.tutorial ? 1 : Math.max(1, Math.round(d.lengthM / 1300)) - p.jumps.length;
     const spots: Array<{ s: number; c: number }> = [];
-    if (!process.env['SKIPJUMPS']) {
+    if (!keep) {
       for (let s = 330; s < d.lengthM - 330; s += 5) {
         if (p.barriers.some((b) => s > b.from - 120 && s < b.to + 90)) continue;
         if (gateS.some((g) => g > s - 35 && g < s + 110)) continue;
@@ -43,15 +44,15 @@ it('side roads', () => {
     const why: Record<string, number> = {};
     const gates = d.gates.map((g) => d.dist[g] ?? 0);
     for (let g = 0; g < gates.length; g++) {
-      const lo = g === 0 ? 190 : (gates[g - 1] ?? 0) + 20;
+      const lo = g === 0 ? (C ? 130 : 190) : (gates[g - 1] ?? 0) + (C ? 12 : 20);
       const hi = (gates[g] ?? 0) - 24;
-      for (let from = lo; from < hi - 230; from += 25) {
-        for (let len = 240; from + len <= hi; len += 30) {
+      for (let from = lo; from < hi - (C ? 90 : 230); from += C ? 10 : 25) {
+        for (let len = C ? 165 : 240; from + len <= hi; len += C ? 15 : 30) {
           const to = from + len;
-          if (allJ.some((j) => j > from - 150 && j < to + 50)) continue;
-          if (p.barriers.some((b) => b.to > from - 25 && b.from < to + 25)) continue;
+          if (allJ.some((j) => j > from - (C ? 95 : 150) && j < to + (C ? 35 : 50))) continue;
+          if (p.barriers.some((b) => b.to > from - 14 && b.from < to + 14)) continue;
           const tries: SideRoadDef[] = [{ kind: 'cut', from, to }];
-          for (const bulge of [25, 29, 34, 40, 46]) tries.push({ kind: 'loop', from, to, bulge }, { kind: 'loop', from, to, bulge: -bulge });
+          for (const bulge of C ? [22, 26, 31, 37] : [25, 29, 34, 40, 46]) tries.push({ kind: 'loop', from, to, bulge }, { kind: 'loop', from, to, bulge: -bulge });
           for (const def of tries) {
             const bad = sideRoadProblem(d, idx, def);
             if (bad) {
@@ -60,15 +61,15 @@ it('side roads', () => {
             }
             const l = sideLine(d, def);
             const save = len - l.lengthM;
-            const score = Math.min(0, l.minRadius - 230) * 0.9 + (def.kind === 'cut' ? 30 + Math.min(45, save) - Math.max(0, save - 45) * 2 : len > 260 ? 26 - Math.abs(len - 500) * 0.03 - Math.max(0, -save) * 0.5 + Math.min(12, save) : 4);
+            const score = (C ? Math.min(0, l.minRadius - 55) * 0.4 : Math.min(0, l.minRadius - 230) * 0.9) + (def.kind === 'cut' ? 30 + Math.min(C ? 18 : 45, save) - Math.max(0, save - (C ? 20 : 45)) * (C ? 3 : 2) : len > (C ? 120 : 260) ? 26 - Math.abs(len - (C ? 220 : 500)) * 0.03 - Math.max(0, -save) * 0.5 + Math.min(12, save) : 4);
             // A jump where the path is straight enough
             let jump: number | undefined;
-            let best = 0.0028;
+            let best = C ? 0.006 : 0.0028;
             for (let f = 0.4; f <= 0.62; f += 0.02) {
               let c = 0;
               for (let i = 1; i < l.count - 1; i++) {
                 const s = (l.dist[i] ?? 0) - f * l.lengthM;
-                if (s < -40 || s > 110) continue;
+                if (s < -30 || s > (C ? 70 : 110)) continue;
                 const h = (k: number): number => Math.atan2(-(l.tan[k * 3 + 2] ?? 0), l.tan[k * 3] ?? 1);
                 const dh = h(i + 1) - h(i - 1);
                 c = Math.max(c, Math.abs(Math.atan2(Math.sin(dh), Math.cos(dh))) / 3);
@@ -78,6 +79,7 @@ it('side roads', () => {
                 jump = Math.round(f * 100) / 100;
               }
             }
+            if (C && len < 210) jump = undefined;
             const full: SideRoadDef = jump === undefined ? def : { ...def, jump };
             cand.push({ def: full, score: score + (jump === undefined ? 0 : 12), gap: save, len });
           }
@@ -86,7 +88,7 @@ it('side roads', () => {
     }
     cand.sort((a, b) => b.score - a.score);
     const picked: typeof cand = [];
-    const max = p.def.id === 'loop-stadium' ? 1 : Math.max(1, Math.round(d.lengthM / 1100));
+    const max = p.def.id === 'loop-stadium' ? 1 : Math.max(1, Math.round(d.lengthM / (C ? 950 : 1100)));
     for (const c of cand) {
       if (picked.length >= max || (p.tutorial && picked.length >= 1)) break;
       if (picked.some((q) => c.def.from < q.def.to + 90 && c.def.to > q.def.from - 90)) continue;

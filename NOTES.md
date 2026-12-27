@@ -1029,3 +1029,53 @@ Wish: complete the tracks at full speed, around 200 mph, and turn comfortably.
 - **Car against car** (`carHit`, `Vehicle.softenHit`): bodies slide off each other, and a side swipe shoves instead of launching. Not when the car is also against a tree or rock.
 - **Wedged** (`race.wedgedS`): gas or reverse held for 3.2 s without getting 5 m: back to the checkpoint.
 - Proof: `FLAT=1 CAR=.. npm run probe -- help` holds the gas from start to finish with keys 0.23 s late: 8 cars x 22 tracks = 176 runs, 0 unfinished, 5 resets, 58 s off the road in all. `SIDES=1` does the same for the 62 paths. With SPORT handling or steering help off you still have to slow down.
+
+## Technical stages, weather, wet roads (26 Dec, evening; requested by the owner)
+
+Overrides "flat out" above for all but three stages. **Pinewood Sprint, Mesa Dash and Mesa Oval stay flat out**
+(`FAST` in `stage/stages.ts`, still opened up by `openUp.ts`); the other 19 are written by hand.
+
+- **Courses** (`stage/course.ts`, `stage/courses.ts`): a stage is a list of legs, like a co-driver's notes:
+  `S(len)`, `L(deg, r)`, `R(deg, r)`, `esses()`, `chicane()`, each with its climb, crest, jump, ground, width,
+  bank and what stands there. `compileCourse()` eases bends in and out, closes circuits by changing the `flex`
+  straights as little as possible, and returns centre line + marks. Draw them: `npm run probe -- map`.
+- **What stands there** (`stage/features.ts` data, `featuresVisual.ts` picture, `stagePhysics.ts` colliders): bridges
+  over dug river beds, tunnels, water crossings (`wade`), boulders, villages, arrow boards. `sunk` = down in the
+  river bed: back to the checkpoint.
+- **Smooth walls** (`stage/guards.ts`): rails, tunnel walls, rocks and bales are one trimesh face per row
+  (`FIX_INTERNAL_EDGES`, every triangle facing the road, friction 0.05). Separate boxes stopped a car dead at
+  every little step; the boxes stay 16 cm behind the face.
+- **Weather** (`stage/weather.ts`, table `CONFIG.weather`): fixed per stage so best times stay comparable; daily
+  stages draw it from the date. Grip `WEATHER_GRIP` (rain 0.94 ... storm 0.91), for rivals too. Drawn by
+  `render/weatherFx.ts`: rain, snow, sand, clouds, stars, aurora, lightning (one soft pulse, off with reduced
+  motion), headlight cones, lamp glow, dark tunnels, dust sections. Sound: `fx/weatherSound.ts`, from noise.
+- **Wet road** (`fx/wetRoad.ts`): the road materials mirror the sky, the 8 nearest lamps/signs and the tail lamps of
+  3 cars (worked out per pixel, all qualities; 3 lamps on low), and on high also last frame's picture. No
+  second render of the scene. `render/post.ts`: glow at quarter size, high only.
+- **Rivals**: racing line `flowLine()` (out-in-out, already inside where the road is about to get narrow), look-ahead
+  0.25 s (0.6 before: they ran wide in S-bends), pace = how hard they corner and brake (`CONFIG.ai.course`), so the
+  form steps spread them from about 78 s to 63 s on Sawmill Circuit.
+- **Medals** on written stages: gold x1.07, silver x1.22, bronze x1.6. Author times: 1.045 x the quickest rival
+  (`PACE=1.05 npm run probe -- fox`), still PROVISIONAL.
+- **Daily stages** (`stage/randomCourse.ts`): short passages in random order, steered so the road never meets itself.
+- **Checkpoints** every ~270 m on written stages, moved off side paths, bridges, tunnels and water.
+- Probes: `fox` (HITS=1 lists everything a rival drives into, FROM/TO traces, DAYS=n daily stages), `poke` (things
+  lying on side paths), `sidejump` (path jumps too near the main road), `marks`, `map`.
+
+Checked by machine, not by a person: rival alone on all 22 stages, all side paths and 32 daily stages: 0 resets;
+all 8 cars, keys only, 0.23 s late, braking for 1.3 g: all finish, 5 resets in 176 runs. Not checked: a real phone,
+the new sounds by ear.
+
+## The world beside the road (26 Dec, night; requested by the owner)
+
+Brief: a full environment upgrade; the driving, rivals, roads, checkpoints and saves had to stay exactly as they were.
+
+- **Hard rule**: nothing within the track limit (15 m past the road edge) changed. `npm run probe -- keep` writes a fingerprint of everything a car can touch (road, paths, solid boxes, ground heights, trunks) and compares two versions: all 22 stages identical to 66807a8. `freeFrom()` in `stage/land.ts` is the line from which the ground may move. No new collider was added.
+- **Land** (`stage/land.ts`, `scenery.ts`): hills, ridges, dunes, canyon walls and terraces past the limit, low inside the bends so the road ahead stays in view; rivers that run on from every bridge and water crossing into lakes; coarse rings of land out to 630 m. `render/backdrop.ts` draws mountains, mesas, ice peaks or a city on the horizon. Colours by slope, height, water and woods: `landColor.ts`.
+- **Plants and rocks** (`flora.ts`, `plantModels.ts`, `floraVisual.ts`): about 40 models. Near the camera one instanced mesh per kind, refilled as the camera moves; further out simple shapes, swapped tree by tree in the shader. Trees beside the road keep their old places and sizes; only their look differs.
+- **Landmarks** (`SCENES` in `scenery.ts`, models in `marks.ts`, `buildings.ts`, `kit.ts`): 32 kinds, written per stage, placed where the driver looks and where no hill hides them (`sight.ts`; `npm run probe -- sights` prints metres of road each one is seen from). Daily stages draw theirs from the seed.
+- **Towns**: the front row stands exactly on the old solid boxes; two more streets behind it.
+- **Rally dressing** (`events.ts`): stands, crowds, tents, flags, gantries, fences, crash barriers, power lines, all past the limit.
+- **Light**: the sun disc stays at 7 degrees; the light on the ground now comes from 21, or the hills would leave the road dark. Wind, water, flags, smoke, birds, dust devils, blown snow, heat haze (high quality, clear desert days), drifting clouds.
+- Cost, starting grid view, high: 520-880k triangles and 430-690 draw calls (before: 415-845k, 369-617); low: 350-390k and 340-370 (before: 285-402k, 273-357). Loading a stage takes about 0.3-0.5 s longer on the test machine.
+- Tests: `tests/scenery.test.ts`.

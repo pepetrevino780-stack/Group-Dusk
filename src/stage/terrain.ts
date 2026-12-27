@@ -8,6 +8,7 @@
 import { CONFIG } from '../config';
 import { fbm2, smoothstep } from '../core/noise';
 import { RAPIER } from '../core/physics';
+import type { LandBase } from './land';
 import { makeRoadHit, type RoadIndex } from './roadIndex';
 import type { StageData } from './stageGen';
 
@@ -26,6 +27,10 @@ export interface TerrainData {
   heights: Float32Array;
   /** Per vertex: 0 = wild terrain .. 1 = stamped road verge (used for vertex colours). */
   verge: Float32Array;
+  /** Per vertex: metres to the edge of the nearest road or path. */
+  edge: Float32Array;
+  /** Per vertex: 0..1 beside or under water (colours, plants). */
+  wet: Float32Array;
   minH: number;
   maxH: number;
 }
@@ -61,7 +66,7 @@ export function blendEdges(cell: number): { near: number; far: number } {
   return { near, far: near + (T.blendFarM - T.blendNearM) };
 }
 
-export function buildTerrain(data: StageData, index: RoadIndex, seed: number): TerrainData {
+export function buildTerrain(data: StageData, index: RoadIndex, seed: number, land: LandBase): TerrainData {
   const b = data.bounds;
   const spanX = b.maxX - b.minX + T.marginM * 2;
   const spanZ = b.maxZ - b.minZ + T.marginM * 2;
@@ -73,19 +78,9 @@ export function buildTerrain(data: StageData, index: RoadIndex, seed: number): T
   const nv = (nrows + 1) * (ncols + 1);
   const heights = new Float32Array(nv);
   const verge = new Float32Array(nv);
-  const t: TerrainData = { nrows, ncols, cell, minX, minZ, heights, verge, minH: Infinity, maxH: -Infinity };
+  const edgeM = new Float32Array(nv);
+  const t: TerrainData = { nrows, ncols, cell, minX, minZ, heights, verge, edge: edgeM, wet: new Float32Array(nv), minH: Infinity, maxH: -Infinity };
 
-  // Sparse road samples for the far-field base height (inverse-distance weighted).
-  const step = Math.max(1, Math.round(T.baseSampleStepM / S.sampleM));
-  const bx: number[] = [];
-  const by: number[] = [];
-  const bz: number[] = [];
-  for (let i = 0; i < data.count; i += step) {
-    bx.push(data.pos[i * 3] ?? 0);
-    by.push(data.pos[i * 3 + 1] ?? 0);
-    bz.push(data.pos[i * 3 + 2] ?? 0);
-  }
-  const soft2 = T.baseSoftM * T.baseSoftM;
   const { near, far } = blendEdges(cell);
   const maxW = Math.max(data.params.widthM, ...data.params.narrow.map((n) => n.widthM));
   const reach = maxW / 2 + far + 1;
@@ -102,16 +97,8 @@ export function buildTerrain(data: StageData, index: RoadIndex, seed: number): T
     const x = minX + c * every * cell;
     for (let r = 0; r < gr; r++) {
       const z = minZ + r * every * cell;
-      let sw = 0;
-      let sy = 0;
-      for (let k = 0; k < bx.length; k++) {
-        const dx = (bx[k] ?? 0) - x;
-        const dz = (bz[k] ?? 0) - z;
-        const w = 1 / (dx * dx + dz * dz + soft2);
-        sw += w;
-        sy += w * (by[k] ?? 0);
-      }
-      coarse[c * gr + r] = sy / sw;
+      land.at(x, z);
+      coarse[c * gr + r] = land.h;
     }
   }
 
@@ -148,6 +135,8 @@ export function buildTerrain(data: StageData, index: RoadIndex, seed: number): T
       const idx = hIndex(t, r, c);
       heights[idx] = h;
       verge[idx] = vg;
+      if (!found) land.at(x, z);
+      edgeM[idx] = found ? edge : Math.max(land.dist, reach + T.rampM - hit1.width / 2);
       if (h < t.minH) t.minH = h;
       if (h > t.maxH) t.maxH = h;
     }

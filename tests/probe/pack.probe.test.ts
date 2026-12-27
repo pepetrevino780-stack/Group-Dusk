@@ -45,7 +45,7 @@ it('pack', async () => {
       opp.forEach((o, i) => Object.assign(cars[i]!, { u: o.finished ? -1e6 : o.u, lat: o.lateral, speed: o.speed }));
       opp.forEach((o, i) => {
         if (PACK) {
-          packMove(cars, i, o.lineOffset, o.halfRoad, out, o.curvAhead);
+          packMove(cars, i, o.lineOffset, o.halfRoad, out, o.bendAhead);
           o.setPack(out.shift, out.cap);
         }
         o.savePrev();

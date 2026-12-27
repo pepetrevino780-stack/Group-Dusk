@@ -3,6 +3,8 @@ import * as THREE from 'three';
 import { CONFIG, type QualityPreset } from '../config';
 import type { Biome } from '../types';
 import { setCarEnvironment, setCarPaintQuality } from '../car/carModel';
+import type { WeatherId } from '../stage/weather';
+import { Backdrop } from './backdrop';
 import { Sky } from './sky';
 
 export interface RenderContext {
@@ -10,14 +12,24 @@ export interface RenderContext {
   scene: THREE.Scene;
   camera: THREE.PerspectiveCamera;
   sky: Sky;
+  /** Mountains, mesas or a city on the horizon. */
+  backdrop: Backdrop;
   sun: THREE.DirectionalLight;
   hemi: THREE.HemisphereLight;
   quality: QualityPreset;
   /** Live part of a quality preset: pixel ratio, shadow map size, view distance + fog. (Anti-
    *  aliasing needs a new context: reload; tree density / shadows: next stage load.) */
   setQuality(q: QualityPreset): void;
-  /** Biome sky + lights; night 0..1 darkens toward the finale's night sky. */
-  setBiome(b: Biome, night?: number): void;
+  /** Biome sky + lights; night 0..1 darkens toward the finale's night sky; weather hangs over it. */
+  setBiome(b: Biome, night?: number, weather?: WeatherId): void;
+  /** This frame's light: share of the daylight, and lightning on top. */
+  shade(light: number, flash: number): void;
+  /** Light on things that are not lit by the scene's lamps (water): 1 = a clear dusk. */
+  daylight(): THREE.Color;
+  /** Fog now: how far into a dust cloud (0..1) of this colour. */
+  dust(k: number, color: number): void;
+  /** The player's headlights on the road (high quality only). */
+  head: THREE.SpotLight | null;
   /** Keep the shadow frustum centred on a point (the car). */
   followShadow(x: number, y: number, z: number): void;
   resize(): void;
@@ -50,6 +62,8 @@ export function createRenderContext(container: HTMLElement, quality: QualityPres
 
   const sky = new Sky();
   scene.add(sky.mesh);
+  const backdrop = new Backdrop(sky.sun);
+  scene.add(backdrop.mesh);
 
   const hemi = new THREE.HemisphereLight(0xffffff, 0x000000, 1);
   scene.add(hemi);
@@ -68,6 +82,14 @@ export function createRenderContext(container: HTMLElement, quality: QualityPres
   sun.shadow.normalBias = CONFIG.render.shadowNormalBias;
   scene.add(sun);
   scene.add(sun.target);
+
+  let head: THREE.SpotLight | null = null;
+  if (quality === 'high') {
+    const H = CONFIG.weatherFx.head;
+    head = new THREE.SpotLight(H.color, 0, H.rangeM, H.angle, 0.65, 1.1);
+    scene.add(head, head.target);
+  }
+  const base = { sun: 1, hemi: 1, near: 90, far: 900, fog: new THREE.Color(), haze: 0, sunOn: 1, moon: 0 };
 
   // One small dusk reflection map for car paint, glass and rims.
   const pmrem = new THREE.PMREMGenerator(renderer);
@@ -104,8 +126,10 @@ export function createRenderContext(container: HTMLElement, quality: QualityPres
     scene,
     camera,
     sky,
+    backdrop,
     sun,
     hemi,
+    head,
     quality,
     setQuality(name) {
       const qq = CONFIG.quality[name];
@@ -118,13 +142,17 @@ export function createRenderContext(container: HTMLElement, quality: QualityPres
         sm.map?.dispose();
         sm.map = null;
       }
-      if (camera.far !== qq.farM) {
+      if (camera.far > qq.farM) {
         camera.far = qq.farM;
         camera.updateProjectionMatrix();
       }
-      if (scene.fog instanceof THREE.Fog) scene.fog.far = qq.fogFarM;
+      if (scene.fog instanceof THREE.Fog) {
+        base.far = Math.min(base.far, qq.fogFarM);
+        scene.fog.far = base.far;
+      }
     },
-    setBiome(b: Biome, night = 0) {
+    setBiome(b: Biome, night = 0, weather: WeatherId = 'clear') {
+      const W = CONFIG.weather[weather];
       const p = CONFIG.sky[b];
       const N = CONFIG.sky.night;
       const k = Math.max(0, Math.min(1, night));
@@ -132,20 +160,59 @@ export function createRenderContext(container: HTMLElement, quality: QualityPres
       sky.setPalette({ top: dark(p.top, N.skyDark), mid: dark(p.mid, N.skyDark), horizon: dark(p.horizon, N.horizonDark), ground: dark(p.ground, N.skyDark), sun: p.sun });
       hemi.color.setHex(p.hemiSky);
       hemi.groundColor.setHex(p.hemiGround);
-      hemi.intensity = p.hemiIntensity * (1 - N.lightDark * k);
+      base.hemi = p.hemiIntensity * (1 - N.lightDark * k) * W.hemi;
+      hemi.intensity = base.hemi;
       sun.color.setHex(p.sunLight);
-      sun.intensity = p.sunIntensity * (1 - N.lightDark * k);
+      base.sun = p.sunIntensity * (1 - N.lightDark * k) * W.sun;
+      sun.intensity = base.sun;
       renderer.toneMappingExposure = p.exposure * (1 - N.exposureDark * k);
-      if (scene.fog) (scene.fog as THREE.Fog).color.setHex(dark(p.fog, N.horizonDark));
-      else scene.fog = new THREE.Fog(dark(p.fog, N.horizonDark), CONFIG.sky.fogNear, CONFIG.quality[ctx.quality].fogFarM);
+      // Fog and sky lean toward the weather's colour, so the road ends in the same grey as the sky
+      const tint = new THREE.Color(W.tint).multiplyScalar(1 - 0.62 * k);
+      base.fog.setHex(dark(p.fog, N.horizonDark)).lerp(tint, Math.min(1, W.haze * 1.1));
+      base.haze = W.haze;
+      base.sunOn = W.stars > 0 ? 0 : Math.max(0, 1 - W.haze * 1.3);
+      base.moon = W.stars;
+      const moon = W.stars > 0;
+      backdrop.light(moon ? 0x8a9aff : p.sunLight, moon ? 0.35 : 0.95 * Math.sqrt(W.sun), p.hemiSky, 0.42, 1 - 0.5 * k, Math.max(k, W.stars));
+      base.near = W.fog ? W.fog[0] : CONFIG.sky.fogNear;
+      base.far = Math.min(W.fog ? W.fog[1] : Infinity, CONFIG.quality[ctx.quality].fogFarM * W.far);
+      if (!(scene.fog instanceof THREE.Fog)) scene.fog = new THREE.Fog(0, 1, 100);
+      ctx.dust(0, 0);
+      sky.setFlash(0);
+      if (head) head.intensity = 0;
+      // Nothing is drawn far beyond where the fog closes
+      camera.far = Math.min(CONFIG.quality[ctx.quality].farM, W.fog ? Math.max(360, base.far * 1.15) : Infinity);
+      camera.updateProjectionMatrix();
       renderer.setClearColor(dark(p.top, N.skyDark));
+    },
+    shade(light: number, flash: number) {
+      sun.intensity = base.sun * light;
+      hemi.intensity = base.hemi * light + flash;
+      sky.setFlash(flash * 0.5);
+    },
+    daylight() {
+      const c = new THREE.Color().copy(hemi.color).multiplyScalar(base.hemi * 0.5).add(_c.copy(sun.color).multiplyScalar(base.sun * 0.21));
+      const l = c.r * 0.3 + c.g * 0.55 + c.b * 0.15;
+      return c.lerp(_c.setRGB(l, l, l), 0.68).multiplyScalar(1.25);
+    },
+    dust(k: number, color: number) {
+      const f = scene.fog as THREE.Fog;
+      const D = CONFIG.weatherFx.dustFog;
+      f.color.copy(base.fog);
+      if (k > 0) f.color.lerp(_c.setHex(color), k);
+      f.near = base.near + (Math.min(base.near, D[0]) - base.near) * k;
+      f.far = base.far + (Math.min(base.far, D[1]) - base.far) * k;
+      backdrop.haze(f.color, base.haze + (1 - base.haze) * k);
+      sky.setWeather(f.color, base.haze + (1 - base.haze) * k * 0.96, base.sunOn * (1 - k), base.moon * (1 - k));
     },
     followShadow(x: number, y: number, z: number) {
       sky.getSunDirection(_sunDir);
+      const el = (CONFIG.sky.lightElevationDeg * Math.PI) / 180;
+      const flat = Math.hypot(_sunDir.x, _sunDir.z) || 1;
+      _sunDir.set((_sunDir.x / flat) * Math.cos(el), Math.sin(el), (_sunDir.z / flat) * Math.cos(el));
       const d = CONFIG.render.sunDistance;
       sun.position.set(x + _sunDir.x * d, y + _sunDir.y * d, z + _sunDir.z * d);
       sun.target.position.set(x, y, z);
-      sky.mesh.position.set(x, 0, z);
     },
     resize() {
       camera.aspect = window.innerWidth / window.innerHeight;
@@ -156,6 +223,7 @@ export function createRenderContext(container: HTMLElement, quality: QualityPres
       setCarEnvironment(null);
       env.dispose();
       sky.dispose();
+      backdrop.dispose();
       renderer.dispose();
     },
   };

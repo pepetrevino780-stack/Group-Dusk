@@ -37,6 +37,10 @@
 .hud .note .glyph { font-size: 2em; line-height: 1; }
 .hud .note .sev { font-size: 2em; line-height: 1; margin-left: 4px; }
 .hud .note .extra { font-size: 0.7em; letter-spacing: 0.08em; color: var(--hud-edge); min-height: 1em; }
+.hud .note[data-go='stop'] .glyph, .hud .note[data-go='stop'] .sev { color: #ff4a55; }
+.hud .note[data-go='brake'] .glyph, .hud .note[data-go='brake'] .sev { color: #ff9a3a; }
+.hud .note[data-go='lift'] .glyph, .hud .note[data-go='lift'] .sev { color: #ffd84a; }
+.hud .note[data-go='flat'] .glyph, .hud .note[data-go='flat'] .sev { color: #4dffa0; }
 .hud .note.first { border-color: var(--hud-accent); }
 .hud .note.pulse { animation: notePulse 0.6s ease-in-out 3; }
 @keyframes notePulse { 50% { transform: scale(1.12); } }
@@ -85,7 +89,8 @@
 .hud.compact .nitro { top: calc(max(10px, env(safe-area-inset-top)) + 64px); bottom: auto; right: max(10px, env(safe-area-inset-right)); width: 150px; }
 .hud .hint { position: absolute; left: 50%; bottom: max(18px, env(safe-area-inset-bottom)); transform: translateX(-50%); padding: 8px 16px; opacity: 0; transition: opacity 0.3s; text-align: center; max-width: 60vw; }
 .hud .hint.on { opacity: 1; }
-.hud.compact .hint { bottom: auto; top: 34%; }
+/* Between the steering and the pedals: higher up it would hide the pace notes */
+.hud.compact .hint { max-width: 40vw; left: 48%; font-size: 0.82em; padding: 6px 12px; }
 /* Mobile layout (section 23). Top right, from the edge: PAUSE, CAMERA (touch pad), speed. */
 .hud.compact { font-size: calc(12px * var(--hud-scale)); }
 .hud.compact .head { position: relative; display: flex; justify-content: center; }

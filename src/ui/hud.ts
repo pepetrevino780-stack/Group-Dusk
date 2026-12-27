@@ -11,7 +11,7 @@ import type { StageData } from '../stage/stageGen';
 
 const HUD = CONFIG.hud;
 const GLYPH: Record<PaceNote['dir'], string> = { L: '↰', R: '↱', S: '↑' };
-const EXTRA: Record<PaceNote['extras'][number], string> = { crest: 'CREST', jump: 'JUMP', narrows: 'NARROWS', dontCut: "DON'T CUT", long: 'LONG' };
+const EXTRA: Record<PaceNote['extras'][number], string> = { crest: 'CREST', jump: 'JUMP', narrows: 'NARROWS', dontCut: "DON'T CUT", long: 'LONG', tightens: 'TIGHTENS', opens: 'OPENS', bridge: 'BRIDGE', tunnel: 'TUNNEL', water: 'WATER' };
 
 export interface HudCar {
   x: number;
@@ -386,6 +386,8 @@ export class Hud {
       slot.glyph.set(GLYPH[note.dir]);
       slot.sev.set(String(note.severity));
       slot.extra.set(note.extras.map((x) => EXTRA[x]).join(' '));
+      // Red: brake hard. Orange: brake. Yellow: lift. Green: flat out
+      slot.box.dataset['go'] = note.severity <= 1 ? 'stop' : note.severity <= 3 ? 'brake' : note.severity === 4 ? 'lift' : 'flat';
       slot.box.classList.add('on');
     }
     for (let i = c; i < this.noteEls.length; i++) {

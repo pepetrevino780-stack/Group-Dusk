@@ -1,5 +1,6 @@
 // Race screens (section 19): Pre-stage, Driving (passive), Pause, Finish, Crash dialog (Challenge)
 // and Service (Daily Rally).
+import { WEATHER_LABEL } from '../stage/weather';
 import './screens.css';
 import { CONFIG } from '../config';
 import { CAR_IDS, DAMAGE_PARTS, SURFACES, type CarId, type DamagePart, type TyreType } from '../types';
@@ -62,6 +63,7 @@ export function preStage(app: App, plan: DrivePlan): Screen {
       const info = h('div', 'gd-row info', '', panel);
       h('span', 'chip', `${p.def.biome.toUpperCase()}`, info);
       h('span', 'chip', p.surfaceLabel.toUpperCase(), info);
+      h('span', 'chip', WEATHER_LABEL[p.weather ?? 'clear'].toUpperCase(), info);
       h('span', 'chip', `${(p.def.lengthM / 1000).toFixed(1)} KM${p.def.laps > 1 ? ` × ${p.def.laps} LAPS` : ''}`, info);
       h('span', 'chip', '★'.repeat(p.stars), info);
       if (p.character) h('p', 'muted', p.character, panel);

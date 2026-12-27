@@ -2,6 +2,7 @@
 // you steer the way the road goes, it trims too much or adds a little. Steering the other way, a
 // drift, the handbrake or reversing is always all yours. Pure, no allocation per tick.
 import { CONFIG } from '../config';
+import { speedGrip } from '../car/vehicle';
 import { makeRoadHit, type RoadLine } from '../stage/roadIndex';
 import type { SideRoad } from '../stage/sideRoads';
 
@@ -55,6 +56,26 @@ export function forkRoom(sides: readonly SideRoad[], s: number, cross: number): 
 
 const share = (x: number, a: number, b: number): number => Math.max(0, Math.min(1, (x - a) / (b - a)));
 
+/** Braking (m/s^2) it would take from here to make the hardest bend coming up. */
+export function brakingNeed(road: RoadLine, curvature: Float32Array, sample: number, speed: number, maxYaw: number): number {
+  const base = (maxYaw * speed * S.lateGrip) / speedGrip(speed); // cornering (m/s^2) before the grip that comes with speed
+  const step = 3;
+  const last = Math.round(S.lateLookM / CONFIG.stage.sampleM);
+  let need = 0;
+  for (let k = 4; k < last; k += step) {
+    const i = road.closed ? (sample + k) % road.count : sample + k;
+    if (i >= road.count) break;
+    const c = Math.abs(curvature[i] ?? 0);
+    if (c < 0.004) continue;
+    // Speed at which this bend just holds
+    let v = Math.sqrt(base / c);
+    for (let q = 0; q < 3; q++) v = Math.sqrt((base * speedGrip(Math.min(v, speed))) / c);
+    if (v >= speed) continue;
+    need = Math.max(need, (speed * speed - v * v) / (2 * Math.max(5, k * CONFIG.stage.sampleM - speed * 0.1)));
+  }
+  return need;
+}
+
 export interface BendHelp {
   /** 0..1: extra grip, the car is running wide. */
   hold: number;
@@ -77,7 +98,7 @@ export function bendHelp(road: RoadLine, curvature: Float32Array, sample: number
   // Curvature + = left, so the outside is on the right (+ lateral); steering + = right.
   const wide = share((lateral * Math.sign(now)) / Math.max(1, (road.width[sample] ?? 8) / 2), S.wide[0], S.wide[1]);
   const from = (p: typeof S.hold | typeof S.ease, k: 0 | 1): number => p[0][k] + (p[1][k] - p[0][k]) * wide;
-  out.ease = share(ahead, from(S.ease, 0), from(S.ease, 1));
+  out.ease = Math.max(share(ahead, from(S.ease, 0), from(S.ease, 1)), share(brakingNeed(road, curvature, sample, speed, maxYaw), S.lateMs2[0], S.lateMs2[1]));
   // Extra grip only into the bend, never for turning off the road.
   if (Math.abs(steer) < S.idleBelow || steer * now <= 0) out.hold = share(Math.abs(now), from(S.hold, 0), from(S.hold, 1));
 }

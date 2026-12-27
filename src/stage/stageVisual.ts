@@ -1,12 +1,11 @@
 // Stage meshes, built from the SAME arrays as the colliders (stagePhysics.ts): road chunks, terrain
-// chunks (identical triangulation to the heightfield), instanced trees per type per 200 m chunk,
-// bales, gates. dispose() frees every geometry, material and texture created here.
+// chunks (identical triangulation to the heightfield), plants, bales, gates. dispose() frees every geometry, material and texture created here.
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CONFIG } from '../config';
 import { Rng } from '../core/rng';
-import type { Biome, Ground } from '../types';
-import { BIOME_TREES, treeVisible, type TreeKind } from './decoration';
+import type { Ground } from '../types';
+import { FloraVisual } from './floraVisual';
+import { LandVisual } from './landVisual';
 import type { StagePhysics } from './stagePhysics';
 import { buildRoadside } from './roadside';
 import { buildBoundary } from './boundary';
@@ -14,7 +13,10 @@ import { BoundaryVisual } from './boundaryVisual';
 import { GateVisual } from './gateVisual';
 import { RoadsideVisual } from './roadsideVisual';
 import { ExtrasVisual } from './extrasVisual';
-import { hIndex } from './terrain';
+import { AirVisual } from './airVisual';
+import { EventsVisual } from './eventsVisual';
+import { FeaturesVisual } from './featuresVisual';
+import { buildSceneryVisual } from './sceneryVisual';
 
 const L = CONFIG.stageLook;
 
@@ -23,6 +25,13 @@ export interface StageVisual {
   roadside: RoadsideVisual;
   gates: GateVisual;
   extras: ExtrasVisual;
+  features: FeaturesVisual;
+  /** Road materials, for wet weather (fx/wetRoad.ts). */
+  roadMats: ReadonlyMap<Ground, THREE.MeshStandardMaterial>;
+  /** What the water mirrors and the light on it. */
+  setSky(sky: THREE.Color, light: THREE.Color): void;
+  /** Wind, water and which plants are near enough for their full shape; once per picture. */
+  update(dt: number, camera: THREE.Camera): void;
   dispose(): void;
 }
 
@@ -79,73 +88,12 @@ function roadTexture(surface: Ground, seed: number): THREE.CanvasTexture {
   return t;
 }
 
-function colorize(g: THREE.BufferGeometry, color: number): THREE.BufferGeometry {
-  const ni = g.index ? g.toNonIndexed() : g;
-  if (ni !== g) g.dispose();
-  const n = ni.getAttribute('position').count;
-  const col = new Float32Array(n * 3);
-  const c = new THREE.Color(color);
-  for (let i = 0; i < n; i++) {
-    col[i * 3] = c.r;
-    col[i * 3 + 1] = c.g;
-    col[i * 3 + 2] = c.b;
-  }
-  ni.setAttribute('color', new THREE.BufferAttribute(col, 3));
-  ni.deleteAttribute('uv');
-  ni.deleteAttribute('normal');
-  return ni;
-}
-
-/** One merged, vertex-coloured, low-poly geometry per tree kind (origin at the trunk base). */
-function treeGeometry(kind: TreeKind, biome: Biome): THREE.BufferGeometry {
-  const T = CONFIG.trees;
-  const p = L[biome];
-  const parts: THREE.BufferGeometry[] = [];
-  const add = (g: THREE.BufferGeometry, color: number, y: number): void => {
-    g.translate(0, y, 0);
-    parts.push(colorize(g, color));
-  };
-  switch (kind) {
-    case 'pine':
-    case 'snowPine': {
-      add(new THREE.CylinderGeometry(T.trunkRadius * 0.7, T.trunkRadius, T.trunkHeight, 5), p.trunk, T.trunkHeight / 2);
-      add(new THREE.ConeGeometry(2.0, 3.4, 7), p.crownA, T.trunkHeight + 1.2);
-      add(new THREE.ConeGeometry(1.5, 2.8, 7), kind === 'snowPine' ? p.snowCap : p.crownA, T.trunkHeight + 3.0);
-      break;
-    }
-    case 'round': {
-      add(new THREE.CylinderGeometry(T.trunkRadius * 0.7, T.trunkRadius, T.trunkHeight, 5), p.trunk, T.trunkHeight / 2);
-      add(new THREE.IcosahedronGeometry(2.2, 0), p.crownB, T.trunkHeight + 1.6);
-      break;
-    }
-    case 'cactus': {
-      add(new THREE.CylinderGeometry(0.35, 0.4, 3.6, 6), p.crownA, 1.8);
-      const arm = new THREE.CylinderGeometry(0.25, 0.25, 1.4, 6);
-      arm.translate(0.7, 0, 0);
-      add(arm, p.crownA, 2.2);
-      break;
-    }
-    case 'rock': {
-      const g = new THREE.DodecahedronGeometry(1.4, 0);
-      g.scale(1.3, 0.8, 1);
-      add(g, p.rock, 0.6);
-      break;
-    }
-  }
-  const merged = mergeGeometries(parts, false);
-  for (const g of parts) g.dispose();
-  if (!merged) throw new Error(`tree geometry merge failed (${kind})`);
-  merged.computeVertexNormals();
-  return merged;
-}
-
 export function buildStageVisual(scene: THREE.Scene, st: StagePhysics, treeDensity: number, treeShadows = true): StageVisual {
   const own = new Owned();
   const group = new THREE.Group();
   group.name = `stage_${st.data.params.def.id}`;
   const d = st.data;
   const biome = d.params.def.biome;
-  const look = L[biome];
 
   // --- Road ---
   const roadMats = new Map<Ground, THREE.MeshStandardMaterial>();
@@ -178,108 +126,16 @@ export function buildStageVisual(scene: THREE.Scene, st: StagePhysics, treeDensi
     group.add(m);
   }
 
-  // --- Terrain: chunks of meshChunkCells, same split as the heightfield ---
-  const t = st.terrain;
-  const terrainMat = own.mat(new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 1, metalness: 0 }));
-  const cLow = new THREE.Color(look.low);
-  const cHigh = new THREE.Color(look.high);
-  const cVerge = new THREE.Color(look.verge);
-  const tmp = new THREE.Color();
-  const rngC = new Rng((d.params.def.seed ^ 0xc010) >>> 0);
-  const tint = new Float32Array((t.nrows + 1) * (t.ncols + 1));
-  for (let i = 0; i < tint.length; i++) tint[i] = rngC.float();
-  const span = Math.max(1, t.maxH - t.minH);
-  const K = CONFIG.terrain.meshChunkCells;
-  for (let c0 = 0; c0 < t.ncols; c0 += K) {
-    for (let r0 = 0; r0 < t.nrows; r0 += K) {
-      const c1 = Math.min(t.ncols, c0 + K);
-      const r1 = Math.min(t.nrows, r0 + K);
-      const nc = c1 - c0 + 1;
-      const nr = r1 - r0 + 1;
-      const pos = new Float32Array(nc * nr * 3);
-      const col = new Float32Array(nc * nr * 3);
-      const vi = (r: number, c: number): number => (c - c0) * nr + (r - r0);
-      for (let c = c0; c <= c1; c++) {
-        for (let r = r0; r <= r1; r++) {
-          const k = vi(r, c);
-          const hi = hIndex(t, r, c);
-          const h = t.heights[hi] ?? 0;
-          pos[k * 3] = t.minX + c * t.cell;
-          pos[k * 3 + 1] = h;
-          pos[k * 3 + 2] = t.minZ + r * t.cell;
-          const f = Math.min(1, Math.max(0, (h - t.minH) / span + ((tint[hi] ?? 0.5) - 0.5) * look.noiseMix));
-          tmp.copy(cLow).lerp(cHigh, f).lerp(cVerge, (t.verge[hi] ?? 0) * 0.85);
-          col[k * 3] = tmp.r;
-          col[k * 3 + 1] = tmp.g;
-          col[k * 3 + 2] = tmp.b;
-        }
-      }
-      const idx = new Uint32Array((c1 - c0) * (r1 - r0) * 6);
-      let o = 0;
-      for (let c = c0; c < c1; c++) {
-        for (let r = r0; r < r1; r++) {
-          const v00 = vi(r, c);
-          const v01 = vi(r, c + 1); // x+
-          const v10 = vi(r + 1, c); // z+
-          const v11 = vi(r + 1, c + 1);
-          idx[o++] = v00;
-          idx[o++] = v10;
-          idx[o++] = v01;
-          idx[o++] = v01;
-          idx[o++] = v10;
-          idx[o++] = v11;
-        }
-      }
-      const g = own.geo(new THREE.BufferGeometry());
-      g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-      g.setAttribute('color', new THREE.BufferAttribute(col, 3));
-      g.setIndex(new THREE.BufferAttribute(idx, 1));
-      g.computeBoundingSphere();
-      const m = new THREE.Mesh(g, terrainMat);
-      m.receiveShadow = true;
-      m.name = `terrain_${c0}_${r0}`;
-      group.add(m);
-    }
-  }
-
-  // --- Trees: one InstancedMesh per kind per spatial chunk ---
-  const kinds = BIOME_TREES[biome];
-  const treeMat = own.mat(new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.95, metalness: 0 }));
-  const kindGeo = kinds.map((k) => own.geo(treeGeometry(k.kind, biome)));
-  const tr = st.trees;
-  const cm = CONFIG.trees.chunkM;
-  const buckets = new Map<string, number[]>();
-  for (let i = 0; i < tr.count; i++) {
-    if (!treeVisible(tr, i, treeDensity)) continue;
-    const key = `${tr.kind[i] ?? 0}:${Math.floor((tr.pos[i * 3] ?? 0) / cm)}:${Math.floor((tr.pos[i * 3 + 2] ?? 0) / cm)}`;
-    let b = buckets.get(key);
-    if (!b) buckets.set(key, (b = []));
-    b.push(i);
-  }
+  const land = new LandVisual(group, st);
+  const flora = new FloraVisual(group, st, treeDensity, treeShadows);
+  const scenery = buildSceneryVisual(group, st, treeShadows);
+  const air = new AirVisual(group, st);
+  const events = new EventsVisual(group, st.events, biome, d.params.def.seed, treeShadows, treeDensity > 0.6);
   const mtx = new THREE.Matrix4();
   const q = new THREE.Quaternion();
   const p = new THREE.Vector3();
   const sc = new THREE.Vector3();
   const yAxis = new THREE.Vector3(0, 1, 0);
-  for (const [key, list] of buckets) {
-    const kind = Number(key.split(':')[0]);
-    const geo = kindGeo[kind];
-    if (!geo) continue;
-    const im = new THREE.InstancedMesh(geo, treeMat, list.length);
-    list.forEach((i, j) => {
-      const s = tr.scale[i] ?? 1;
-      p.set(tr.pos[i * 3] ?? 0, tr.pos[i * 3 + 1] ?? 0, tr.pos[i * 3 + 2] ?? 0);
-      q.setFromAxisAngle(yAxis, tr.yaw[i] ?? 0);
-      sc.set(s, s, s);
-      im.setMatrixAt(j, mtx.compose(p, q, sc));
-    });
-    im.instanceMatrix.needsUpdate = true;
-    im.computeBoundingSphere(); // per-chunk sphere: frustum culling works (pitfall 17)
-    im.castShadow = treeShadows; // low preset: trees stay out of the shadow pass
-    im.receiveShadow = false;
-    im.name = `trees_${key}`;
-    group.add(im);
-  }
 
   // --- Bales and rocks (instanced boxes) ---
   const boxGeo = own.geo(new THREE.BoxGeometry(1, 1, 1));
@@ -301,11 +157,12 @@ export function buildStageVisual(scene: THREE.Scene, st: StagePhysics, treeDensi
     group.add(im);
   };
   boxes(st.bales, L.bale, 'bales');
-  boxes(st.rocks, L[st.data.params.def.biome].rock, 'rocks');
 
   const gates = new GateVisual(group, d);
   const roadside = new RoadsideVisual(group, buildRoadside(st), biome, treeDensity);
   const extras = new ExtrasVisual(group, st, roadMat);
+  const features = new FeaturesVisual(group, st, treeShadows);
+  features.glows.push(...scenery.glows, ...events.glows);
   const boundary = new BoundaryVisual(group, buildBoundary(st));
   scene.add(group);
   return {
@@ -313,7 +170,27 @@ export function buildStageVisual(scene: THREE.Scene, st: StagePhysics, treeDensi
     roadside,
     gates,
     extras,
+    features,
+    roadMats,
+    setSky(sky, light) {
+      land.setSky(sky, light);
+      features.setSky(sky, light);
+      scenery.setSky(sky, light);
+    },
+    update(dt, camera) {
+      land.update(dt);
+      scenery.update(dt);
+      events.update(dt);
+      air.update(dt);
+      flora.update(dt, camera);
+    },
     dispose() {
+      land.dispose();
+      scenery.dispose();
+      events.dispose();
+      air.dispose();
+      flora.dispose();
+      features.dispose();
       extras.dispose();
       roadside.dispose();
       boundary.dispose();

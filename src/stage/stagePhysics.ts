@@ -8,11 +8,18 @@ import type { Ground } from '../types';
 import { createGateSensors, type GateSensor } from './checkpoints';
 import { placeBales, placeRocks, scatterTrees, treeHasCollider, type Box, type TreeSet } from './decoration';
 import { buildRoadChunks, createRoadColliders, type RoadChunk } from './road';
-import { RoadIndex } from './roadIndex';
+import { makeRoadHit, RoadIndex } from './roadIndex';
 import { generateStage, poseAtSample, type StageData } from './stageGen';
 import type { StageParams } from './stages';
 import { blendEdges, buildTerrain, createTerrainCollider, type TerrainData } from './terrain';
-import { buildSideRoad, stampSideRoads, type SideRoad } from './sideRoads';
+import { eggSpot } from './eggs';
+import { placeFar, placeLow, type Plants } from './flora';
+import { placeEvents, type Events } from './events';
+import { LandBase } from './land';
+import { buildScenery, type Scenery } from './scenery';
+import { sideEdge, buildSideRoad, stampSideRoads, type SideRoad } from './sideRoads';
+import { buildGuard } from './guards';
+import { buildFeatures, carveZones, type Features, inWater, zoneBlocks } from './features';
 import { SIDE_ROADS } from './sideRoadTable';
 
 export interface StagePhysics {
@@ -23,32 +30,61 @@ export interface StagePhysics {
   /** Alternative paths. */
   sides: SideRoad[];
   trees: TreeSet;
+  /** Bushes, ferns, stones: soft or out of reach. */
+  lowPlants: Plants;
+  /** Woods on the hills. */
+  farPlants: Plants;
   bales: Box[];
   rocks: Box[];
+  /** Bridges, tunnels, water, boulders, villages. */
+  features: Features;
+  /** Hills, rivers, lakes and landmarks beyond the limit. */
+  scenery: Scenery;
+  /** Stands, flags, fences past the limit. */
+  events: Events;
   gateSensors: GateSensor[];
   /** sensor collider handle -> gate index */
   gateByHandle: Map<number, number>;
   spawn: Pose;
   terrainHandle: number;
+  /** Alternative paths. */
+  sideHandles: number[];
   roadHandles: number[];
   /** Car pose on the road at gate g (respawn point after passing it). */
   respawnAtGate(g: number, out: Pose): Pose;
+  /** Depth of water (0..1) for a car at this point: wades only. */
+  waterAt(x: number, y: number, z: number): number;
+  /** Down in the river bed under a bridge. */
+  sunk(x: number, y: number, z: number): boolean;
   /** Hash of every generated buffer (determinism test). */
   hash(): number;
   dispose(): void;
 }
 
 /** Generate the stage data (no world needed). */
-export function generateStageGeometry(params: StageParams): Omit<StagePhysics, 'gateSensors' | 'gateByHandle' | 'terrainHandle' | 'roadHandles' | 'dispose'> {
+export function generateStageGeometry(params: StageParams): Omit<StagePhysics, 'gateSensors' | 'gateByHandle' | 'terrainHandle' | 'roadHandles' | 'sideHandles' | 'dispose'> {
   const data = generateStage(params);
   const index = new RoadIndex(data);
   const seed = params.def.seed;
-  const terrain = buildTerrain(data, index, seed);
+  const land = new LandBase(data);
+  const terrain = buildTerrain(data, index, seed, land);
   const { near, far } = blendEdges(terrain.cell);
   const sides = (params.sideRoads ?? SIDE_ROADS[params.def.id] ?? []).map((s) => buildSideRoad(data, index, s, near));
   stampSideRoads(terrain, index, sides, near, far);
+  carveZones(terrain, data, index);
+  const features = buildFeatures(data, index, terrain);
+  const egg = eggSpot(params.def.id, sides);
+  const scenery = buildScenery(terrain, data, index, sides, land, features, egg ? [egg] : []);
+  const events = placeEvents({ data, terrain, features, scenery });
+  // Trees make room for stands, tents and flags
+  for (const e of events.props) if (e.kind !== 'gantry') scenery.clear.push({ x: e.x, z: e.z, r: e.kind === 'stand' ? e.size / 2 + 5 : e.kind === 'fans' || e.kind === 'feather' ? 3 : 6, soft: e.kind === 'fans' || e.kind === 'feather' });
   const road = buildRoadChunks(data);
-  const trees = scatterTrees(data, index, terrain, seed, sides);
+  const trees = scatterTrees(data, index, terrain, seed, sides, features, scenery);
+  const hit = makeRoadHit();
+  // Houses, water, bridges, tunnels, landmarks and secrets keep their ground
+  const taken = (trees: boolean) => (x: number, z: number): boolean => scenery.clear.some((c) => (trees || !c.soft) && Math.abs(c.x - x) < c.r && Math.hypot(c.x - x, c.z - z) < c.r) || (index.nearest(x, z, 60, hit) ? zoneBlocks(features, hit.s, hit.dist - hit.width / 2, x, z) : features.houses.some((h) => Math.hypot(h.x - x, h.z - z) < Math.max(h.hx, h.hz) + 1.5));
+  const lowPlants = placeLow(terrain, data, scenery, taken(false), (x, z, m) => (index.nearest(x, z, 60, hit) ? hit.dist - hit.width / 2 : 60) > m && sideEdge(sides, x, z, 20) > m);
+  const farPlants = placeFar(terrain, data, scenery, taken(true));
   const bales = placeBales(data, index);
   const rocks = placeRocks(data, index);
   const lift = CONFIG.gates.respawnLift;
@@ -60,9 +96,19 @@ export function generateStageGeometry(params: StageParams): Omit<StagePhysics, '
     road,
     sides,
     trees,
+    lowPlants,
+    farPlants,
     bales,
     rocks,
+    features,
+    scenery,
+    events,
     spawn,
+    waterAt: (x, y, z) => {
+      for (const w of features.waters) if (w.zone.kind === 'wade' && inWater(w, x, z, 0) && y < w.y + 1.1) return 1;
+      return 0;
+    },
+    sunk: (x, y, z) => features.waters.some((w) => w.zone.kind === 'bridge' && inWater(w, x, z, 0) && y < w.y + 1.6),
     respawnAtGate: (g, out) => poseAtSample(data, data.gates[g] ?? data.spawnIndex, lift, out),
     hash: () =>
       hashArrays(
@@ -109,15 +155,29 @@ export function buildStagePhysics(pw: PhysicsWorld, params: StageParams): StageP
       body,
     );
   }
-  for (const b of [...g.bales, ...g.rocks]) {
+  const X = g.features;
+  // Rows first: their smooth face takes the car, the boxes stand just behind it
+  const rows = [g.bales, g.rocks, X.rails, X.walls];
+  const guard = buildGuard(rows, g.index);
+  if (guard.indices.length) {
+    world.createCollider(
+      RAPIER.ColliderDesc.trimesh(guard.positions, guard.indices, RAPIER.TriMeshFlags.FIX_INTERNAL_EDGES).setFriction(0.05).setFrictionCombineRule(RAPIER.CoefficientCombineRule.Min).setCollisionGroups(COLLISION.world),
+      body,
+    );
+  }
+  const boxes = [...rows.flat(), ...X.boulders, ...X.houses];
+  for (const [i, b] of boxes.entries()) {
     const h = b.yaw / 2;
     world.createCollider(
       RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz)
-        .setTranslation(b.x, b.y, b.z)
+        .setTranslation(b.x + (guard.shift[i * 2] ?? 0), b.y, b.z + (guard.shift[i * 2 + 1] ?? 0))
         .setRotation({ x: 0, y: Math.sin(h), z: 0, w: Math.cos(h) })
         .setCollisionGroups(COLLISION.world),
       body,
     );
+  }
+  for (const l of X.lamps) {
+    world.createCollider(RAPIER.ColliderDesc.cylinder(2, 0.12).setTranslation(l.x, l.y + 2, l.z).setCollisionGroups(COLLISION.world), body);
   }
   const gateSensors = createGateSensors(world, g.data, body);
   const gateByHandle = new Map<number, number>();
@@ -128,6 +188,7 @@ export function buildStagePhysics(pw: PhysicsWorld, params: StageParams): StageP
     gateSensors,
     gateByHandle,
     terrainHandle: terrainCol.handle,
+    sideHandles: sideCols.map((c) => c.handle),
     roadHandles: roadCols.map((c) => c.handle),
     dispose: () => {
       for (const h of handles) pw.surfaces.delete(h);

@@ -5,10 +5,12 @@
 // Frames: the road's lateral axis is kept horizontal (world-up frame, then banked), instead of
 // Frenet / parallel transport. Grades are <= 12% (jump lips ~14%), so the tangent is never
 // near vertical and the frame cannot flip or twist on straights. See NOTES "Phase 5".
+import { SIDE_ROADS } from './sideRoadTable';
 import { CatmullRomCurve3, Matrix4, Quaternion, Vector3 } from 'three';
 import { CONFIG } from '../config';
 import { Rng } from '../core/rng';
 import type { Ground, PaceNote, Surface } from '../types';
+import type { Zone } from './course';
 import { openUp } from './openUp';
 import { buildPaceNotes } from './paceNotes';
 import type { LoopShape, Piece, StageParams, WalkParams } from './stages';
@@ -45,6 +47,10 @@ export interface StageData {
   width: Float32Array;
   chunkSurface: Surface[];
   chunkGround: Ground[];
+  /** Where each piece of road ends (m). */
+  chunkEnd: Float32Array;
+  /** Bridges, tunnels, water, dust, villages (metres along the road). */
+  zones: readonly Zone[];
   notes: PaceNote[];
   /** Sample index of each checkpoint gate; the last one is the finish. */
   gates: number[];
@@ -235,9 +241,11 @@ function limitGrade(ys: Float32Array, dist: Float32Array, n: number, g: number):
   }
 }
 
-function kickerOffset(s: number, jumps: readonly number[], lipH: number): number {
+function kickerOffset(s: number, jumps: readonly number[], lips: readonly number[]): number {
   let off = 0;
-  for (const s0 of jumps) {
+  for (let j = 0; j < jumps.length; j++) {
+    const s0 = jumps[j] ?? 0;
+    const lipH = lips[j] ?? JUMP_LIP_H;
     if (s > s0 - G.jumpLipM && s <= s0) {
       const u = 1 - (s0 - s) / G.jumpLipM;
       off += lipH * u * u; // quadratic: grade grows toward the lip
@@ -259,9 +267,12 @@ export function generateStage(params: StageParams): StageData {
   for (;;) {
     attempts++;
     const drawn = params.drawM ?? params.def.lengthM;
-    const raw = params.plan
-      ? params.plan.map(([e, no, h]) => new Vector3(e, h, -no))
-      : params.script
+    if (params.course) {
+      const data = sample(params, params.course.pts, closed, attempts);
+      if (selfIntersects(data.pos, data.dist, data.count, maxW, closed, data.lengthM)) throw new Error(`Stage ${params.def.id}: the course comes too close to itself`);
+      return data;
+    }
+    const raw = params.script
       ? scriptPoints(params.script)
       : closed
         ? loopPoints(rng, drawn, params.loop ?? DEFAULT_LOOP)
@@ -269,7 +280,7 @@ export function generateStage(params: StageParams): StageData {
     const pts = params.open ? openUp(raw, closed, params.open) : raw;
     const data = sample(params, pts, closed, attempts);
     if (!selfIntersects(data.pos, data.dist, data.count, maxW, closed, data.lengthM)) return data;
-    if (params.script || params.plan) throw new Error(`Stage ${params.def.id}: hand-made layout comes too close to itself`);
+    if (params.script) throw new Error(`Stage ${params.def.id}: hand-made layout comes too close to itself`);
     if (attempts >= G.maxAttempts) throw new Error(`Stage ${params.def.id}: no valid layout after ${attempts} attempts`);
   }
 }
@@ -304,14 +315,15 @@ function sample(params: StageParams, pts: Vector3[], closed: boolean, attempts: 
   // Heights: flatten jump zones, smooth the joins, add kickers.
   let ys: Float32Array = new Float32Array(n);
   for (let i = 0; i < n; i++) ys[i] = pos[i * 3 + 1] ?? 0;
-  limitGrade(ys, dist, n, G.maxGrade * 0.95);
+  const C = params.course?.marks;
+  limitGrade(ys, dist, n, C ? G.courseGrade : G.maxGrade * 0.95);
   // Hilltops wide enough that a car at full speed stays on the road: only the jumps make it fly
   if (params.open) for (let k = 0; k < 2; k++) ys = movingAverage(ys, n, Math.round(G.heightSmoothM / G.sampleM), closed);
-  if (params.jumps.length) {
+  if (params.jumps.length && !C) {
     applyJumps(ys, dist, n, params.jumps);
     ys = movingAverage(ys, n, Math.round(G.jumpSmoothM / G.sampleM), closed);
   }
-  for (let i = 0; i < n; i++) pos[i * 3 + 1] = (ys[i] ?? 0) + kickerOffset(dist[i] ?? 0, params.jumps, JUMP_LIP_H);
+  for (let i = 0; i < n; i++) pos[i * 3 + 1] = (ys[i] ?? 0) + kickerOffset(dist[i] ?? 0, params.jumps, C?.lips ?? []);
   const lengthM = cumulative();
 
   // Tangents, headings, horizontal step lengths.
@@ -359,8 +371,14 @@ function sample(params: StageParams, pts: Vector3[], closed: boolean, attempts: 
   const maxBank = G.maxBankDeg * DEG;
   const bankRaw = new Float32Array(n);
   const bankK = G.bankK * (params.bankMul ?? 1);
-  for (let i = 0; i < n; i++) bankRaw[i] = clamp((curvature[i] ?? 0) * bankK, -maxBank, maxBank);
-  const bank = movingAverage(bankRaw, n, Math.round(G.bankSmoothM / G.sampleM / 2), closed);
+  for (let i = 0; i < n; i++) {
+    const k = curvature[i] ?? 0;
+    const own = C?.banks.find((b) => (dist[i] ?? 0) >= b.from && (dist[i] ?? 0) < b.to);
+    const most = C ? G.courseBankDeg * DEG : maxBank;
+    // Written courses: full bank at a radius of 45 m or less, or what the notes say
+    bankRaw[i] = own ? own.deg * DEG * clamp(k * 90, -1, 1) : clamp(k * (C ? G.courseBankK * (params.bankMul ?? 1) : bankK), -most, most);
+  }
+  const bank = movingAverage(bankRaw, n, Math.round((C ? G.bankSmoothM * 0.5 : G.bankSmoothM) / G.sampleM / 2), closed);
   // World-up frame (horizontal lateral axis), then banked about the tangent.
   const right = new Float32Array(n * 3);
   const up = new Float32Array(n * 3);
@@ -395,35 +413,62 @@ function sample(params: StageParams, pts: Vector3[], closed: boolean, attempts: 
       const e = t * t * (3 - 2 * t);
       w = Math.min(w, params.widthM + (nr.widthM - params.widthM) * e);
     }
+    for (const nr of C?.widths ?? []) {
+      const s = dist[i] ?? 0;
+      const t = Math.min(clamp((s - nr.from) / G.courseBlendM + 1, 0, 1), clamp((nr.to - s) / G.courseBlendM + 1, 0, 1));
+      const e = t * t * (3 - 2 * t);
+      if (e > 0) w += (nr.w - params.widthM) * e;
+    }
     width[i] = w;
   }
-  // Surfaces per chunk.
-  const chunks = Math.max(1, Math.ceil(lengthM / G.chunkM));
+  // Surfaces per piece of road: at most chunkM long, and a new one where the ground changes.
+  const ends: number[] = [];
+  const cuts = (C?.grounds ?? []).map((g) => g.from).filter((f) => f > 1);
+  for (let e = 0; e < lengthM; ) {
+    const cut = cuts.find((f) => f > e + 0.5 && f <= e + G.chunkM * 1.25);
+    e = cut ?? e + G.chunkM;
+    ends.push(Math.min(e, lengthM));
+  }
   const chunkSurface: Surface[] = [];
   const chunkGround: Ground[] = [];
-  for (let c = 0; c < chunks; c++) {
-    const mid = Math.min(1, ((c + 0.5) * G.chunkM) / lengthM);
+  ends.forEach((e, c) => {
+    const mid = ((ends[c - 1] ?? 0) + e) / 2;
     let surf: Surface = params.surfaces[0]?.surface ?? 'gravel';
     let ground: Ground = params.surfaces[0]?.ground ?? surf;
-    for (const e of params.surfaces) {
-      if (e.from > mid) continue;
-      surf = e.surface;
-      ground = e.ground ?? e.surface;
+    for (const g of C ? C.grounds : params.surfaces) {
+      if (g.from > (C ? mid : mid / lengthM)) continue;
+      surf = g.surface;
+      ground = g.ground ?? g.surface;
     }
     chunkSurface.push(surf);
     chunkGround.push(ground);
-  }
-  const notes = buildPaceNotes({ count: n, dist, curvature, vcurv, width });
+  });
+  const notes = buildPaceNotes({ count: n, dist, curvature, vcurv, width }, C?.zones ?? [], params.course?.marks.boulders ?? []);
   // Gates every ~250 m (3..10); the last one is the finish line, a little before the end.
   const finishS = closed ? lengthM - G.sampleM : lengthM - G.finishStraightM * 0.5;
-  const gateCount = clamp(Math.round(finishS / CONFIG.gates.spacingM), CONFIG.gates.min, CONFIG.gates.max);
+  const gateCount = clamp(Math.round(finishS / (C ? CONFIG.gates.courseSpacingM : CONFIG.gates.spacingM)), CONFIG.gates.min, CONFIG.gates.max);
   const idxAt = (s: number): number => {
     let best = 0;
     for (let i = 0; i < n; i++) if ((dist[i] ?? 0) <= s) best = i;
     return best;
   };
   const gates: number[] = [];
-  for (let k = 0; k < gateCount; k++) gates.push(idxAt((finishS * (k + 1)) / gateCount));
+  // Not where an alternative path runs beside the road (it would be missed), nor on a bridge or in a tunnel
+  const busy = C
+    ? [...(params.sideRoads ?? SIDE_ROADS[params.def.id] ?? []).map((q) => ({ from: q.from - CONFIG.gates.clearM, to: q.to + CONFIG.gates.clearM })), ...C.zones.filter((q) => q.kind !== 'dust' && q.kind !== 'village').map((q) => ({ from: q.from - 8, to: q.to + 8 }))]
+    : [];
+  let lastS = 0;
+  for (let k = 0; k < gateCount - 1; k++) {
+    let s = (finishS * (k + 1)) / gateCount;
+    for (let pass = 0; pass < 4; pass++) {
+      const b = busy.find((q) => s > q.from && s < q.to);
+      if (b) s = pass < 2 && s - b.from < b.to - s ? b.from : b.to;
+    }
+    if (busy.some((q) => s > q.from + 0.1 && s < q.to - 0.1) || s < lastS + (C ? CONFIG.gates.leastM : 0) || (C && s > finishS - CONFIG.gates.leastM)) continue;
+    gates.push(idxAt(s));
+    lastS = s;
+  }
+  gates.push(idxAt(finishS));
   const bounds: StageBounds = { minX: Infinity, maxX: -Infinity, minY: Infinity, maxY: -Infinity, minZ: Infinity, maxZ: -Infinity };
   for (let i = 0; i < n; i++) {
     const x = pos[i * 3] ?? 0;
@@ -453,6 +498,8 @@ function sample(params: StageParams, pts: Vector3[], closed: boolean, attempts: 
     width,
     chunkSurface,
     chunkGround,
+    chunkEnd: Float32Array.from(ends),
+    zones: C?.zones ?? [],
     notes,
     gates,
     jumps: [...params.jumps],
@@ -494,4 +541,18 @@ export function sampleAtDist(d: StageData, s: number): number {
   while (i > 0 && (d.dist[i] ?? 0) > s) i--;
   while (i < d.count - 1 && (d.dist[i + 1] ?? 0) <= s) i++;
   return i;
+}
+
+/** Which piece of road (RoadChunk) this distance is on. */
+export function chunkAt(d: Pick<StageData, 'chunkEnd'>, s: number): number {
+  const n = d.chunkEnd.length;
+  let c = 0;
+  while (c < n - 1 && s >= (d.chunkEnd[c] ?? 0)) c++;
+  return c;
+}
+
+/** The zone of this kind (or any) at a distance along the road, or null. */
+export function zoneAt(d: Pick<StageData, 'zones'>, s: number, pad = 0, kind?: Zone['kind']): Zone | null {
+  for (const z of d.zones) if (s >= z.from - pad && s <= z.to + pad && (!kind || z.kind === kind)) return z;
+  return null;
 }

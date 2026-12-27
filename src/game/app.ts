@@ -3,6 +3,8 @@
 // objects (section 4) and hands them over.
 import * as THREE from 'three';
 import type { LineSource } from '../stage/raceLine';
+import { Bloom } from '../render/post';
+import { HeatHaze } from '../render/heatHaze';
 import { SpeedBlur } from '../render/speedBlur';
 import { CONFIG } from '../config';
 import type { FixedLoop } from '../core/loop';
@@ -20,6 +22,7 @@ import { getCarDef } from '../car/carDefs';
 import type { CarId, CarSetup, StageDef } from '../types';
 import { buildStagePhysics } from '../stage/stagePhysics';
 import { buildStageVisual } from '../stage/stageVisual';
+import { skylineOf } from '../stage/scenery';
 import { findStage, getStage, isCareer, type StageParams } from '../stage/stages';
 import { sampleAtDist } from '../stage/stageGen';
 import { SIDE_ROADS } from '../stage/sideRoadTable';
@@ -131,6 +134,9 @@ export class App {
   /** On-screen driving buttons (mobile only). */
   readonly touchPad: TouchPad | null;
   private readonly speedBlur = new SpeedBlur();
+  private readonly heat = new HeatHaze();
+  private heatTime = 0;
+  private readonly bloom = new Bloom();
   session: RaceSession | null = null;
   plan: DrivePlan | null = null;
   stage: LoadedStage | null = null;
@@ -167,6 +173,8 @@ export class App {
   replay: Replay | null = null;
   /** Photo mode from the pause menu: orbit around the live car. */
   private photoOrbit: OrbitCam | null = null;
+  /** Seconds the world moves on in this frame (wind, water). */
+  private worldDt = 0;
   private photoFrom: 'pause' | 'replay' | null = null;
   private photoPrevCam: ReplayCam = 'chase';
   private photoCap: PhotoCapture | null = null;
@@ -486,7 +494,7 @@ export class App {
     const p = plan.params;
     this.contractRoll++;
     const roll = hashCombine(this.save.data.playCounter, this.contractRoll);
-    return pickContracts({ id: p.def.id, tier: p.def.tier, jumpSpots: p.jumps.length * p.def.laps }, roll);
+    return pickContracts({ id: p.def.id, tier: p.def.tier, jumpSpots: p.jumps.length * p.def.laps, technical: p.course !== undefined }, roll);
   }
 
   /** Pre-stage "New contracts" (rewarded, once per stage). */
@@ -513,6 +521,7 @@ export class App {
     }
     const q = CONFIG.quality[this.settings.quality];
     const visual = buildStageVisual(this.rc.scene, physics, q.treeDensity, q.treeShadows);
+    this.rc.backdrop.build(skylineOf(p.def.id, p.def.biome), p.def.biome, p.def.seed);
     this.stage = {
       params: p,
       physics,
@@ -531,7 +540,8 @@ export class App {
   async loadMenuStage(): Promise<void> {
     const id = this.save.data.lastStage && findStage(this.save.data.lastStage) ? this.save.data.lastStage : 'forest-01';
     const st = await this.loadStage(getStage(id));
-    this.rc.setBiome(st.params.def.biome, st.params.night ?? 0);
+    this.rc.setBiome(st.params.def.biome, st.params.night ?? 0, st.params.weather);
+    st.visual.setSky((this.rc.scene.fog as THREE.Fog).color, this.rc.daylight());
   }
 
   private showLoading(on: boolean): void {
@@ -753,7 +763,10 @@ export class App {
     this.audio.duckMusic(0);
     this.view = 'menu';
     this.menuCamInit = false;
-    if (this.stage) this.rc.setBiome(this.stage.params.def.biome, this.stage.params.night ?? 0);
+    if (this.stage) {
+      this.rc.setBiome(this.stage.params.def.biome, this.stage.params.night ?? 0, this.stage.params.weather);
+      this.stage.visual.setSky((this.rc.scene.fog as THREE.Fog).color, this.rc.daylight());
+    }
     this.music.play('menu');
     if (this.nitroDue) this.showNitro();
     else (plan?.back ?? (() => this.showMain()))();
@@ -1119,6 +1132,7 @@ export class App {
   }
 
   render(dt: number, alpha: number): void {
+    this.worldDt = Math.min(0.1, dt) * (this.loop.paused ? 0 : this.loop.timeScale);
     this.router.pollGamepad(performance.now() / 1000);
     this.music.sync();
     const rc = this.rc;
@@ -1151,8 +1165,30 @@ export class App {
     } else {
       this.menuCamera(dt);
     }
+    this.drawWorld();
+  }
+
+  /** One picture of the race: the scene, then (high quality) the rushing edges and the glow of lights. */
+  drawWorld(): void {
+    const rc = this.rc;
+    const s = this.session;
+    const fine = s !== null && rc.quality === 'high';
+    rc.camera.updateMatrixWorld();
+    rc.sky.mesh.position.copy(rc.camera.position);
+    this.stage?.visual.update(this.worldDt, rc.camera);
+    this.worldDt = 0;
+    s?.weather.mirror(fine ? this.speedBlur.picture : null);
     rc.renderer.render(rc.scene, rc.camera);
-    if (s && !this.replay && !this.photoOrbit && rc.quality === 'high') this.speedBlur.render(rc.renderer, Math.max(s.speedFeel, this.intro?.rush ?? 0) * CONFIG.speedFx.blur.max);
+    if (!s || !fine) return;
+    const frame = this.speedBlur.grab(rc.renderer);
+    const P = this.stage?.params;
+    if (P?.def.biome === 'desert' && (P.weather ?? 'clear') === 'clear' && !this.settings.reduceMotion && s.weather.tunnel < 0.2) {
+      this.heatTime = (this.heatTime + 1 / 60) % 600;
+      this.heat.render(rc.renderer, frame, rc.camera, this.heatTime);
+    }
+    if (!this.replay && !this.photoOrbit) this.speedBlur.render(rc.renderer, Math.max(s.speedFeel, this.intro?.rush ?? 0) * CONFIG.speedFx.blur.max);
+    const B = CONFIG.weatherFx.bloom;
+    this.bloom.render(rc.renderer, frame, frame.image.width, frame.image.height, B.base + (B.dark - B.base) * s.weather.dark);
   }
 
   /** Main-menu backdrop: a slow fly-by along the loaded stage. */

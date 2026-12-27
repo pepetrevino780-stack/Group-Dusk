@@ -65,7 +65,7 @@ describe('opening shots', () => {
 });
 
 describe('loading tips', () => {
-  const base: TipContext = { biome: 'forest', grounds: ['gravel'], drive: 'RWD', jumps: false, sides: 0, laps: 1, night: false, nitro: false, rivals: [], duel: false, egg: false, touch: false, easy: true, line: false, races: 0 };
+  const base: TipContext = { biome: 'forest', grounds: ['gravel'], drive: 'RWD', jumps: false, sides: 0, laps: 1, night: false, weather: 'clear', zones: [], fast: true, nitro: false, rivals: [], duel: false, egg: false, touch: false, easy: true, line: false, races: 0 };
 
   it('are short, unique and name no key on a phone', () => {
     expect(new Set(TIPS.map((t) => t.id)).size).toBe(TIPS.length);
@@ -76,10 +76,11 @@ describe('loading tips', () => {
   });
 
   it('start with the basics, then talk about the race ahead', () => {
-    expect(pickTip(base).id).toBe(base.easy ? 'flat' : 'brake');
+    expect(pickTip(base).id).toBe('flat');
+    expect(pickTip({ ...base, fast: false }).id).toBe('brake');
     expect(pickTip({ ...base, races: 2 }).id).toBe('drift');
     const seen = new Set<string>();
-    for (let r = 10; r < 40; r++) {
+    for (let r = 10; r < 60; r++) {
       const t = pickTip({ ...base, races: r, grounds: ['snow'], rivals: ['greta'], drive: 'FWD' });
       expect(t.when ? t.when({ ...base, grounds: ['snow'], rivals: ['greta'], drive: 'FWD' }) : true).toBe(true);
       seen.add(t.id);

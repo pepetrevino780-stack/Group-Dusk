@@ -16,6 +16,8 @@ export interface ProfileOptions {
   vcurv?: Float32Array;
   /** Extra grip at speed (x mu), default none. */
   gain?: (v: number) => number;
+  /** Hardest cornering (g) at a speed, whatever the grip. */
+  capG?: (v: number) => number;
   /** Per-sample limit of the brakes (m/s^2). */
   dec?: Float32Array;
 }
@@ -33,7 +35,13 @@ export function speedProfile(curvature: Float32Array, s: Float32Array, n: number
     }
     // Fastest speed whose own grip still holds this bend
     let x = Math.min(o.vmax, Math.sqrt((mu(i) * o.g) / den));
-    if (o.gain) for (let pass = 0; pass < 12; pass++) x = Math.min(o.vmax, Math.sqrt((mu(i) * o.gain(x) * o.g) / (k + mu(i) * o.gain(x) * crest)));
+    if (o.gain) {
+      // Settles from both sides (grip grows with speed): halve the steps
+      for (let pass = 0; pass < 24; pass++) {
+        const m = Math.min(mu(i) * o.gain(x), o.capG ? o.capG(x) : Infinity);
+        x += (Math.min(o.vmax, Math.sqrt((m * o.g) / (k + m * crest))) - x) * 0.6;
+      }
+    }
     v[i] = x;
   }
   const dec = (i: number): number => Math.min(mu(i) * o.g, o.dec?.[i] ?? Infinity) * (o.brakeMul ?? 1);

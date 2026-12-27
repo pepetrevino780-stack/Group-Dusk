@@ -14,9 +14,9 @@ export interface EggDef {
 }
 
 export const EGGS: Readonly<Record<string, EggDef>> = {
-  'forest-02': { kind: 'ufo', name: 'THE MOO-F-O', path: 1, at: 0.55 },
+  'forest-02': { kind: 'ufo', name: 'THE MOO-F-O', path: 0, at: 0.55 },
   'forest-03': { kind: 'bear', name: 'CO-DRIVER BEAR', path: 1, at: 0.55 },
-  'forest-04': { kind: 'duck', name: 'THE BIG DUCK', path: 2, at: 0.55 },
+  'forest-04': { kind: 'duck', name: 'THE BIG DUCK', path: 1, at: 0.6 },
   'desert-01': { kind: 'cactus', name: 'SPIKE UNPLUGGED', path: 1, at: 0.55 },
   'desert-02': { kind: 'dino', name: 'OLD BONES', path: 1, at: 0.55 },
   'desert-04': { kind: 'rocket', name: 'WRONG PLANET', path: 2, at: 0.55 },

@@ -4,9 +4,9 @@
 import { CONFIG } from '../../config';
 import { Rng } from '../../core/rng';
 import { getCarDef } from '../../car/carDefs';
-import { speedGrip, steerLimit, yawLimit } from '../../car/vehicle';
+import { maxG, speedGrip, steerLimit, yawLimit } from '../../car/vehicle';
 import { upgradeMultipliers } from '../../car/upgrades';
-import type { StageData } from '../../stage/stageGen';
+import { chunkAt, type StageData } from '../../stage/stageGen';
 import type { CarSetup, Ground, Surface, TyreType } from '../../types';
 import { buildRacingLine, type RacingLine } from './racingLine';
 import { speedProfile } from './speedProfile';
@@ -19,20 +19,18 @@ const C = CONFIG.challenge;
 
 /** Surface of the stage chunk containing sample i. */
 export function surfaceAt(d: StageData, i: number): Surface {
-  const c = Math.min(d.chunkSurface.length - 1, Math.floor((d.dist[i] ?? 0) / CONFIG.stage.chunkM));
-  return d.chunkSurface[Math.max(0, c)] ?? 'gravel';
+  return d.chunkSurface[chunkAt(d, d.dist[i] ?? 0)] ?? 'gravel';
 }
 
 /** What that chunk is made of. */
 export function groundAt(d: StageData, i: number): Ground {
-  const c = Math.min(d.chunkGround.length - 1, Math.floor((d.dist[i] ?? 0) / CONFIG.stage.chunkM));
-  return d.chunkGround[Math.max(0, c)] ?? 'gravel';
+  return d.chunkGround[chunkAt(d, d.dist[i] ?? 0)] ?? 'gravel';
 }
 
 /** The tyre that matches most of the stage's length. */
 export function bestTyre(d: StageData): TyreType {
   const len: Record<Surface, number> = { gravel: 0, tarmac: 0, snow: 0 };
-  for (const s of d.chunkSurface) len[s]++;
+  d.chunkSurface.forEach((s, c) => (len[s] += (d.chunkEnd[c] ?? 0) - (d.chunkEnd[c - 1] ?? 0)));
   let best: Surface = 'gravel';
   for (const s of ['gravel', 'tarmac', 'snow'] as const) if (len[s] > len[best]) best = s;
   return best;
@@ -147,6 +145,7 @@ export function planDriver(d: StageData, setup: CarSetup, o: AiPlanOptions): AiP
     fullAtCurv: A.fullInsideCurv,
     smoothSamples: Math.round(A.lineSmoothM / ds / 2),
     bias: o.lineBias ?? 0,
+    ...(d.params.course ? { marginM: A.lineMarginM } : {}),
     extra,
   });
   // The line's last points have no neighbours to measure a bend from: the road simply goes on
@@ -155,16 +154,22 @@ export function planDriver(d: StageData, setup: CarSetup, o: AiPlanOptions): AiP
   const def = getCarDef(setup.carId);
   const mul = upgradeMultipliers(setup.upgrades, setup.chassisChoice);
   const aggression = p?.aggression ?? 1;
+  // Rain, ice: everybody's limit is lower
+  const wet = Math.min(1, d.params.gripMul ?? 1);
+  // Written stages are won in the bends: there a rival's pace is how hard he dares to corner and brake
+  const rel = o.gripUse / A.course.at;
+  const nerve = d.params.course ? Math.min(A.course.most, A.course.capUse * rel ** A.course.power) : A.capUse * Math.min(1.05, 0.55 + 0.45 * o.gripUse);
   const profile = speedProfile(line.curvature, line.s, line.count, line.closed, line.lengthM, {
     mu: A.profileMu * o.gripUse,
     g: A.gravity,
     accel: A.accelLimit,
     vmax: o.topMs ?? def.cfg.vmax * mul.topSpeed * flatPace(o.gripUse),
     gain: (v) => 1 + (speedGrip(v) - 1) * A.speedGripUse,
+    capG: (v) => maxG(v) * nerve * wet,
     brakeMul: A.brakeMulBase + (1 - A.brakeMulBase) * aggression,
     muScale,
     vcurv: crests(d, def.cfg.massKg * mul.mass),
-    dec: brakeDecel(d, setup),
+    dec: d.params.course ? brakeDecel(d, setup).map((q) => q * Math.min(1, rel ** A.course.brakePower)) : brakeDecel(d, setup),
   });
   const baseProfile = profile.slice();
   const slowZones: AiPlan['slowZones'] = [];

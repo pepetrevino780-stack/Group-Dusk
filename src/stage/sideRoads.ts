@@ -8,7 +8,7 @@ import { smoothstep } from '../core/noise';
 import type { Biome, Ground, Surface } from '../types';
 import { buildRoadChunks, type RoadChunk } from './road';
 import { RoadIndex, makeRoadHit, type RoadHit, type RoadLine } from './roadIndex';
-import { JUMP_LIP_H, type StageData } from './stageGen';
+import { JUMP_LIP_H, chunkAt, type StageData } from './stageGen';
 import { hIndex, terrainHeightAt, type TerrainData } from './terrain';
 
 const SR = CONFIG.sideRoads;
@@ -120,7 +120,7 @@ export function sideLine(d: StageData, def: SideRoadDef): SideLine {
   const tan = new Float32Array(n * 3);
   const right = new Float32Array(n * 3);
   const up = new Float32Array(n * 3);
-  const width = new Float32Array(n).fill(SR.widthM);
+  const width = new Float32Array(n).fill(d.params.course ? SR.courseWidthM : SR.widthM);
   let minRadius = Infinity;
   let maxGrade = 0;
   let lastH = 0;
@@ -149,7 +149,7 @@ export function sideLine(d: StageData, def: SideRoadDef): SideLine {
     bounds.maxZ = Math.max(bounds.maxZ, at(pos, i, 2));
   }
   const ground = def.ground ?? SIDE_GROUND[d.params.def.biome];
-  const main = d.chunkSurface[Math.min(d.chunkSurface.length - 1, Math.floor(def.from / G.chunkM))] ?? 'gravel';
+  const main = d.chunkSurface[chunkAt(d, def.from)] ?? 'gravel';
   return { count: n, lengthM: len, closed: false, pos, tan, right, up, dist, width, kick, bounds, chunkSurface: [main === 'snow' ? 'snow' : 'gravel'], chunkGround: [ground], minRadius, maxGrade };
 }
 
@@ -282,7 +282,8 @@ export function sideSpeeds(l: SideLine, latAcc: number, brake: number, min: numb
 /** Why a side road would not work here, or null when it is fine (used to choose them). */
 export function sideRoadProblem(d: StageData, index: RoadIndex, def: SideRoadDef): string | null {
   const l = sideLine(d, def);
-  if (l.minRadius < SR.minRadiusM) return 'tight';
+  if (l.minRadius < (d.params.course ? SR.courseMinRadiusM : SR.minRadiusM)) return 'tight';
+  for (const z of d.zones) if (z.kind !== 'dust' && def.to > z.from - 25 && def.from < z.to + 25) return 'zone';
   if (l.maxGrade > SR.maxGrade) return 'steep';
   const hit = makeRoadHit();
   const mid = (def.from + def.to) / 2;

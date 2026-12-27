@@ -401,6 +401,7 @@ export class CarSound {
       on[v.wheelSurface[i] ?? 'gravel']++;
       const g = v.wheelGround[i];
       if (g === 'mud') soft += 1;
+      else if (g === 'loose') soft += 0.3;
       else if (g === 'sand') soft += 0.5;
     }
     const spin = Math.min(0.16, Math.max(0, slip - 2) * 0.02) * thr;

@@ -6,6 +6,7 @@ import type { ProgressTracker } from './progress';
 import { makeRoadHit, type RoadHit, type RoadIndex } from './roadIndex';
 import { sideEdge, type SideRoad } from './sideRoads';
 import type { StagePhysics } from './stagePhysics';
+import { zoneAt } from './stageGen';
 import { terrainHeightAt } from './terrain';
 
 const B = CONFIG.boundary;
@@ -31,6 +32,14 @@ export function buildBoundary(st: StagePhysics): BoundaryRun[] {
     cur = [];
   };
   const add = (x: number, z: number): void => {
+    // No tape through a river, a tunnel or a village
+    if (d.zones.length && st.index.nearest(x, z, B.searchM, hit)) {
+      const q = zoneAt(d, hit.s, 3);
+      if (q && q.kind !== 'dust') {
+        flush();
+        return;
+      }
+    }
     // Offsets that fold over in tight corners or land beside another stretch are not the limit.
     const e = st.index.nearest(x, z, B.searchM, hit) ? hit.dist - hit.width / 2 : Infinity;
     if (Math.min(e, sideEdge(st.sides, x, z, B.searchM)) < B.edgeM - B.foldM) return;

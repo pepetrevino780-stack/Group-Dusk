@@ -5,7 +5,7 @@ export const CONFIG = {
     step: 1 / 60,
     gravity: -9.81,
     /** Bumped when vehicle/physics behaviour changes; ghosts from older versions are "legacy". */
-    version: 6, // 6: flat-out tracks, faster cars; 5: gears, grounds, tyre-based drifts, drivetrains; 4: 4: bigger stages, steering help; 3: held drifts; 2: easier handling, nitro, faster reverse
+    version: 7, // 7: written courses, weather; 6: flat-out tracks, faster cars; 5: gears, grounds, tyre-based drifts, drivetrains; 4: 4: bigger stages, steering help; 3: held drifts; 2: easier handling, nitro, faster reverse
   },
   loop: {
     maxFrameS: 0.25, // clamp after tab switch (spiral-of-death guard)
@@ -112,6 +112,9 @@ export const CONFIG = {
     wide: [0, 0.6], // outside of the bend, share of half the road
     holdGrip: 0.34, // extra grip then
     lookS: [0.35, 0.8, 1.25], // looks at the road this many seconds ahead
+    lateMs2: [7.5, 14], // braking still needed for the bend ahead (m/s^2): from here the car helps, here fully
+    lateLookM: 190,
+    lateGrip: 0.86, // share of the car's cornering counted on in that bend
     easeGas: 0.85, // gas taken away
     easeSlow: 6.5, // m/s^2 on top
     holdUp: 6, // /s
@@ -166,7 +169,7 @@ export const CONFIG = {
   /** Drift puffs and sparkles (visual only). */
   driftFx: {
     puffMax: 260, puffPerS: 26,
-    puffColors: { gravel: 0xd9b48c, tarmac: 0xe6dcf2, snow: 0xf4f6ff, dirt: 0xb98a62, sand: 0xf0cc98, mud: 0x6a4c3a },
+    puffColors: { loose: 0xe0b890, ice: 0xe4f4ff, gravel: 0xd9b48c, tarmac: 0xe6dcf2, snow: 0xf4f6ff, dirt: 0xb98a62, sand: 0xf0cc98, mud: 0x6a4c3a },
     sparkMax: 120, sparkPerS: 26,
     levels: [0.7, 1.3, 2.1], // s: sparkles start, change colour
     sparkColors: [0x39d98a, 0x2de2e6, 0xffd166],
@@ -203,15 +206,18 @@ export const CONFIG = {
     tarmac: { gravel: 0.8, tarmac: 1, snow: 0.7 },
     snow: { gravel: 0.85, tarmac: 0.75, snow: 1 },
   },
-  /** The six kinds of ground (types.ts Ground). bite: share of the sideways slip a tyre stops per tick.
+  /** The kinds of ground (types.ts Ground). bite: share of the sideways slip a tyre stops per tick.
    *  grip: x the tyre and surface tables. brake: x brakes. slide: grip left when sliding, falling from the
    *  first angle to the second (deg). align: how firmly the car tracks. drag: 1/s. */
   grounds: {
     tarmac: { base: 'tarmac', grip: 1, bite: 0.34, brake: 1.22, slide: 0.74, slideDeg: [5, 14], align: 1.5, drag: 0, driftAngle: 0.82, scrub: 1.45, rough: 0.15 },
     gravel: { base: 'gravel', grip: 1, bite: 0.16, brake: 0.92, slide: 0.88, slideDeg: [8, 26], align: 1, drag: 0, driftAngle: 1, scrub: 1, rough: 0.55 },
+    /** Deep, freshly ploughed gravel: soft edges, long slides. */
+    loose: { base: 'gravel', grip: 0.88, bite: 0.125, brake: 0.82, slide: 0.88, slideDeg: [8, 30], align: 0.8, drag: 0.016, driftAngle: 1.1, scrub: 1.05, rough: 0.75 },
     dirt: { base: 'gravel', grip: 0.94, bite: 0.145, brake: 0.86, slide: 0.88, slideDeg: [8, 28], align: 0.9, drag: 0.004, driftAngle: 1.05, scrub: 0.95, rough: 0.6 },
     sand: { base: 'gravel', grip: 0.86, bite: 0.12, brake: 0.88, slide: 0.86, slideDeg: [9, 30], align: 0.75, drag: 0.024, driftAngle: 1.08, scrub: 1.15, rough: 0.45 },
     mud: { base: 'gravel', grip: 0.7, bite: 0.095, brake: 0.6, slide: 0.82, slideDeg: [9, 32], align: 0.55, drag: 0.04, driftAngle: 1.15, scrub: 1.1, rough: 0.8 },
+    ice: { base: 'snow', grip: 0.84, bite: 0.085, brake: 0.52, slide: 0.88, slideDeg: [9, 32], align: 0.55, drag: 0, driftAngle: 1.16, scrub: 0.75, rough: 0.1 },
     snow: { base: 'snow', grip: 1, bite: 0.1, brake: 0.66, slide: 0.9, slideDeg: [10, 32], align: 0.65, drag: 0.006, driftAngle: 1.12, scrub: 0.85, rough: 0.35 },
   },
   /** Surface base friction (multiplies the tyre table); snow/ice is slippery whatever the tyre. */
@@ -436,6 +442,12 @@ export const CONFIG = {
     tarmac: { a: 0xd8d0e0, b: 0x8a8098, perMetre: 0.14, perSlip: 13, minSlip: 2, size: 1.15, grow: 1.5, up: 0.8, spread: 0.7, life: 1.2, alpha: 0.75, glow: true, bitsA: 0xffd27a, bitsB: 0xff6a1a, bitsPerMetre: 0, bitsPerSlip: 1.6, bitsSize: 0.05, bitsUp: 1.8, bitsSpread: 2.6, bitsCarry: 0.55, bitsLife: 0.35 },
     grass: { a: 0x8a6a48, b: 0x6a6a3a, perMetre: 0.5, perSlip: 6, minSlip: 0, size: 0.9, grow: 0.9, up: 1.1, spread: 1, life: 0.9, alpha: 0.9, glow: false, bitsA: 0x7a9a3a, bitsB: 0x4a2f1c, bitsPerMetre: 0.75, bitsPerSlip: 8, bitsSize: 0.1, bitsUp: 4.6, bitsSpread: 3, bitsCarry: 0.4, bitsLife: 0.95 },
     dirt: { a: 0x9a6a44, b: 0x6e4a30, perMetre: 0.6, perSlip: 7, minSlip: 0, size: 1, grow: 1, up: 1, spread: 1, life: 1, alpha: 0.95, glow: false, bitsA: 0x5a3a24, bitsB: 0x7a9a3a, bitsPerMetre: 0.75, bitsPerSlip: 8, bitsSize: 0.09, bitsUp: 3.8, bitsSpread: 2.6, bitsCarry: 0.42, bitsLife: 0.85 },
+    loose: { a: 0xd8a47c, b: 0xa87456, perMetre: 0.85, perSlip: 8, minSlip: 0, size: 1.15, grow: 1.2, up: 1.3, spread: 1.2, life: 1.15, alpha: 1, glow: false, bitsA: 0x9a7a62, bitsB: 0x4a342a, bitsPerMetre: 1.6, bitsPerSlip: 14, bitsSize: 0.1, bitsUp: 4.4, bitsSpread: 3.2, bitsCarry: 0.45, bitsLife: 0.9 },
+    ice: { a: 0xeaf4ff, b: 0xa8d0ff, perMetre: 0.2, perSlip: 6, minSlip: 0, size: 0.7, grow: 0.9, up: 1.2, spread: 1.1, life: 0.8, alpha: 0.6, glow: true, bitsA: 0xffffff, bitsB: 0x8ae0ff, bitsPerMetre: 0.5, bitsPerSlip: 9, bitsSize: 0.06, bitsUp: 3, bitsSpread: 3, bitsCarry: 0.5, bitsLife: 0.7 },
+    /** Wet roads throw up spray instead of dust. */
+    spray: { a: 0xd4deee, b: 0x9aa8c4, perMetre: 0.62, perSlip: 5, minSlip: 0, size: 0.95, grow: 1.6, up: 1.5, spread: 1.1, life: 0.55, alpha: 0.4, glow: false, bitsA: 0xc8d8f0, bitsB: 0x7a8cae, bitsPerMetre: 0.8, bitsPerSlip: 6, bitsSize: 0.045, bitsUp: 3.6, bitsSpread: 2.6, bitsCarry: 0.5, bitsLife: 0.5 },
+    /** Through water: sheets of water. */
+    splash: { a: 0xffffff, b: 0xb8dcf4, perMetre: 0.9, perSlip: 2, minSlip: 0, size: 1.15, grow: 1.8, up: 2.6, spread: 2, life: 0.5, alpha: 1, glow: false, bitsA: 0xffffff, bitsB: 0x9accec, bitsPerMetre: 1.6, bitsPerSlip: 4, bitsSize: 0.07, bitsUp: 6.4, bitsSpread: 2.6, bitsCarry: 0.62, bitsLife: 0.85 },
     /** Mud: hardly any dust, a lot of dark lumps thrown high. */
     mud: { a: 0x4a3426, b: 0x2e2018, perMetre: 0.12, perSlip: 1.6, minSlip: 0, size: 0.75, grow: 0.6, up: 1.3, spread: 0.9, life: 0.5, alpha: 0.9, glow: false, bitsA: 0x4a3222, bitsB: 0x241712, bitsPerMetre: 2.4, bitsPerSlip: 16, bitsSize: 0.14, bitsUp: 5.6, bitsSpread: 3.4, bitsCarry: 0.5, bitsLife: 1 },
     deepSnow: { a: 0xffffff, b: 0xdde4ff, perMetre: 1.2, perSlip: 11, minSlip: 0, size: 1.2, grow: 1.3, up: 2.4, spread: 1.5, life: 1.2, alpha: 0.6, glow: true, bitsA: 0xffffff, bitsB: 0xa8c4ff, bitsPerMetre: 0.9, bitsPerSlip: 8, bitsSize: 0.06, bitsUp: 5, bitsSpread: 3.6, bitsCarry: 0.4, bitsLife: 1 },
@@ -448,9 +460,40 @@ export const CONFIG = {
     desert: { count: 520, a: 0xffc898, b: 0xe08a58, size: 0.05, alpha: 0.6, leaf: 0, wind: [7, -0.3, 3], sway: 0.2 },
     snow: { count: 1100, a: 0xffffff, b: 0xc8d4ff, size: 0.085, alpha: 0.85, leaf: 0, wind: [1, -2, 0.6], sway: 0.35 },
   },
+  /** Weather (stage/weather.ts; drawn by render/weatherFx.ts). tint: colour the sky and the fog lean toward,
+   *  `haze` = how much. sun / hemi: x the light. fog: [starts, ends] in metres (null: the biome's own, x
+   *  far). wet: 0..1 mirror on the road. fall: what comes down. beam: how much the headlights show. */
+  weather: {
+    clear: { tint: 0xffffff, haze: 0, sun: 1, hemi: 1, fog: null, far: 1, wet: 0, beam: 0.12, clouds: 9, cloud: 0xff9a8a, stars: 0, aurora: 0, lightning: false, fall: null },
+    rain: { tint: 0x5a6488, haze: 0.6, sun: 0.34, hemi: 0.95, fog: [30, 420], far: 1, wet: 1, beam: 0.55, clouds: 22, cloud: 0x4a4a68, stars: 0, aurora: 0, lightning: false, fall: { kind: 'rain', count: 1500, size: 0.95, speed: 17, wind: [3, 1.2], color: 0xb8ccec, alpha: 0.34 } },
+    storm: { tint: 0x3a4268, haze: 0.72, sun: 0.16, hemi: 0.85, fog: [22, 330], far: 1, wet: 1, beam: 0.8, clouds: 26, cloud: 0x2c2c48, stars: 0, aurora: 0, lightning: true, fall: { kind: 'rain', count: 2400, size: 1.25, speed: 21, wind: [7.5, 3], color: 0xb8ccf4, alpha: 0.4 } },
+    fog: { tint: 0xb0a4b8, haze: 0.86, sun: 0.42, hemi: 1.1, fog: [10, 235], far: 1, wet: 0.35, beam: 0.6, clouds: 0, cloud: 0xb0a4b8, stars: 0, aurora: 0, lightning: false, fall: null },
+    snowfall: { tint: 0x8c92c8, haze: 0.42, sun: 0.55, hemi: 1.05, fog: [30, 480], far: 1, wet: 0, beam: 0.35, clouds: 16, cloud: 0x8a88b8, stars: 0, aurora: 0, lightning: false, fall: { kind: 'snow', count: 2600, size: 0.12, speed: 2.3, wind: [1.4, 0.8], color: 0xffffff, alpha: 0.9 } },
+    blizzard: { tint: 0xa4b0dc, haze: 0.85, sun: 0.3, hemi: 1.05, fog: [8, 185], far: 1, wet: 0, beam: 0.85, clouds: 0, cloud: 0xa0a8d0, stars: 0, aurora: 0, lightning: false, fall: { kind: 'snow', count: 4200, size: 0.11, speed: 4.5, wind: [15, 7], color: 0xf2f6ff, alpha: 0.85 } },
+    sandstorm: { tint: 0xd89458, haze: 0.8, sun: 0.5, hemi: 1.05, fog: [10, 240], far: 1, wet: 0, beam: 0.5, clouds: 0, cloud: 0xd89458, stars: 0, aurora: 0, lightning: false, fall: { kind: 'sand', count: 2600, size: 0.075, speed: 0.6, wind: [19, 6], color: 0xffd8a4, alpha: 0.6 } },
+    night: { tint: 0x1c2450, haze: 0.3, sun: 0.5, hemi: 0.95, fog: null, far: 1, wet: 0, beam: 0.6, clouds: 6, cloud: 0x3a3460, stars: 1, aurora: 0, lightning: false, fall: null },
+    aurora: { tint: 0x102a58, haze: 0.35, sun: 0.45, hemi: 1, fog: null, far: 1, wet: 0, beam: 0.55, clouds: 0, cloud: 0x3a3460, stars: 1, aurora: 1, lightning: false, fall: { kind: 'snow', count: 420, size: 0.07, speed: 1.1, wind: [0.6, 0.4], color: 0xdfe8ff, alpha: 0.7 } },
+  },
+  weatherSound: { rain: 0.075, storm: 0.11, gale: 0.42, breeze: 0.1, thunder: 0.75 },
+  weatherFx: {
+    boxM: 44, // rain and snow live in a box this big round the camera
+    boxHighM: 20,
+    tunnelLight: 0.3, // daylight left inside a tunnel
+    dustFog: [7, 112], // fog in a dust section
+    dustColor: { forest: 0x9a7a62, desert: 0xc88a58, snow: 0xb8c0e0 },
+    zoneInM: 26, // tunnels and dust come on over this distance
+    lightningS: [6, 14], // between flashes
+    flash: 1.5, // light added at the peak (one soft pulse, never a strobe)
+    head: { intensity: 95, rangeM: 95, angle: 0.5, color: 0xffe2b4 },
+    bloom: { threshold: 0.7, base: 0.22, dark: 0.75, radius: 1.35 },
+    splash: { count: 460, perMetre: 16, maxPerS: 400, outMs: 6.5, upMs: 6, lifeS: 0.9, sizeM: 0.165, colors: [0xeef6ff, 0xcfe4f8, 0x9cc8ec, 0xdcecfc, 0x7ab0e0] },
+    tailUpM: 0.25, // tail lamps above the middle of the car
+    lampReachM: 120, // lamps this near shine on a wet road
+    reflectM: 55, // the road mirrors what is about this far away
+  },
   /** Racing line on the road (stage/raceLine.ts). */
   raceLine: {
-    autoStages: ['forest-01', 'forest-02'], // "AUTO" shows it on these
+    autoStages: ['forest-01', 'forest-05', 'forest-02'], // "AUTO" shows it on these
     gripUse: 0.86,
     halfWidthM: 0.95,
     liftM: 0.16,
@@ -499,7 +542,7 @@ export const CONFIG = {
     color: 0x1a1222,
     snowColor: 0x8a86a8,
     /** Loose ground takes a mark from a rolling tyre too (x full strength at speed). */
-    rut: { tarmac: 0, gravel: 0, dirt: 0.12, sand: 0.3, mud: 0.42, snow: 0.34 },
+    rut: { tarmac: 0, gravel: 0, loose: 0.26, ice: 0.1, dirt: 0.12, sand: 0.3, mud: 0.42, snow: 0.34 },
     mudColor: 0x24160f,
     sandColor: 0x8a5a34,
     maxAlpha: 0.55,
@@ -694,15 +737,18 @@ export const CONFIG = {
   },
   pace: {
     cornerCurv: 0.0023, // |curvature| above this = corner (1/m)
-    severityRadii: [110, 180, 260, 310, 370], // m: severity 1..5 below each, else 6
-    minCornerM: 40, // shorter curvature blips are ignored
-    longM: 330,
+    severityRadii: [27, 43, 66, 105, 180], // m: severity 1..5 below each, else 6 (flat out)
+    minCornerM: 14, // shorter curvature blips are ignored
+    longDeg: 105, // a bend that keeps turning this far is "long"...
+    longM: 330, // ...or this long
+    tightenBy: 1.35, // the second half this much sharper than the first (or the other way round)
     narrowLookM: 60,
     narrowDropM: 1,
     vertLookM: 45, // crest / jump flags look this far before the corner
-    crestVcurv: 0.0032, // 1/m (negative vertical curvature)
+    crestVcurv: 0.0055, // 1/m (negative vertical curvature)
     jumpVcurv: 0.02,
-    leadS: 2.8, // show a note this many seconds ahead
+    leadS: 2.8, // show a note this many seconds ahead...
+    leadSlowS: 1, // ...and this much longer for bends to brake for (severity 1-3)
     minLeadM: 70,
     keepAfterM: 4, // keep a note on screen just after its start
     maxVisible: 2,
@@ -723,10 +769,14 @@ export const CONFIG = {
     spawnS: 6, // car spawn distance along the centerline
     spawnLift: 1.0, // chassis origin above the road surface at spawn
     startLineS: 14,
+    courseBankK: 5.2, // written courses (course.ts): banking follows the bend...
+    courseBankDeg: 6.5, // ...up to this
+    courseGrade: 0.21, // and they may climb this steeply
     bankK: 26, // bank (rad) per curvature (1/m)
     maxBankDeg: 8,
     bankSmoothM: 60,
     curvSmoothM: 12,
+    courseBlendM: 22, // the same for written courses
     widthBlendM: 70, // narrow sections ease in/out over this
     chunkM: 200, // road collider / surface chunk length
     shoulderM: 1.0, // sloped shoulder strip each side of the road
@@ -746,12 +796,14 @@ export const CONFIG = {
   sideRoads: {
     widthM: 12,
     handle: 0.38, // how early a short cut turns off
+    courseWidthM: 10,
     ramp: 0.5, // share of a loop used to swing out (and back)
     blendM: 24,
     clearGroundM: 0.07, // the ground stays at least this far below a path
     sinkM: 0.04, // under the main road where they overlap
     jumpMul: 0.85,
     minRadiusM: 185,
+    courseMinRadiusM: 34, // on the written stages
     maxGrade: 0.15,
     maxOffM: 85,
     maxSkipM: 170,
@@ -783,6 +835,15 @@ export const CONFIG = {
     rampM: 60,
     indexBinM: 16, // road spatial-hash bin size
   },
+  /** The land beyond the track limit (stage/land.ts). */
+  land: {
+    riseM: 62, // hills grow over this distance
+    insideShare: 0.22, // of their height inside a bend, where the road ahead should be seen
+    open: [0.3, 0.62], // "inside" .. "outside" (0 = road all round)
+    ridgeFullM: 330, // mountains reach full height this far from the road
+    outerStepM: 20,
+    outerRingsM: [-14, 0, 13, 30, 52, 80, 116, 162, 220, 292, 380, 490, 630],
+  },
   trees: {
     poissonR: { forest: 7.5, desert: 22, snow: 9 },
     clearRoadM: 8, // reject within road half-width + this
@@ -796,6 +857,27 @@ export const CONFIG = {
     candidates: 24, // Bridson attempts per active point
     seedEveryM: 40, // Poisson seeds along both sides of the road
   },
+  /** Bushes, stones and far woods (stage/flora.ts). */
+  flora: {
+    softFromM: 2.6, // soft plants from here beyond the road edge
+    reachM: 58, // understory up to here
+    everySamples: 6, // a pair of clump sites every 9 m
+    clumps: [1, 3],
+    farStepM: { forest: 10.5, desert: 26, snow: 12 },
+    farAreaM2: { forest: 190, desert: 1500, snow: 260 }, // one far tree per this much ground
+    farRings: 8,
+    /** The strip between the road and the tape. */
+    near: { everySamples: 2, fromM: 2.4, toM: 13.5, share: { forest: 0.85, desert: 0.36, snow: 0.2 } },
+    /** Rock formations (scale 1 = about 8 m across). */
+    crag: { stepM: { forest: 58, desert: 44, snow: 54 }, share: { forest: 0.32, desert: 0.5, snow: 0.34 }, scale: [0.7, 1.7] },
+    chunkM: 270,
+    nearM: 125, // full models up to here from the camera, simple ones beyond
+    lowM: 105, // understory is drawn up to here
+    hystM: 12,
+    sway: 0.011,
+  },
+  /** Rally dressing past the track limit (stage/events.ts); metres beyond the road edge. */
+  events: { gantryM: 17, standM: 21.5, standLen: 15, flagsM: 17.6, railM: 16.9, fenceM: 18, wireM: 23, wireEveryM: 34, gapM: 95 },
   barriers: {
     // Straw bales (soft-looking barrier): boxes stacked along the road edge.
     baleLen: 1.3,
@@ -803,6 +885,19 @@ export const CONFIG = {
     baleDepth: 0.7,
     rows: 2,
     offsetM: 1.5, // from the road edge to the bale centre
+    taperM: 8,
+    taperOutM: 2.2,
+  },
+  /** Bridges, tunnels, water, boulders, villages (stage/features.ts). */
+  features: {
+    rail: { offM: 0.35, heightM: 1.05, beforeM: 14, taperOutM: 3.6 },
+    bridge: { depthM: { forest: 6.5, desert: 7.5, snow: 13 }, bankM: 15, reachM: 74, waterM: 1.1 },
+    wade: { depthM: 0.9, bankM: 9, reachM: 52, waterM: 0.2, drag: 0.55, liftMs: 9 }, // drag: 1/s at full depth, from this speed on
+    tunnel: { wallM: 0.5, wingM: 16, flareM: 4.2, moundM: 13, highM: 6.6, lampEveryM: 15 },
+    boulder: { halfM: [0.95, 1.35], offM: 0.9 },
+    village: { everyM: [15, 24], halfM: [3.6, 6.2], floorM: 3.1, offM: [6.5, 9.5], lampEveryM: 26, lampOffM: 3.4 },
+    /** Arrow boards on the outside of bends to brake for (pace-note severity up to this). */
+    chevrons: { maxSeverity: 3, everyM: 9, edgeM: 2.6, lenM: 2.3, heightM: 1.05, liftM: 0.55 },
   },
   rockWalls: {
     spacingM: 2.4,
@@ -818,6 +913,9 @@ export const CONFIG = {
   },
   gates: {
     spacingM: 620,
+    clearM: 12, // from the ends of alternative paths
+    leastM: 110, // two checkpoints are never closer than this
+    courseSpacingM: 270, // on the written, slower stages
     min: 3,
     max: 10,
     sensorHalfX: 1.2,
@@ -836,12 +934,14 @@ export const CONFIG = {
       gravel: { base: 0xb88a5a, track: 0x8f6644, speck: 0xd8b080 },
       tarmac: { base: 0x4a4458, track: 0x3a3548, speck: 0x6a6478 },
       snow: { base: 0xdfe4f8, track: 0xb8c0e0, speck: 0xffffff },
+      loose: { base: 0xc8a07a, track: 0xa88260, speck: 0x7a5a42 },
+      ice: { base: 0xb4d4ee, track: 0x92bcdc, speck: 0xf4fbff },
       dirt: { base: 0x94643c, track: 0x6e4628, speck: 0xb4885a },
       sand: { base: 0xe8b878, track: 0xc8935a, speck: 0xffe0a8 },
       mud: { base: 0x9a8672, track: 0x64544a, speck: 0xcdb89c },
     },
     /** Alternative paths: a shade apart from the main road. */
-    sideTint: { gravel: 0xd8b8a0, tarmac: 0xd0c8d8, snow: 0xc4ccec, dirt: 0xf0d0b0, sand: 0xffe8cc, mud: 0xffffff },
+    sideTint: { loose: 0xe0c8b0, ice: 0xd8ecff, gravel: 0xd8b8a0, tarmac: 0xd0c8d8, snow: 0xc4ccec, dirt: 0xf0d0b0, sand: 0xffe8cc, mud: 0xffffff },
     shoulderShade: 0.62, // vertex colour at the outer shoulder edge
     roadTexPx: [64, 256],
     bale: 0xe0b85a,
@@ -865,6 +965,8 @@ export const CONFIG = {
     goldMul: 1.05,
     silverMul: 1.15,
     bronzeMul: 1.3,
+    /** Written stages: there is more to get wrong. */
+    course: { goldMul: 1.07, silverMul: 1.22, bronzeMul: 1.6 },
     guaranteedBronzeMs: 3_600_000, // tutorial: every finish earns bronze
   },
   race: {
@@ -894,9 +996,12 @@ export const CONFIG = {
     steerGrip: 1.45, // front tyre friction assumed when turning a wanted wheel angle into steering
     profileMu: 1.05, // effective lateral mu of a stock car on gravel (calibrated by probe)
     speedGripUse: 1.4, // share of the extra grip at speed (easy.speedGrip) a plan counts on
+    capUse: 0.75, // of the hardest cornering an Easy car can do (easy.maxG)
+    course: { at: 1.06, capUse: 0.6, power: 2.4, brakePower: 1.5, most: 0.84 }, // written stages: share of maxG at gripUse `at`, and how fast it grows with it
+    lineMarginM: 2, // the racing line stays this far inside the road edge
     flatPace: 0.7, // on roads driven flat out pace is top speed: share of what a rival's pace differs from 1
     accelLimit: 7, // m/s^2 forward pass
-    lookAheadK: 0.6,
+    lookAheadK: 0.25,
     lookAheadMin: 6,
     pid: { kp: 0.5, ki: 0.05, kd: 0.02, iClamp: 1 },
     minSpeed: 6,
@@ -979,10 +1084,11 @@ export const CONFIG = {
     rallyStages: 3,
     freeRepairs: 1,
     adRepairs: 1,
-    lengthM: [2900, 3600],
-    rallyLengthM: [2500, 3200],
-    /** Author time = simulated profile time x this (calibrated against the autopilot). */
-    authorFromSimMul: 1.0,
+    lengthM: [1900, 2500],
+    rallyLengthM: [1600, 2100],
+    /** Medal times of a stage nobody has driven: a car that corners, accelerates and brakes like this (m/s^2)
+     *  drives the centre line; times mul = 1.045 x the quickest rival, within 5% (24 daily stages). */
+    estimate: { lat: 24, accel: 6, brake: 8, vmax: 62, mul: 0.97 },
   },
   /** Two cars touching: they slide off each other, and at speed a side swipe is a shove, not a launch. */
   carHit: {
@@ -1005,7 +1111,8 @@ export const CONFIG = {
     easeOff: 0.92,
     minCap: 5,
     shiftRate: 1.9, // m/s sideways
-    tightCurv: 0.0045, // 1/m: a full "tight corner"
+    tightCurv: 0.0045, // 1/m: a full "tight corner" on the flat-out stages...
+    courseTightCurv: 0.024, // ...and on the written ones
     noPassTight: 0.6,
     yieldMul: 0.93, // outside car slows to this share of the other's speed
     outsideHold: 0.75, // how much a tight corner cancels a move to the outside
@@ -1072,7 +1179,7 @@ export const CONFIG = {
     lateTo: 1.06,
   },
   /** Rivals on the alternative paths (game/ai/opponent.ts). */
-  rivalPaths: { fox: 0.85, others: 0.12, enterM: 8, leaveM: 6, lostM: 9, lostDot: 0.45, latAcc: 21, brake: 8, lookS: 0.3, speed: [20, 72] },
+  rivalPaths: { fox: 0.85, others: 0.12, enterM: 8, leaveM: 6, lostM: 9, lostDot: 0.45, latAcc: 21, backLat: 1.1, backLookM: 90, brake: 8, lookS: 0.3, speed: [20, 72] },
   /** Names over the cars. */
   nameTags: { nearM: 5, farM: 62, liftM: 1.45 },
   /** Slipstream: tuck in behind a rival for a tow. */
@@ -1157,6 +1264,7 @@ export const CONFIG = {
     jumpAirS: 0.6, // a "big jump" lands after at least this much air time
     jumpsTarget: 3,
     topSpeedKmh: [240, 260, 280] as readonly number[], // by stage tier
+    topSpeedTechnicalKmh: [180, 190, 190] as readonly number[], // on the winding stages
     twoContractsChance: 0.5, // otherwise one contract
     bonusFrac: 0.5, // +50% coins per fulfilled contract
   },
@@ -1267,7 +1375,8 @@ export const CONFIG = {
     desert: { top: 0x3a0a2a, mid: 0xa4204d, horizon: 0xff8aa2, ground: 0x3a1430, sun: 0xffe08a, sunLight: 0xffa080, hemiSky: 0xffb0a0, hemiGround: 0x4a1a3a, fog: 0xd0607a, sunIntensity: 2.7, hemiIntensity: 1.1, exposure: 1.0 },
     snow: { top: 0x070a2a, mid: 0x2a2470, horizon: 0xb04cc0, ground: 0x1a1640, sun: 0xffc0e0, sunLight: 0xd8a0ff, hemiSky: 0xa0a8ff, hemiGround: 0x2a2050, fog: 0x6a3a90, sunIntensity: 1.9, hemiIntensity: 1.1, exposure: 0.95 },
     night: { skyDark: 0.55, horizonDark: 0.4, lightDark: 0.35, exposureDark: 0.15 }, // x StageParams.night
-    sunElevationDeg: 7,
+    sunElevationDeg: 7, // the disc in the sky
+    lightElevationDeg: 21, // the light on the ground comes from higher up: low hills would swallow it
     sunSizeDeg: 9,
     sunStripes: 7,
     fogNear: 90, // fog end: CONFIG.quality[preset].fogFarM
@@ -1296,7 +1405,7 @@ export const CONFIG = {
     heaveMax: 0.075,
     bumpFullSpeed: 14, // m/s
     bumpPerM: 0.55, // bumps per metre
-    bump: { gravel: 0.02, tarmac: 0.004, snow: 0.011, dirt: 0.024, sand: 0.014, mud: 0.03, offroad: 0.04 }, // wheel movement (m)
+    bump: { gravel: 0.02, tarmac: 0.004, snow: 0.011, loose: 0.032, ice: 0.004, dirt: 0.024, sand: 0.014, mud: 0.03, offroad: 0.04 }, // wheel movement (m)
     bumpToPitch: 0.4,
     bumpToRoll: 0.45,
     bumpToHeave: 0.8,

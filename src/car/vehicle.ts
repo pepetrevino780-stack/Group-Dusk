@@ -128,6 +128,8 @@ export interface VehicleOptions {
   stageGripMul?: number;
   /** Driving help (CONFIG.easy): the player's car. */
   easy?: boolean;
+  /** Depth of water here (0..1), stagePhysics waterAt. */
+  waterAt?: (x: number, y: number, z: number) => number;
 }
 
 export class Vehicle {
@@ -142,6 +144,9 @@ export class Vehicle {
   readonly mods: VehicleMods = { topSpeedMul: 1, engineMul: 1, steerOffset: 0, draft: 0, catchUp: 0, hold: 0, ease: 0 };
   /** Whole-stage grip multiplier (ice). */
   readonly stageGripMul: number;
+  private readonly waterAt: ((x: number, y: number, z: number) => number) | null;
+  /** How deep the wheels are in water right now (0..1). */
+  water = 0;
   readonly events: VehicleEvents = { landingImpact: 0, airTimeOnLand: 0, tookOff: false, autoRight: false, shifted: false };
 
   private readonly world: RAPIER.World;
@@ -224,6 +229,7 @@ export class Vehicle {
     this.surfaces = opts.surfaces;
     this.setup = opts.setup;
     this.stageGripMul = opts.stageGripMul ?? 1;
+    this.waterAt = opts.waterAt ?? null;
     this.easy = opts.easy ?? false;
     this.def = getCarDef(opts.setup.carId);
     this.mul = upgradeMultipliers(opts.setup.upgrades, opts.setup.chassisChoice);
@@ -486,7 +492,10 @@ export class Vehicle {
     }
     // Aerodynamic drag (Rapier vehicles have none).
     const linLen = _lin.length();
+    this.water = this.waterAt && grounded > 0 ? this.waterAt(this.currPos.x, this.currPos.y, this.currPos.z) : 0;
     if (linLen > 0.01) {
+      const W = CONFIG.features.wade;
+      if (this.water > 0 && linLen > W.liftMs) this.addForce(_tmp.copy(_lin).multiplyScalar((-W.drag * this.water * this.massKg * (linLen - W.liftMs)) / linLen));
       if (this.mods.ease > 0 && this.groundedCount > 0 && linLen > 8) this.addForce(_tmp.copy(_lin).multiplyScalar((-CONFIG.steerHelp.easeSlow * this.mods.ease * this.massKg) / linLen));
       _tmp.copy(_lin).multiplyScalar(-H.dragK * (1 - Math.min(1, CONFIG.draft.dragCut * c.perk.draft) * this.mods.draft) * linLen);
       this.addForce(_tmp);
