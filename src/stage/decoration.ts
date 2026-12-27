@@ -2,32 +2,16 @@
 // road, straw-bale barriers. Pure data, deterministic from the stage seed.
 import { CONFIG } from '../config';
 import { Rng } from '../core/rng';
-import type { Biome } from '../types';
 import { makeRoadHit, type RoadIndex } from './roadIndex';
 import type { StageData } from './stageGen';
 import { sideEdge, type SideRoad } from './sideRoads';
 import { eggSpot } from './eggs';
+import { slopeAt, treeKindAt, wetAt, woodsAt } from './flora';
+import { inLake, type Scenery } from './scenery';
 import { zoneBlocks, type Features } from './features';
 import { terrainHeightAt, type TerrainData } from './terrain';
 
 const TR = CONFIG.trees;
-
-export type TreeKind = 'pine' | 'round' | 'cactus' | 'rock' | 'snowPine';
-
-export const BIOME_TREES: Record<Biome, readonly { kind: TreeKind; weight: number }[]> = {
-  forest: [
-    { kind: 'pine', weight: 0.7 },
-    { kind: 'round', weight: 0.3 },
-  ],
-  desert: [
-    { kind: 'cactus', weight: 0.6 },
-    { kind: 'rock', weight: 0.4 },
-  ],
-  snow: [
-    { kind: 'snowPine', weight: 0.8 },
-    { kind: 'rock', weight: 0.2 },
-  ],
-};
 
 export interface TreeSet {
   count: number;
@@ -35,7 +19,7 @@ export interface TreeSet {
   pos: Float32Array;
   scale: Float32Array;
   yaw: Float32Array;
-  kind: Uint8Array; // index into BIOME_TREES[biome]
+  kind: Uint8Array; // index into TALL[biome] (flora.ts)
   /** Distance from the road edge (m). */
   edgeDist: Float32Array;
   /** Deterministic 0..1 per tree, for quality thinning (visual only). */
@@ -52,7 +36,7 @@ export function treeVisible(t: TreeSet, i: number, density: number): boolean {
   return treeHasCollider(t, i) || (t.keep[i] ?? 0) < density;
 }
 
-export function scatterTrees(data: StageData, index: RoadIndex, terrain: TerrainData, seed: number, sides: readonly SideRoad[] = [], features?: Pick<Features, 'zones' | 'houses'>): TreeSet {
+export function scatterTrees(data: StageData, index: RoadIndex, terrain: TerrainData, seed: number, sides: readonly SideRoad[] = [], features?: Pick<Features, 'zones' | 'houses'>, scenery?: Scenery): TreeSet {
   const biome = data.params.def.biome;
   const r = TR.poissonR[biome] / Math.max(0.05, data.params.treeDensity);
   const rng = new Rng((seed ^ 0x77ee5) >>> 0);
@@ -124,39 +108,46 @@ export function scatterTrees(data: StageData, index: RoadIndex, terrain: Terrain
     }
   }
 
-  const n = xs.length;
-  const set: TreeSet = {
-    count: n,
-    pos: new Float32Array(n * 3),
-    scale: new Float32Array(n),
-    yaw: new Float32Array(n),
-    kind: new Uint8Array(n),
-    edgeDist: new Float32Array(n),
-    keep: new Float32Array(n),
-  };
-  const kinds = BIOME_TREES[biome];
-  const total = kinds.reduce((s, k) => s + k.weight, 0);
-  for (let i = 0; i < n; i++) {
+  // Every tree takes the same random draws whether it stays or not, so the ones beside the road (the only
+  // ones a car can touch) never depend on the scenery further out.
+  const leaf = scenery?.scene.leaf ?? 0.3;
+  const meadow = scenery?.scene.meadow ?? 0.3;
+  const stay: number[] = [];
+  const scales: number[] = [];
+  const yaws: number[] = [];
+  const keeps: number[] = [];
+  const kinds: number[] = [];
+  for (let i = 0; i < xs.length; i++) {
     const x = xs[i] ?? 0;
     const z = zs[i] ?? 0;
-    set.pos[i * 3] = x;
-    set.pos[i * 3 + 1] = terrainHeightAt(terrain, x, z) - TR.sinkM;
-    set.pos[i * 3 + 2] = z;
-    set.scale[i] = rng.range(TR.scale[0], TR.scale[1]);
-    set.yaw[i] = rng.float() * Math.PI * 2;
-    let pick = rng.float() * total;
-    let kind = 0;
-    for (let k = 0; k < kinds.length; k++) {
-      pick -= kinds[k]?.weight ?? 0;
-      if (pick <= 0) {
-        kind = k;
-        break;
-      }
+    const scale = rng.range(TR.scale[0], TR.scale[1]);
+    const yaw = rng.float() * Math.PI * 2;
+    const draw = rng.float();
+    const keep = rng.float();
+    const near = (edge[i] ?? 0) < TR.colliderFromEdgeM;
+    const slope = slopeAt(terrain, x, z);
+    const wet = wetAt(terrain, x, z);
+    if (!near && scenery) {
+      if (scenery.clear.some((c) => Math.hypot(c.x - x, c.z - z) < c.r) || inLake(scenery.lakes, x, z, 2.5)) continue;
+      if ((keep * 7.31) % 1 > woodsAt(biome, meadow, seed, x, z, slope)) continue;
     }
-    set.kind[i] = kind;
-    set.edgeDist[i] = edge[i] ?? 0;
-    set.keep[i] = rng.float();
+    const kind = treeKindAt(biome, leaf, seed, x, z, slope, wet, near, draw);
+    stay.push(i);
+    scales.push(scale);
+    yaws.push(yaw);
+    keeps.push(keep);
+    kinds.push(kind);
   }
+  const n = stay.length;
+  const set: TreeSet = { count: n, pos: new Float32Array(n * 3), scale: Float32Array.from(scales), yaw: Float32Array.from(yaws), kind: Uint8Array.from(kinds), edgeDist: new Float32Array(n), keep: Float32Array.from(keeps) };
+  stay.forEach((i, k) => {
+    const x = xs[i] ?? 0;
+    const z = zs[i] ?? 0;
+    set.pos[k * 3] = x;
+    set.pos[k * 3 + 1] = terrainHeightAt(terrain, x, z) - TR.sinkM;
+    set.pos[k * 3 + 2] = z;
+    set.edgeDist[k] = edge[i] ?? 0;
+  });
   return set;
 }
 

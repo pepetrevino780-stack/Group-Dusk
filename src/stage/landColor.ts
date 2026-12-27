@@ -1,0 +1,70 @@
+// The colour of the ground from its shape: grass, forest floor, bare rock on the steep, bands in canyon walls,
+// snow that slides off cliffs, mud and ice by the water. Pure; used for the fine ground, the outer land and
+// anything that has to match them.
+import * as THREE from 'three';
+import { fbm2, smoothstep, valueNoise2 } from '../core/noise';
+import type { Biome } from '../types';
+import { woodsAt } from './flora';
+
+const c = (h: number): THREE.Color => new THREE.Color(h);
+const P = {
+  grass: c(0x6f9440), grassWarm: c(0xa39a48), grassDeep: c(0x4d7a3e), floor: c(0x4a5a38), litter: c(0x8a6238), meadow: c(0x92a84c),
+  rock: c(0x837684), rockDark: c(0x5a5066), moss: c(0x66793f), bank: c(0x8a6e52), pebble: c(0xa69a94), path: c(0x8a6242),
+  sand: c(0xe2b488), sandPale: c(0xf2d6ac), earth: c(0xc98a62), earthDark: c(0xa8604a), green: c(0x98a062), crack: c(0xe0bc94),
+  bands: [c(0xa04c3a), c(0xc2684a), c(0xdc9468), c(0xb25a44), c(0xcf7c56), c(0x8e443a), c(0xe6b088)],
+  snow: c(0xeef2ff), snowShade: c(0xc2ccf0), snowBlue: c(0xaabbe8), cliff: c(0x666c94), cliffDark: c(0x474c74), cliffWarm: c(0x7c7494), ice: c(0xa4c8ee), track: c(0x9c9cbc),
+};
+
+export class GroundPaint {
+  private readonly biome: Biome;
+  private readonly seed: number;
+  private readonly meadow: number;
+
+  constructor(biome: Biome, seed: number, meadow: number) {
+    this.biome = biome;
+    this.seed = seed;
+    this.meadow = meadow;
+  }
+
+  /** @param slope rise per metre; `verge` 0..1 beside the road; `edge` metres from the road; `rand` 0..1 grain. */
+  at(out: THREE.Color, x: number, y: number, z: number, slope: number, wet: number, verge: number, edge: number, rand: number): THREE.Color {
+    const s = this.seed;
+    const big = 0.5 + 0.5 * fbm2(x / 88, z / 88, s + 401, 2, 0.5);
+    const small = 0.5 + 0.5 * valueNoise2(x / 19, z / 19, s + 403);
+    const grain = (rand - 0.5) * 0.5;
+    if (this.biome === 'forest') {
+      out.copy(P.grass).lerp(P.grassWarm, smoothstep(0.5, 0.85, big + grain * 0.6) * 0.75).lerp(P.grassDeep, smoothstep(0.42, 0.1, big) * 0.8);
+      const woods = edge > 9 ? woodsAt('forest', this.meadow, s, x, z, slope) : 0;
+      out.lerp(small + grain > 0.62 ? P.litter : P.floor, woods * 0.55 * smoothstep(7, 18, edge));
+      out.lerp(P.meadow, (1 - woods) * 0.35 * small);
+      out.lerp(P.bank, smoothstep(0.35, 0.8, wet)).lerp(P.pebble, smoothstep(0.86, 1, wet) * 0.6);
+      const rock = smoothstep(0.66, 1.02, slope + grain * 0.35);
+      out.lerp(small > 0.5 ? P.rock : P.rockDark, rock).lerp(P.moss, rock * smoothstep(0.62, 0.8, small) * 0.5);
+      // Worn earth right beside the road, grass again a few steps out
+      out.lerp(P.path, verge * (0.34 + 0.4 * small) * (1 - 0.6 * smoothstep(3, 11, edge)));
+    } else if (this.biome === 'desert') {
+      out.copy(P.sand).lerp(P.sandPale, smoothstep(0.55, 0.85, big + grain * 0.5) * 0.8).lerp(P.earth, smoothstep(0.5, 0.18, big + grain * 0.4) * 0.75);
+      out.lerp(P.earthDark, smoothstep(0.75, 0.95, small) * 0.25);
+      out.lerp(P.green, smoothstep(0.25, 0.7, wet) * 0.8);
+      const rock = smoothstep(0.42, 0.72, slope + grain * 0.2);
+      if (rock > 0) out.lerp(strata(y + 2.2 * valueNoise2(x / 60, z / 60, s + 405) + grain * 0.8), rock);
+      out.lerp(P.crack, verge * 0.45);
+    } else {
+      out.copy(P.snow).lerp(P.snowShade, smoothstep(0.4, 0.85, big + grain * 0.6) * 0.7).lerp(P.snowBlue, smoothstep(0.2, 0.55, slope) * 0.55);
+      out.lerp(P.ice, smoothstep(0.4, 0.9, wet) * 0.7);
+      const rock = smoothstep(0.78, 1.15, slope + grain * 0.4);
+      out.lerp(small > 0.62 ? P.cliffWarm : small > 0.34 ? P.cliff : P.cliffDark, rock);
+      out.lerp(P.track, verge * 0.55);
+    }
+    return out.multiplyScalar(0.95 + 0.1 * rand);
+  }
+}
+
+/** Colour of the desert's layered rock at a height. */
+export function strata(y: number): THREE.Color {
+  const q = y / 3.1;
+  const i = Math.floor(q);
+  const n = P.bands.length;
+  return P.bands[((i % n) + n) % n] ?? P.earth;
+}
+export const ROCK = { rock: P.rock, rockDark: P.rockDark, moss: P.moss, cliff: P.cliff, cliffDark: P.cliffDark, cliffWarm: P.cliffWarm, snow: P.snow, snowShade: P.snowShade };

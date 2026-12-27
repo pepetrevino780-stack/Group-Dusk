@@ -1065,3 +1065,17 @@ Overrides "flat out" above for all but three stages. **Pinewood Sprint, Mesa Das
 Checked by machine, not by a person: rival alone on all 22 stages, all side paths and 32 daily stages: 0 resets;
 all 8 cars, keys only, 0.23 s late, braking for 1.3 g: all finish, 5 resets in 176 runs. Not checked: a real phone,
 the new sounds by ear.
+
+## The world beside the road (26 Dec, night; requested by the owner)
+
+Brief: a full environment upgrade; the driving, rivals, roads, checkpoints and saves had to stay exactly as they were.
+
+- **Hard rule**: nothing within the track limit (15 m past the road edge) changed. `npm run probe -- keep` writes a fingerprint of everything a car can touch (road, paths, solid boxes, ground heights, trunks) and compares two versions: all 22 stages identical to 66807a8. `freeFrom()` in `stage/land.ts` is the line from which the ground may move. No new collider was added.
+- **Land** (`stage/land.ts`, `scenery.ts`): hills, ridges, dunes, canyon walls and terraces past the limit, low inside the bends so the road ahead stays in view; rivers that run on from every bridge and water crossing into lakes; coarse rings of land out to 630 m. `render/backdrop.ts` draws mountains, mesas, ice peaks or a city on the horizon. Colours by slope, height, water and woods: `landColor.ts`.
+- **Plants and rocks** (`flora.ts`, `plantModels.ts`, `floraVisual.ts`): about 40 models. Near the camera one instanced mesh per kind, refilled as the camera moves; further out simple shapes, swapped tree by tree in the shader. Trees beside the road keep their old places and sizes; only their look differs.
+- **Landmarks** (`SCENES` in `scenery.ts`, models in `marks.ts`, `buildings.ts`, `kit.ts`): 32 kinds, written per stage, placed where the driver looks and where no hill hides them (`sight.ts`; `npm run probe -- sights` prints metres of road each one is seen from). Daily stages draw theirs from the seed.
+- **Towns**: the front row stands exactly on the old solid boxes; two more streets behind it.
+- **Rally dressing** (`events.ts`): stands, crowds, tents, flags, gantries, fences, crash barriers, power lines, all past the limit.
+- **Light**: the sun disc stays at 7 degrees; the light on the ground now comes from 21, or the hills would leave the road dark. Wind, water, flags, smoke, birds, dust devils, blown snow, heat haze (high quality, clear desert days), drifting clouds.
+- Cost, starting grid view, high: 520-880k triangles and 430-690 draw calls (before: 415-845k, 369-617); low: 350-390k and 340-370 (before: 285-402k, 273-357). Loading a stage takes about 0.3-0.5 s longer on the test machine.
+- Tests: `tests/scenery.test.ts`.

@@ -4,6 +4,7 @@ import { CONFIG, type QualityPreset } from '../config';
 import type { Biome } from '../types';
 import { setCarEnvironment, setCarPaintQuality } from '../car/carModel';
 import type { WeatherId } from '../stage/weather';
+import { Backdrop } from './backdrop';
 import { Sky } from './sky';
 
 export interface RenderContext {
@@ -11,6 +12,8 @@ export interface RenderContext {
   scene: THREE.Scene;
   camera: THREE.PerspectiveCamera;
   sky: Sky;
+  /** Mountains, mesas or a city on the horizon. */
+  backdrop: Backdrop;
   sun: THREE.DirectionalLight;
   hemi: THREE.HemisphereLight;
   quality: QualityPreset;
@@ -21,6 +24,8 @@ export interface RenderContext {
   setBiome(b: Biome, night?: number, weather?: WeatherId): void;
   /** This frame's light: share of the daylight, and lightning on top. */
   shade(light: number, flash: number): void;
+  /** Light on things that are not lit by the scene's lamps (water): 1 = a clear dusk. */
+  daylight(): THREE.Color;
   /** Fog now: how far into a dust cloud (0..1) of this colour. */
   dust(k: number, color: number): void;
   /** The player's headlights on the road (high quality only). */
@@ -57,6 +62,8 @@ export function createRenderContext(container: HTMLElement, quality: QualityPres
 
   const sky = new Sky();
   scene.add(sky.mesh);
+  const backdrop = new Backdrop(sky.sun);
+  scene.add(backdrop.mesh);
 
   const hemi = new THREE.HemisphereLight(0xffffff, 0x000000, 1);
   scene.add(hemi);
@@ -119,6 +126,7 @@ export function createRenderContext(container: HTMLElement, quality: QualityPres
     scene,
     camera,
     sky,
+    backdrop,
     sun,
     hemi,
     head,
@@ -164,6 +172,8 @@ export function createRenderContext(container: HTMLElement, quality: QualityPres
       base.haze = W.haze;
       base.sunOn = W.stars > 0 ? 0 : Math.max(0, 1 - W.haze * 1.3);
       base.moon = W.stars;
+      const moon = W.stars > 0;
+      backdrop.light(moon ? 0x8a9aff : p.sunLight, moon ? 0.35 : 0.95 * Math.sqrt(W.sun), p.hemiSky, 0.42, 1 - 0.5 * k, Math.max(k, W.stars));
       base.near = W.fog ? W.fog[0] : CONFIG.sky.fogNear;
       base.far = Math.min(W.fog ? W.fog[1] : Infinity, CONFIG.quality[ctx.quality].fogFarM * W.far);
       if (!(scene.fog instanceof THREE.Fog)) scene.fog = new THREE.Fog(0, 1, 100);
@@ -180,6 +190,11 @@ export function createRenderContext(container: HTMLElement, quality: QualityPres
       hemi.intensity = base.hemi * light + flash;
       sky.setFlash(flash * 0.5);
     },
+    daylight() {
+      const c = new THREE.Color().copy(hemi.color).multiplyScalar(base.hemi * 0.5).add(_c.copy(sun.color).multiplyScalar(base.sun * 0.21));
+      const l = c.r * 0.3 + c.g * 0.55 + c.b * 0.15;
+      return c.lerp(_c.setRGB(l, l, l), 0.68).multiplyScalar(1.25);
+    },
     dust(k: number, color: number) {
       const f = scene.fog as THREE.Fog;
       const D = CONFIG.weatherFx.dustFog;
@@ -187,14 +202,17 @@ export function createRenderContext(container: HTMLElement, quality: QualityPres
       if (k > 0) f.color.lerp(_c.setHex(color), k);
       f.near = base.near + (Math.min(base.near, D[0]) - base.near) * k;
       f.far = base.far + (Math.min(base.far, D[1]) - base.far) * k;
+      backdrop.haze(f.color, base.haze + (1 - base.haze) * k);
       sky.setWeather(f.color, base.haze + (1 - base.haze) * k * 0.96, base.sunOn * (1 - k), base.moon * (1 - k));
     },
     followShadow(x: number, y: number, z: number) {
       sky.getSunDirection(_sunDir);
+      const el = (CONFIG.sky.lightElevationDeg * Math.PI) / 180;
+      const flat = Math.hypot(_sunDir.x, _sunDir.z) || 1;
+      _sunDir.set((_sunDir.x / flat) * Math.cos(el), Math.sin(el), (_sunDir.z / flat) * Math.cos(el));
       const d = CONFIG.render.sunDistance;
       sun.position.set(x + _sunDir.x * d, y + _sunDir.y * d, z + _sunDir.z * d);
       sun.target.position.set(x, y, z);
-      sky.mesh.position.set(x, 0, z);
     },
     resize() {
       camera.aspect = window.innerWidth / window.innerHeight;
@@ -205,6 +223,7 @@ export function createRenderContext(container: HTMLElement, quality: QualityPres
       setCarEnvironment(null);
       env.dispose();
       sky.dispose();
+      backdrop.dispose();
       renderer.dispose();
     },
   };

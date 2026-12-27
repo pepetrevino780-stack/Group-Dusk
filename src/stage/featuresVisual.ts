@@ -1,89 +1,25 @@
 // Low-poly bridges, tunnels, water, rocks, villages and corner arrows, drawn from features.ts. One merged
 // mesh per material; owns every geometry, material and texture it makes.
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CONFIG } from '../config';
 import { Rng } from '../core/rng';
 import type { Biome } from '../types';
 import type { Box } from './decoration';
+import { Kit } from './kit';
+import { villageHouse } from './marks';
+import { KitVisual } from './sceneryVisual';
+import { box, paint, place, type Painted } from './shapes';
 import type { StagePhysics } from './stagePhysics';
 import { sampleAtDist, zoneAt } from './stageGen';
 import { terrainHeightAt } from './terrain';
+import { lightWater, waterMaterial, waterSheet } from './waterVisual';
 
 const F = CONFIG.features;
-type Painted = [THREE.BufferGeometry, number];
-
-function paint(parts: Painted[], jitter = 0, rng?: Rng): THREE.BufferGeometry | null {
-  if (parts.length === 0) return null;
-  const c = new THREE.Color();
-  const list = parts.map(([g, color]) => {
-    const n = g.index ? g.toNonIndexed() : g;
-    if (n !== g) g.dispose();
-    for (const k of Object.keys(n.attributes)) if (k !== 'position') n.deleteAttribute(k);
-    const count = n.getAttribute('position').count;
-    const a = new Float32Array(count * 3);
-    for (let i = 0; i < count; i += 3) {
-      // One shade per triangle: the low-poly facets show
-      const k = jitter > 0 && rng ? 1 + (rng.float() - 0.5) * jitter : 1;
-      c.setHex(color).multiplyScalar(k);
-      for (let v = 0; v < 3; v++) a.set([c.r, c.g, c.b], (i + v) * 3);
-    }
-    n.setAttribute('color', new THREE.BufferAttribute(a, 3));
-    return n;
-  });
-  const out = mergeGeometries(list, false);
-  for (const g of list) g.dispose();
-  if (!out) throw new Error('features merge failed');
-  out.computeVertexNormals();
-  out.computeBoundingSphere();
-  return out;
-}
-
-const box = (w: number, h: number, d: number, x = 0, y = 0, z = 0): THREE.BufferGeometry => new THREE.BoxGeometry(w, h, d).translate(x, y, z);
-const place = (g: THREE.BufferGeometry, x: number, y: number, z: number, yaw: number, pitch = 0): THREE.BufferGeometry => g.rotateZ(pitch).rotateY(yaw).translate(x, y, z);
-
-const LOOK: Readonly<Record<Biome, { deck: number; deck2: number; rail: number; post: number; rock: number; top: number; inside: number; frame: number; water: number; deep: number }>> = {
-  forest: { deck: 0x7a5236, deck2: 0x8a5f40, rail: 0xc8794a, post: 0x5a3a2a, rock: 0x6a6070, top: 0x3f5f3e, inside: 0x4a4256, frame: 0x8a8296, water: 0x4a86b8, deep: 0x27507e },
-  desert: { deck: 0x8a5a3a, deck2: 0x9c6844, rail: 0xe0a05a, post: 0x6a4028, rock: 0xa0523a, top: 0xb8643f, inside: 0x6a3a34, frame: 0xc87a4e, water: 0x5aa0a8, deep: 0x2f6f7e },
-  snow: { deck: 0x8a7c84, deck2: 0x9c90a0, rail: 0xe8604c, post: 0x4a3f48, rock: 0x6a6a8a, top: 0xeef0ff, inside: 0x4c5478, frame: 0x9aa4cc, water: 0x3a6ac8, deep: 0x1a2f78 },
+const LOOK: Readonly<Record<Biome, { deck: number; deck2: number; rail: number; post: number; rock: number; top: number; inside: number; frame: number }>> = {
+  forest: { deck: 0x7a5236, deck2: 0x8a5f40, rail: 0xc8794a, post: 0x5a3a2a, rock: 0x6a6070, top: 0x3f5f3e, inside: 0x4a4256, frame: 0x8a8296 },
+  desert: { deck: 0x8a5a3a, deck2: 0x9c6844, rail: 0xe0a05a, post: 0x6a4028, rock: 0xa0523a, top: 0xb8643f, inside: 0x6a3a34, frame: 0xc87a4e },
+  snow: { deck: 0x8a7c84, deck2: 0x9c90a0, rail: 0xe8604c, post: 0x4a3f48, rock: 0x6a6a8a, top: 0xeef0ff, inside: 0x4c5478, frame: 0x9aa4cc },
 };
-
-/** Invented shops only. */
-const SIGNS: ReadonlyArray<readonly [string, string]> = [
-  ['NOODLES', '#2de2e6'], ['PIZZA', '#ff4a5a'], ['TYRES', '#ffd166'], ['DINER', '#ff8a3d'], ['ARCADE', '#ff5ad0'], ['BAKERY', '#ffe6a0'], ['OPEN', '#5affa0'], ['MOTEL', '#7ab8ff'], ['JAZZ', '#c88aff'], ['24H', '#ff5a5a'],
-];
-
-const waterVert = /* glsl */ `
-#include <common>
-#include <fog_pars_vertex>
-varying vec2 vP; varying float vCos;
-void main() {
-  vP = position.xz;
-  vec4 w = modelMatrix * vec4(position, 1.0);
-  vCos = normalize(cameraPosition - w.xyz).y;
-  vec4 mvPosition = viewMatrix * w;
-  gl_Position = projectionMatrix * mvPosition;
-  #include <fog_vertex>
-}`;
-const waterFrag = /* glsl */ `
-#include <common>
-#include <fog_pars_fragment>
-uniform float uTime; uniform vec3 uA; uniform vec3 uB; uniform vec3 uSky; uniform float uAlpha; uniform float uFlow;
-varying vec2 vP; varying float vCos;
-float tri(vec2 p) { vec2 q = abs(fract(p) - 0.5); return q.x + q.y; }
-void main() {
-  // Flat facets that drift with the current: low-poly water
-  vec2 p = vP * 0.16 + vec2(0.0, uTime * uFlow);
-  float a = floor(tri(p + tri(p.yx * 0.7 + uTime * 0.05)) * 5.0) / 5.0;
-  float glint = step(0.86, tri(vP * 0.33 + vec2(uTime * 0.12, uTime * uFlow * 1.7)));
-  vec3 col = mix(uB, uA, a);
-  col = mix(col, uSky, pow(1.0 - clamp(vCos, 0.0, 1.0), 2.0) * 0.5);
-  col += glint * uSky * 0.22;
-  gl_FragColor = vec4(col, uAlpha);
-  #include <tonemapping_fragment>
-  #include <colorspace_fragment>
-  #include <fog_fragment>
-}`;
 
 export class FeaturesVisual {
   readonly group = new THREE.Group();
@@ -91,9 +27,10 @@ export class FeaturesVisual {
   readonly glows: number[] = [];
   private readonly own: Array<{ dispose(): void }> = [];
   private readonly time = { value: 0 };
+  private readonly kits: KitVisual[] = [];
   private readonly waterMats: THREE.ShaderMaterial[] = [];
 
-  constructor(parent: THREE.Object3D, st: StagePhysics) {
+  constructor(parent: THREE.Object3D, st: StagePhysics, shadows: boolean) {
     this.group.name = 'features';
     const biome = st.data.params.def.biome;
     const rng = new Rng((st.data.params.def.seed ^ 0xb21d) >>> 0);
@@ -102,7 +39,7 @@ export class FeaturesVisual {
     this.bridges(st, biome, rng);
     this.tunnels(st, biome, rng);
     this.water(st, biome);
-    this.village(st, rng);
+    this.village(st, rng, shadows);
     this.chevrons(st);
     parent.add(this.group);
   }
@@ -321,28 +258,11 @@ export class FeaturesVisual {
   }
 
   private water(st: StagePhysics, biome: Biome): void {
-    const c = LOOK[biome];
     for (const w of st.features.waters) {
       const wade = w.zone.kind === 'wade';
-      const mat = this.keep(
-        new THREE.ShaderMaterial({
-          vertexShader: waterVert,
-          fragmentShader: waterFrag,
-          transparent: wade,
-          fog: true,
-          uniforms: {
-            ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog),
-            uTime: this.time,
-            uA: { value: new THREE.Color(c.water) },
-            uB: { value: new THREE.Color(c.deep) },
-            uSky: { value: new THREE.Color(CONFIG.sky[biome].horizon) },
-            uAlpha: { value: wade ? 0.74 : 1 },
-            uFlow: { value: wade ? 0.2 : 0.14 },
-          },
-        }),
-      );
+      const mat = this.keep(waterMaterial(biome, this.time, wade ? 0.74 : 1, wade ? 0.2 : 0.16, biome === 'snow' && !wade ? 0.62 : 0));
       this.waterMats.push(mat);
-      const m = new THREE.Mesh(this.keep(new THREE.PlaneGeometry(w.along, w.across).rotateX(-Math.PI / 2)), mat);
+      const m = new THREE.Mesh(this.keep(waterSheet(w.along, w.across)), mat);
       m.position.set(w.x, w.y, w.z);
       m.rotation.y = w.yaw;
       m.renderOrder = wade ? 2 : 0;
@@ -351,49 +271,19 @@ export class FeaturesVisual {
     }
   }
 
-  private village(st: StagePhysics, rng: Rng): void {
+  /** Front row of a village. The walls stand exactly where the solid boxes are; everything else sticks out above them. */
+  private village(st: StagePhysics, rng: Rng, shadows: boolean): void {
     const { houses, lamps } = st.features;
     if (houses.length === 0 && lamps.length === 0) return;
-    const WALLS = [0xb8805a, 0x8a5a6a, 0xc8a070, 0x5a6a8a, 0xa86a50, 0x7a8a7a];
-    const ROOFS = [0x4a2f4a, 0x6a3030, 0x3a3f5a, 0x5a4030];
+    const biome = st.data.params.def.biome;
+    const k = new Kit(rng);
+    k.snow = biome === 'snow';
+    houses.forEach((h, n) => {
+      const word = h.sign >= 0 ? (['JAZZ', 'HOTEL', 'OPEN', 'PIZZA', '24H', 'CAFE'] as const)[h.sign % 6] : undefined;
+      k.at(h.x, h.y - h.hy, h.z, h.yaw + (h.side > 0 ? Math.PI : 0), () => villageHouse(k, biome, h.hx * 2, h.hz * 2, h.floors, n + Math.floor(h.tint * 3), h.tint > 0.36, word, 0.6));
+    });
     const solid: Painted[] = [];
     const lights: Painted[] = [];
-    const bySign = new Map<number, Array<{ x: number; y: number; z: number; yaw: number }>>();
-    for (const h of houses) {
-      const wall = WALLS[Math.floor(h.tint * WALLS.length)] ?? 0xb8805a;
-      solid.push([place(box(h.hx * 2, h.hy * 2, h.hz * 2), h.x, h.y, h.z, h.yaw), wall]);
-      const top = h.y + h.hy;
-      const roof = new THREE.CylinderGeometry(0.01, 1, h.roof, 4, 1).rotateY(Math.PI / 4).scale(h.hx * 1.55, 1, h.hz * 1.55).translate(0, h.roof / 2, 0);
-      solid.push([place(roof, h.x, top, h.z, h.yaw), ROOFS[Math.floor(h.tint * 97) % ROOFS.length] ?? 0x4a2f4a]);
-      solid.push([place(box(0.6, 1.5, 0.6, h.hx * 0.45, 0.9, h.hz * 0.3), h.x, top, h.z, h.yaw), 0x5a4048]);
-      // Toward the road: local z is the road's right, so the front is on the other side
-      const front = -h.side * (h.hz + 0.03);
-      for (let fl = 0; fl < h.floors; fl++) {
-        const cols = Math.max(2, Math.floor((h.hx * 2) / 2.3));
-        for (let q = 0; q < cols; q++) {
-          const lx = ((q + 0.5) / cols - 0.5) * h.hx * 1.8;
-          const ly = -h.hy + 1.75 + fl * F.village.floorM;
-          const on = rng.chance(0.72);
-          const g = place(box(1.05, 1.15, 0.08, lx, ly, front), h.x, h.y, h.z, h.yaw);
-          if (on) lights.push([g, rng.chance(0.3) ? 0xffa850 : 0xffd890]);
-          else solid.push([g, 0x2a2540]);
-        }
-      }
-      if (h.sign >= 0) {
-        // Neon stands out from the wall, across the road's line, so drivers see it coming
-        const out = -h.side * (h.hz + 0.95);
-        const c = Math.cos(h.yaw);
-        const s = Math.sin(h.yaw);
-        const lx = -h.hx * 0.6;
-        const p = { x: h.x + lx * c + out * s, y: h.y + h.hy * 0.35 + 0.6, z: h.z - lx * s + out * c, yaw: h.yaw - Math.PI / 2 };
-        const k = h.sign % SIGNS.length;
-        const list = bySign.get(k) ?? [];
-        list.push(p);
-        bySign.set(k, list);
-        const col = new THREE.Color(SIGNS[k]?.[1] ?? '#ffffff');
-        this.glows.push(p.x, p.y, p.z, 4.2, col.r * 0.55, col.g * 0.55, col.b * 0.55);
-      }
-    }
     for (const l of lamps) {
       const c = Math.cos(l.yaw);
       const s = -Math.sin(l.yaw);
@@ -402,37 +292,14 @@ export class FeaturesVisual {
       lights.push([place(box(0.6, 0.1, 0.3, 1.5, 5.26, 0), l.x, l.y, l.z, l.yaw), 0xffe0a0]);
       this.glows.push(l.x + c * 1.5, l.y + 5.2, l.z + s * 1.5, 4.6, 1, 0.68, 0.32);
     }
-    this.mesh(solid, 0.1, rng);
-    this.basic(lights);
-    for (const [k, list] of bySign) {
-      const [word, color] = SIGNS[k] ?? ['OPEN', '#5affa0'];
-      const cv = document.createElement('canvas');
-      cv.width = 64;
-      cv.height = 256;
-      const g = cv.getContext('2d');
-      if (!g) return;
-      g.fillStyle = '#120c24';
-      g.fillRect(0, 0, 64, 256);
-      g.strokeStyle = color;
-      g.lineWidth = 5;
-      g.strokeRect(5, 5, 54, 246);
-      g.fillStyle = color;
-      g.textAlign = 'center';
-      g.textBaseline = 'middle';
-      const size = Math.min(44, 226 / word.length);
-      g.font = `${size}px 'Russo One', system-ui, sans-serif`;
-      [...word].forEach((ch, i) => g.fillText(ch, 32, 128 + (i - (word.length - 1) / 2) * size * 1.04));
-      const tex = this.keep(new THREE.CanvasTexture(cv));
-      tex.colorSpace = THREE.SRGBColorSpace;
-      const mat = this.keep(new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide, toneMapped: false }));
-      const geo = this.keep(new THREE.PlaneGeometry(0.95, 3.6));
-      for (const p of list) {
-        const m = new THREE.Mesh(geo, mat);
-        m.position.set(p.x, p.y, p.z);
-        m.rotation.y = p.yaw;
-        this.group.add(m);
-      }
-    }
+    k.solid.push(...solid);
+    k.light.push(...lights);
+    const v = new KitVisual('village', shadows);
+    v.put(k, biome, 'village');
+    v.finish();
+    this.glows.push(...v.glows);
+    this.kits.push(v);
+    this.group.add(v.group);
   }
 
   /** Bright arrows on the outside of every bend that needs the brakes. */
@@ -520,16 +387,18 @@ export class FeaturesVisual {
     }
   }
 
-  setSky(color: number): void {
-    for (const m of this.waterMats) (m.uniforms['uSky']?.value as THREE.Color).setHex(color);
+  setSky(sky: THREE.Color, light: THREE.Color): void {
+    for (const m of this.waterMats) lightWater(m, sky, light);
   }
 
   update(dt: number): void {
     this.time.value += dt;
+    for (const k of this.kits) k.update(dt);
   }
 
   dispose(): void {
     this.group.removeFromParent();
+    for (const k of this.kits) k.dispose();
     for (const o of this.own) o.dispose();
   }
 }

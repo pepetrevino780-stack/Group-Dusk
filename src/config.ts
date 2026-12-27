@@ -835,6 +835,15 @@ export const CONFIG = {
     rampM: 60,
     indexBinM: 16, // road spatial-hash bin size
   },
+  /** The land beyond the track limit (stage/land.ts). */
+  land: {
+    riseM: 62, // hills grow over this distance
+    insideShare: 0.22, // of their height inside a bend, where the road ahead should be seen
+    open: [0.3, 0.62], // "inside" .. "outside" (0 = road all round)
+    ridgeFullM: 330, // mountains reach full height this far from the road
+    outerStepM: 20,
+    outerRingsM: [-14, 0, 13, 30, 52, 80, 116, 162, 220, 292, 380, 490, 630],
+  },
   trees: {
     poissonR: { forest: 7.5, desert: 22, snow: 9 },
     clearRoadM: 8, // reject within road half-width + this
@@ -848,6 +857,27 @@ export const CONFIG = {
     candidates: 24, // Bridson attempts per active point
     seedEveryM: 40, // Poisson seeds along both sides of the road
   },
+  /** Bushes, stones and far woods (stage/flora.ts). */
+  flora: {
+    softFromM: 2.6, // soft plants from here beyond the road edge
+    reachM: 58, // understory up to here
+    everySamples: 6, // a pair of clump sites every 9 m
+    clumps: [1, 3],
+    farStepM: { forest: 10.5, desert: 26, snow: 12 },
+    farAreaM2: { forest: 190, desert: 1500, snow: 260 }, // one far tree per this much ground
+    farRings: 8,
+    /** The strip between the road and the tape. */
+    near: { everySamples: 2, fromM: 2.4, toM: 13.5, share: { forest: 0.85, desert: 0.36, snow: 0.2 } },
+    /** Rock formations (scale 1 = about 8 m across). */
+    crag: { stepM: { forest: 58, desert: 44, snow: 54 }, share: { forest: 0.32, desert: 0.5, snow: 0.34 }, scale: [0.7, 1.7] },
+    chunkM: 270,
+    nearM: 125, // full models up to here from the camera, simple ones beyond
+    lowM: 105, // understory is drawn up to here
+    hystM: 12,
+    sway: 0.011,
+  },
+  /** Rally dressing past the track limit (stage/events.ts); metres beyond the road edge. */
+  events: { gantryM: 17, standM: 21.5, standLen: 15, flagsM: 17.6, railM: 16.9, fenceM: 18, wireM: 23, wireEveryM: 34, gapM: 95 },
   barriers: {
     // Straw bales (soft-looking barrier): boxes stacked along the road edge.
     baleLen: 1.3,
@@ -1345,7 +1375,8 @@ export const CONFIG = {
     desert: { top: 0x3a0a2a, mid: 0xa4204d, horizon: 0xff8aa2, ground: 0x3a1430, sun: 0xffe08a, sunLight: 0xffa080, hemiSky: 0xffb0a0, hemiGround: 0x4a1a3a, fog: 0xd0607a, sunIntensity: 2.7, hemiIntensity: 1.1, exposure: 1.0 },
     snow: { top: 0x070a2a, mid: 0x2a2470, horizon: 0xb04cc0, ground: 0x1a1640, sun: 0xffc0e0, sunLight: 0xd8a0ff, hemiSky: 0xa0a8ff, hemiGround: 0x2a2050, fog: 0x6a3a90, sunIntensity: 1.9, hemiIntensity: 1.1, exposure: 0.95 },
     night: { skyDark: 0.55, horizonDark: 0.4, lightDark: 0.35, exposureDark: 0.15 }, // x StageParams.night
-    sunElevationDeg: 7,
+    sunElevationDeg: 7, // the disc in the sky
+    lightElevationDeg: 21, // the light on the ground comes from higher up: low hills would swallow it
     sunSizeDeg: 9,
     sunStripes: 7,
     fogNear: 90, // fog end: CONFIG.quality[preset].fogFarM

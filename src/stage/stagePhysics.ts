@@ -8,13 +8,18 @@ import type { Ground } from '../types';
 import { createGateSensors, type GateSensor } from './checkpoints';
 import { placeBales, placeRocks, scatterTrees, treeHasCollider, type Box, type TreeSet } from './decoration';
 import { buildRoadChunks, createRoadColliders, type RoadChunk } from './road';
-import { RoadIndex } from './roadIndex';
+import { makeRoadHit, RoadIndex } from './roadIndex';
 import { generateStage, poseAtSample, type StageData } from './stageGen';
 import type { StageParams } from './stages';
 import { blendEdges, buildTerrain, createTerrainCollider, type TerrainData } from './terrain';
-import { buildSideRoad, stampSideRoads, type SideRoad } from './sideRoads';
+import { eggSpot } from './eggs';
+import { placeFar, placeLow, type Plants } from './flora';
+import { placeEvents, type Events } from './events';
+import { LandBase } from './land';
+import { buildScenery, type Scenery } from './scenery';
+import { sideEdge, buildSideRoad, stampSideRoads, type SideRoad } from './sideRoads';
 import { buildGuard } from './guards';
-import { buildFeatures, carveZones, type Features, inWater } from './features';
+import { buildFeatures, carveZones, type Features, inWater, zoneBlocks } from './features';
 import { SIDE_ROADS } from './sideRoadTable';
 
 export interface StagePhysics {
@@ -25,10 +30,18 @@ export interface StagePhysics {
   /** Alternative paths. */
   sides: SideRoad[];
   trees: TreeSet;
+  /** Bushes, ferns, stones: soft or out of reach. */
+  lowPlants: Plants;
+  /** Woods on the hills. */
+  farPlants: Plants;
   bales: Box[];
   rocks: Box[];
   /** Bridges, tunnels, water, boulders, villages. */
   features: Features;
+  /** Hills, rivers, lakes and landmarks beyond the limit. */
+  scenery: Scenery;
+  /** Stands, flags, fences past the limit. */
+  events: Events;
   gateSensors: GateSensor[];
   /** sensor collider handle -> gate index */
   gateByHandle: Map<number, number>;
@@ -53,14 +66,25 @@ export function generateStageGeometry(params: StageParams): Omit<StagePhysics, '
   const data = generateStage(params);
   const index = new RoadIndex(data);
   const seed = params.def.seed;
-  const terrain = buildTerrain(data, index, seed);
+  const land = new LandBase(data);
+  const terrain = buildTerrain(data, index, seed, land);
   const { near, far } = blendEdges(terrain.cell);
   const sides = (params.sideRoads ?? SIDE_ROADS[params.def.id] ?? []).map((s) => buildSideRoad(data, index, s, near));
   stampSideRoads(terrain, index, sides, near, far);
   carveZones(terrain, data, index);
   const features = buildFeatures(data, index, terrain);
+  const egg = eggSpot(params.def.id, sides);
+  const scenery = buildScenery(terrain, data, index, sides, land, features, egg ? [egg] : []);
+  const events = placeEvents({ data, terrain, features, scenery });
+  // Trees make room for stands, tents and flags
+  for (const e of events.props) if (e.kind !== 'gantry') scenery.clear.push({ x: e.x, z: e.z, r: e.kind === 'stand' ? e.size / 2 + 5 : e.kind === 'fans' || e.kind === 'feather' ? 3 : 6, soft: e.kind === 'fans' || e.kind === 'feather' });
   const road = buildRoadChunks(data);
-  const trees = scatterTrees(data, index, terrain, seed, sides, features);
+  const trees = scatterTrees(data, index, terrain, seed, sides, features, scenery);
+  const hit = makeRoadHit();
+  // Houses, water, bridges, tunnels, landmarks and secrets keep their ground
+  const taken = (trees: boolean) => (x: number, z: number): boolean => scenery.clear.some((c) => (trees || !c.soft) && Math.abs(c.x - x) < c.r && Math.hypot(c.x - x, c.z - z) < c.r) || (index.nearest(x, z, 60, hit) ? zoneBlocks(features, hit.s, hit.dist - hit.width / 2, x, z) : features.houses.some((h) => Math.hypot(h.x - x, h.z - z) < Math.max(h.hx, h.hz) + 1.5));
+  const lowPlants = placeLow(terrain, data, scenery, taken(false), (x, z, m) => (index.nearest(x, z, 60, hit) ? hit.dist - hit.width / 2 : 60) > m && sideEdge(sides, x, z, 20) > m);
+  const farPlants = placeFar(terrain, data, scenery, taken(true));
   const bales = placeBales(data, index);
   const rocks = placeRocks(data, index);
   const lift = CONFIG.gates.respawnLift;
@@ -72,9 +96,13 @@ export function generateStageGeometry(params: StageParams): Omit<StagePhysics, '
     road,
     sides,
     trees,
+    lowPlants,
+    farPlants,
     bales,
     rocks,
     features,
+    scenery,
+    events,
     spawn,
     waterAt: (x, y, z) => {
       for (const w of features.waters) if (w.zone.kind === 'wade' && inWater(w, x, z, 0) && y < w.y + 1.1) return 1;

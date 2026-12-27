@@ -32,7 +32,7 @@ void main() {
     float t2 = smoothstep(0.18, 0.75, h);
     col = mix(mix(uHorizon, uMid, t1), uTop, t2);
   } else {
-    col = mix(uHorizon * 0.55, uGround, smoothstep(0.0, -0.25, h));
+    col = mix(uHorizon, uGround, smoothstep(0.0, -0.35, h));
   }
   float a = acos(clamp(dot(d, uSunDir), -1.0, 1.0));
   // glow
@@ -126,6 +126,11 @@ export class Sky {
 
   setFlash(k: number): void {
     if (this.mat.uniforms['uFlash']) this.mat.uniforms['uFlash'].value = k;
+  }
+
+  /** Shared with the backdrop. */
+  get sun(): THREE.Vector3 {
+    return this.sunDir;
   }
 
   getSunDirection(out: THREE.Vector3): THREE.Vector3 {

@@ -259,6 +259,20 @@ export class WeatherFx {
     im.frustumCulled = false;
     im.renderOrder = -1;
     this.far.add(im);
+    // Long thin streaks higher up, lit from below
+    const bars = 9;
+    const thin = this.keep(new THREE.InstancedMesh(geo, this.keep(new THREE.MeshBasicMaterial({ color: 0xffffff, fog: false, transparent: true, opacity: 0.34, depthWrite: false })), bars * 2));
+    for (let i = 0; i < bars * 2; i++) {
+      const a = (Math.floor(i / 2) / bars) * Math.PI * 2 + 0.35 + (i % 2) * 0.16 + this.rand() * 0.2;
+      const y = R * (0.13 + 0.3 * this.rand());
+      _v.set(Math.cos(a) * R * 1.15, y, Math.sin(a) * R * 1.15);
+      const s = R * (0.12 + 0.13 * this.rand());
+      thin.setMatrixAt(i, _m.compose(_v, q.setFromEuler(e.set(0, -a + Math.PI / 2, 0)), _x.set(s, s * 0.035 + 1, s * 0.3)));
+      thin.setColorAt(i, _c.copy(base).multiplyScalar(0.95 + 0.25 * this.rand()));
+    }
+    thin.frustumCulled = false;
+    thin.renderOrder = -1.5;
+    this.far.add(thin);
   }
 
   private stars(density: number): void {
@@ -397,6 +411,8 @@ export class WeatherFx {
     const rc = this.rc;
     this.cam.copy(rc.camera.position);
     this.far.position.copy(rc.camera.position);
+    // The sky drifts
+    this.far.rotation.y = this.time.value * 0.0022;
     // Tunnels and dust
     let tunnel = 0;
     let dust = 0;
