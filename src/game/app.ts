@@ -610,27 +610,24 @@ export class App {
       const cr = challengeRace(plan.challenge.tier, plan.challenge.race);
       if (cr) {
         // The AI is a separate chunk, loaded on demand.
-        const [{ bestTyre }, ai, { buildField }] = await Promise.all([import('./ai/aiSetup'), import('./ai/opponent'), import('./field')]);
+        const [{ bestTyre }, ai, { buildField, matchCars }] = await Promise.all([import('./ai/aiSetup'), import('./ai/opponent'), import('./field')]);
         opponentClass = ai.Opponent;
         const tyre = bestTyre(st.physics.data);
         const grip = cr.gripUse * (plan.challenge.easier ? 1 - CONFIG.challenge.easierGripDrop : 1);
-        cr.rivals.forEach((rv, i) => {
-          opponents.push({ rival: rv, setup: { ...defaultSetup(rv.carId), tyre }, gripUse: grip, tier: cr.tier, seed: (cr.seed + i * 7919) >>> 0, ghost: false });
-        });
+        const named = cr.rivals.map((rv, i) => ({ rival: rv, setup: { ...defaultSetup(rv.carId), tyre }, gripUse: grip, seed: (cr.seed + i * 7919) >>> 0, rubber: false }));
         // The rest of the grid: a bit slower than the named rivals, and they stay in touch.
         const cars = Math.min(cr.gridCars, this.settings.quality === 'low' ? CONFIG.field.challengeLowMax : cr.gridCars);
-        const lead = cr.rivals[0];
         const [a, b] = CONFIG.field.fillerPace;
-        const field = buildField({ key: cr.id, count: Math.max(0, cars - 1 - cr.rivals.length), pace: [grip * a, grip * b], reference: lead?.carId ?? 'comet', tyre, taken: cr.rivals.map((r) => r.name) });
-        for (const f of field) opponents.push({ ...f, tier: cr.tier, ghost: false });
+        const field = buildField({ key: cr.id, count: Math.max(0, cars - 1 - cr.rivals.length), pace: [grip * a, grip * b], tyre, taken: cr.rivals.map((r) => r.name) });
+        for (const f of matchCars([...named, ...field], plan.setup)) opponents.push({ ...f, tier: cr.tier, ghost: false });
       }
     }
     // Career: a pack of rivals to chase. Medals still go by time.
     const rivals = CONFIG.field.career[this.settings.quality];
     if (plan.mode === 'career' && !plan.tutorial && (this.settings.rivals || plan.duel) && rivals > 0) {
-      const [{ bestTyre }, ai, { addGrudges, buildField, careerPace, grudgeEntry }] = await Promise.all([import('./ai/aiSetup'), import('./ai/opponent'), import('./field')]);
+      const [{ bestTyre }, ai, { addGrudges, buildField, careerPace, grudgeEntry, matchCars }] = await Promise.all([import('./ai/aiSetup'), import('./ai/opponent'), import('./field')]);
       opponentClass = ai.Opponent;
-      const o = { key: plan.params.def.id, pace: careerPace(plan.params.def.tier, s.form), reference: plan.setup.carId, tyre: bestTyre(st.physics.data) };
+      const o = { key: plan.params.def.id, pace: careerPace(plan.params.def.tier, s.form), tyre: bestTyre(st.physics.data) };
       let field = buildField({ ...o, count: rivals });
       if (plan.duel) field = [grudgeEntry(plan.duel, s.grudges[plan.duel].heat, o, CONFIG.grudge.duelPace)];
       else {
@@ -638,7 +635,8 @@ export class App {
         field = addGrudges(field, this.rivalsHere(), { roxy: g.roxy.heat, silas: g.silas.heat, wren: g.wren.heat, juno: g.juno.heat, greta: g.greta.heat }, o);
         for (const f of field) f.explore ??= CONFIG.rivalPaths.others;
       }
-      for (const f of field) opponents.push({ ...f, tier: plan.params.def.tier, ghost: false });
+      // Same engine, tyres and upgrades as yours: two a bit above, the rest level or a touch below
+      for (const f of matchCars(field, plan.setup)) opponents.push({ ...f, tier: plan.params.def.tier, ghost: false });
     }
     // Racing line: the way round for this car, with its braking points.
     let raceLine: LineSource | null = null;
@@ -832,7 +830,11 @@ export class App {
       track('duel', { rival: plan.duel, won });
     }
     if (applied && r.egg) applyEgg(s, applied, def.id);
-    if (applied && plan.mode === 'career' && !plan.duel && r.rivals.length > 0) s.form = nextForm(s.form, place, r.rivals.length + 1);
+    if (applied && plan.mode === 'career' && !plan.duel && r.rivals.length > 0) {
+      // Nobody home yet: the win was clear
+      const next = Math.min(...r.rivals.filter((v) => v.finishMs >= r.timeMs).map((v) => v.finishMs - r.timeMs)) / 1000;
+      s.form = nextForm(s.form, place, r.rivals.length + 1, next);
+    }
     const goals = applied
       ? countRace(s, this.day, {
           run: r.run,

@@ -25,7 +25,9 @@ import { catchUp, draftStep, rubberBand } from './pack';
 import { behindAssist, biorhythm, type Rival } from '../challenge';
 import type { AutoDriver, CarKinematics } from './driver';
 import type { KinematicRunner } from './kinematic';
-import { makeAutoDriver, makeKinematic, flatPace, planDriver, type AiPlan } from './aiSetup';
+import { brakeDecel, makeAutoDriver, makeKinematic, flatPace, planDriver, topSpeed, type AiPlan } from './aiSetup';
+import { wantsNitro } from './craft';
+import { DriftPilot } from './driftPilot';
 
 const C = CONFIG.challenge;
 const STEP = CONFIG.physics.step;
@@ -43,9 +45,8 @@ export interface OpponentOptions {
   scene: THREE.Scene;
   rival: Rival;
   setup: CarSetup;
+  /** How much of its grip he uses: his skill. The car itself comes from `setup`. */
   gripUse: number;
-  /** Top speed on this grid (m/s); default: its car's own, by pace. */
-  topMs?: number;
   tier: number;
   seed: number;
   /** Ghost rival: kinematic only, translucent, no contact. */
@@ -54,6 +55,8 @@ export interface OpponentOptions {
   rubber?: boolean;
   /** Chance of taking each alternative path. */
   explore?: number;
+  /** Share of the bends made for it that he slides through (default 0.5). */
+  drift?: number;
   /** May use nitro (default yes). */
   nitro?: boolean;
   /** Dust density (0 = no dust). */
@@ -109,6 +112,21 @@ export class Opponent {
   /** Pace change from its driving style (session), and nitro held ready for a pass. */
   tempo = 1;
   burst = false;
+  /** Keeps its nitro for the end (Greta). */
+  saving = false;
+  /** Cars around it (session, every tick). */
+  readonly near = { ahead: Infinity, behind: Infinity };
+  private readonly pilot: DriftPilot | null;
+  /** Its top speed without nitro, as he drives it (m/s). */
+  private readonly vmax: number;
+  /** Nitro beyond the simulation bubble. */
+  private kinTank = 1;
+  private kinBoost = false;
+  private freeS = 0;
+  private pauseS = 0;
+  /** How often and how long it burnt nitro (tests). */
+  boosts = 0;
+  boostS = 0;
 
   constructor(o: OpponentOptions) {
     this.o = o;
@@ -117,7 +135,10 @@ export class Opponent {
     this.ghost = o.ghost;
     const d = o.stage.data;
     const pace = o.gripUse * (o.ghost ? 1 : CONFIG.ai.racePace);
-    this.plan = planDriver(d, o.setup, { gripUse: pace, ...(o.topMs !== undefined ? { topMs: o.topMs } : {}), personality: o.rival.personality, seed: o.seed });
+    this.plan = planDriver(d, o.setup, { gripUse: pace, topMs: CONFIG.ai.noLimitMs, personality: o.rival.personality, seed: o.seed });
+    this.vmax = topSpeed(o.setup) * flatPace(pace);
+    // The far-away runner takes the same bends without the slides
+    this.pilot = o.ghost ? null : new DriftPilot(d, this.plan, o.setup, o.drift ?? 0.5, o.seed, brakeDecel(d, o.setup));
     this.driver = makeAutoDriver(this.plan, o.setup);
     this.kin = makeKinematic(this.plan, pace);
     this.progress = new ProgressTracker(o.stage.index);
@@ -131,10 +152,6 @@ export class Opponent {
       this.mode = 'kinematic';
     } else {
       this.vehicle = new Vehicle({ world: o.pw.world, surfaces: o.pw.surfaces, setup: o.setup, spawn: o.grid, isAI: true, easy: true, stageGripMul: d.params.gripMul ?? 1, waterAt: o.stage.waterAt });
-      // Faster than its car leaves the factory (a small car on a fast grid): a tuned engine
-      const tune = Math.max(1, (o.topMs ?? this.vehicle.def.cfg.vmax * flatPace(pace)) / this.vehicle.def.cfg.vmax);
-      this.vehicle.mods.topSpeedMul = tune;
-      this.vehicle.mods.engineMul = tune ** 1.5;
       this.visual = new CarVisual(o.setup.carId, o.setup.look, true);
       o.scene.add(this.visual.root);
       this.ghostVisual = null;
@@ -240,6 +257,15 @@ export class Opponent {
     this.pathKey = -1;
     this.tempo = 1;
     this.burst = false;
+    this.saving = false;
+    this.pilot?.reset();
+    this.kinTank = 1;
+    this.kinBoost = false;
+    this.freeS = 0;
+    this.pauseS = 0;
+    this.boosts = 0;
+    this.boostS = 0;
+    if (this.vehicle) this.vehicle.nitro = 1;
     this.shift = 0;
     this.cap = Infinity;
     this.dust?.clear();
@@ -282,6 +308,7 @@ export class Opponent {
    */
   fixedUpdate(running: boolean, raceTicks: number, playerPos: THREE.Vector3, playerU: number, fullSlot: boolean, leaderU = playerU): void {
     const tS = raceTicks * STEP;
+    const d = this.o.stage.data;
     // Speed multiplier: biorhythm (+ the hidden tier 1-2 assist when far ahead). v ~ sqrt(mu).
     const ahead = this.u - playerU;
     if (this.assist === 0 && ahead > 0) {
@@ -290,8 +317,10 @@ export class Opponent {
     }
     const grip = biorhythm(this.o.gripUse * (1 + this.assist), tS);
     let speedMul = Math.sqrt(grip / this.o.gripUse);
-    if (this.o.rubber) speedMul *= rubberBand(ahead);
-    speedMul *= this.tempo;
+    const band = this.o.rubber ? rubberBand(ahead) : 1;
+    speedMul *= band * this.tempo;
+    // Letting off shows on the straights too; nobody gets a faster car out of it
+    const top = this.vmax * Math.min(1, band) * Math.min(1, this.tempo);
     // Behind the leader: the same engine help the player gets.
     const help = running && !this.finished && !this.ghost ? catchUp(leaderU - this.u) : 0;
     if (this.vehicle) this.vehicle.mods.catchUp = help;
@@ -317,11 +346,15 @@ export class Opponent {
       k.slip = Math.max(v.wheelSlip[2] ?? 0, v.wheelSlip[3] ?? 0);
       this.driver.speedMul = speedMul;
       this.driver.lateral = this.shift;
-      this.driver.speedCap = this.cap;
+      const wasOn = v.boosting;
+      this.driver.speedCap = Math.min(this.cap, wasOn || top >= this.vmax * 0.999 && this.vmax >= topSpeed(this.o.setup) * 0.999 ? Infinity : top);
       this.driver.update(k, STEP, this.input);
       if (running && !this.finished) this.followPath(k, speedMul);
-      // Nitro on the straights: off the line, and to stay in the fight.
-      this.input.boost = this.o.nitro !== false && running && !this.finished && this.input.throttle > 0.9 && (this.cap === Infinity || this.path !== null) && v.nitro > (v.boosting || this.burst ? 0.12 : Math.abs(ahead) < CONFIG.pack.nitroFightM ? 0.4 : 0.7) && ahead < 40 && Math.abs(this.curvAhead) < 0.006;
+      if (running && !this.finished && !this.path && this.pilot) {
+        const lap = d.closed ? Math.floor(this.u / d.lengthM) : 0;
+        this.pilot.update(k, v, this.driver.index, lap, this.driver.lineError, this.cap === Infinity, this.input);
+      }
+      this.input.boost = running && !this.finished && !this.pilot?.sliding && this.input.throttle > (wasOn ? 0 : 0.2) && this.input.brake === 0 && this.wants(v.nitro, wasOn, v.speed, tS, leaderU, raceTicks);
       if (!running) {
         this.input.throttle = 0;
         this.input.brake = 0;
@@ -332,13 +365,61 @@ export class Opponent {
         this.input.handbrake = v.speed <= CONFIG.race.finishStopSpeed;
       }
       v.fixedUpdate(this.input, STEP);
+      if (v.boosting) {
+        if (!wasOn) this.boosts++;
+        this.boostS += STEP;
+      }
     } else if (running) {
       if (!this.finished || this.kin.v > 0.1) {
-        this.kin.step(STEP, this.finished ? 0 : speedMul, this.cap);
+        // The same tank and the same rules, without the physics
+        const N = CONFIG.nitro;
+        this.kinBoost = !this.finished && !this.ghost && this.wants(this.kinTank, this.kinBoost, this.kin.v, tS, leaderU, raceTicks);
+        this.kinTank = Math.max(0, Math.min(1, this.kinTank + (this.kinBoost ? -STEP / N.tankS : STEP / N.refillS)));
+        this.kin.step(STEP, this.finished ? 0 : speedMul, Math.min(this.cap, top * (this.kinBoost ? N.vmaxMul : 1)), this.vmax * (this.kinBoost ? N.vmaxMul * 1.15 : 1.02));
         if (this.finished) this.kin.v = Math.max(0, this.kin.v - CONFIG.race.finishBrake * 9.81 * STEP);
       }
       this.kinematicPose();
     }
+  }
+
+  /** Nitro now? The same tank as the player's, and the reasons a good driver has. */
+  private wants(tank: number, burning: boolean, speed: number, tS: number, leaderU: number, tick: number): boolean {
+    if (this.o.nitro === false) return false;
+    if (tick % 3 === 0) this.freeS = this.freeRoad(speed * CONFIG.craft.gain[burning ? 1 : 0]);
+    this.pauseS = burning ? CONFIG.craft.pauseS : Math.max(0, this.pauseS - STEP);
+    if (!burning && this.pauseS > 0) return false;
+    return wantsNitro({
+      tank,
+      burning,
+      speed,
+      vmax: this.vmax,
+      t: tS,
+      freeS: this.freeS,
+      ahead: this.near.ahead,
+      behind: this.near.behind,
+      toLeader: Math.max(0, leaderU - this.u),
+      toFinishM: this.finishU - this.u,
+      blocked: this.cap !== Infinity,
+      aggression: this.aggression,
+      saving: this.saving,
+      burst: this.burst,
+    });
+  }
+
+  /** Seconds at this speed until a bend asks for less. */
+  private freeRoad(speed: number): number {
+    const mul = this.path ? 1 : this.driver.speedMul;
+    const P = this.path && this.pathSpeed ? this.pathSpeed : this.plan.profile;
+    const n = this.path ? P.length : this.o.stage.data.count;
+    const from = this.path ? this.pathHit.i : this.mode === 'full' ? this.driver.index : this.kin.index;
+    const wrap = !this.path && this.o.stage.data.closed;
+    const v = Math.max(8, speed);
+    for (let q = 0; q < 170; q += 2) {
+      const i = from + q;
+      if (!wrap && i >= n) return this.path ? (q * CONFIG.stage.sampleM) / v : 9;
+      if ((P[wrap ? i % n : i] ?? 0) * mul < v) return (q * CONFIG.stage.sampleM) / v;
+    }
+    return 9;
   }
 
   /** Leaves the main road for an alternative path, drives it, and comes back. Overwrites the input. */
@@ -475,6 +556,7 @@ export class Opponent {
     const lap = Math.max(0, Math.floor(this.u / this.o.stage.data.lengthM));
     const i = this.progress.sample;
     this.kin.set((this.plan.line.s[i] ?? 0) + (this.plan.line.closed ? lap * this.plan.line.lengthM : 0), Math.max(0, v.speed));
+    this.kinTank = v.nitro;
     this.currPos.copy(v.currPos);
     this.currQuat.copy(v.currQuat);
     this.prevPos.copy(v.prevPos);
@@ -489,6 +571,8 @@ export class Opponent {
     this.linePose(this.kin.index, CONFIG.challenge.wakeLiftM, this.pose);
     v.setActive(true);
     v.place(this.pose, this.kin.v);
+    v.nitro = this.kinTank;
+    this.pilot?.reset();
     this.driver.relocate(this.pose.pos.x, this.pose.pos.z);
     this.progress.update(this.pose.pos.x, this.pose.pos.z);
     this.lastS = this.progress.s;
@@ -555,6 +639,20 @@ export class Opponent {
   /** The drawn car (null for a ghost). */
   get root(): THREE.Object3D | null {
     return this.visual?.root ?? null;
+  }
+
+  /** The parts flames hang on. */
+  get body(): { sprung: THREE.Object3D; exhaust: readonly [number, number, number] } | null {
+    return this.visual?.built ?? null;
+  }
+
+  /** Burning nitro right now (flames). */
+  get boosting(): boolean {
+    return this.mode === 'full' ? (this.vehicle?.boosting ?? false) : this.kinBoost;
+  }
+
+  get drifts(): number {
+    return this.pilot?.count ?? 0;
   }
 
   get braking(): boolean {

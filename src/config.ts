@@ -168,7 +168,7 @@ export const CONFIG = {
   },
   /** Drift puffs and sparkles (visual only). */
   driftFx: {
-    puffMax: 260, puffPerS: 26,
+    puffMax: 260, puffPerS: 26, rivalM: 170,
     puffColors: { loose: 0xe0b890, ice: 0xe4f4ff, gravel: 0xd9b48c, tarmac: 0xe6dcf2, snow: 0xf4f6ff, dirt: 0xb98a62, sand: 0xf0cc98, mud: 0x6a4c3a },
     sparkMax: 120, sparkPerS: 26,
     levels: [0.7, 1.3, 2.1], // s: sparkles start, change colour
@@ -999,7 +999,8 @@ export const CONFIG = {
     capUse: 0.75, // of the hardest cornering an Easy car can do (easy.maxG)
     course: { at: 1.06, capUse: 0.6, power: 2.4, brakePower: 1.5, most: 0.84 }, // written stages: share of maxG at gripUse `at`, and how fast it grows with it
     lineMarginM: 2, // the racing line stays this far inside the road edge
-    flatPace: 0.7, // on roads driven flat out pace is top speed: share of what a rival's pace differs from 1
+    flatPace: 0.3, // a beginner of a rival (pace below 0.95) does not quite keep his foot down: share of what is missing
+    noLimitMs: 200, // speed plans hold bends and braking points only: the car itself sets the top speed
     accelLimit: 7, // m/s^2 forward pass
     lookAheadK: 0.25,
     lookAheadMin: 6,
@@ -1021,6 +1022,52 @@ export const CONFIG = {
     offLineStartM: 2, // cross-track error where the driver starts slowing down
     offLineRangeM: 5,
     offLineSlow: 0.35, // max target-speed cut when far off the line
+  },
+  /** When a rival burns nitro (game/ai/craft.ts). Tank shares; s; m. */
+  craft: {
+    leastTank: 0.14,
+    needS: 1.2, // free road before he starts...
+    keepS: 0.3, // ...and stops
+    gain: [1.13, 1.0], // the road has to allow this much more than he drives now: to start, to go on
+    pauseS: 1.1, // between two bursts
+    full: 0.94, // no special reason: when it would only overflow
+    launchS: [0.5, 5],
+    exitBelow: 0.8, // slower than this share of the top speed: out of a corner
+    exitFreeS: 2,
+    exit: 0.4,
+    attackM: 48,
+    attack: 0.36,
+    defendM: 16,
+    defend: 0.5,
+    chaseM: 60,
+    chase: 0.5,
+    saving: 0.985,
+    lastM: 520,
+    eager: 0.24,
+    saveUntil: 0.55, // Greta keeps hers until this share of the race
+  },
+  /** Rivals that drift (game/ai/driftPilot.ts). */
+  aiDrift: {
+    enterR: 72, // a bend begins and ends at this radius (m)
+    maxR: 48, // mean radius of a bend worth a slide
+    angleDeg: 50, // and how far it turns
+    share: 0.92, // of the slide's full pull that he plans with
+    entry: 1.2, // comes in this much faster than the slide holds
+    tooFast: 1.5,
+    brakeUse: 0.9,
+    leadS: 0.16, // flicks this long before the bend
+    flickTicks: 14,
+    lineM: 2.8,
+    lostM: 6.5,
+    aimM: 9,
+    aimS: 0.62,
+    outShare: 0.5, // needs less pull than this: slide over
+    holdSteer: 0.17,
+    liftShare: 1.12,
+    liftGas: 0.55,
+    maxS: 7,
+    kickWorthS: 0.35,
+    maxCostS: 0.6,
   },
   /** Coins, prices, rating (section 13.4). */
   economy: {
@@ -1132,14 +1179,17 @@ export const CONFIG = {
   /** Grids (game/field.ts). */
   field: {
     career: { high: 5, low: 3 }, // rivals on a Career stage, by quality
-    careerPace: [0.87, 0.955], // slowest .. fastest rival, grip use of the player's car
+    careerPace: [0.96, 1.06], // slowest .. fastest rival: how much of the car (the same as yours) they use
     careerPacePerTier: 0.015,
     challengeCars: [4, 5, 6, 6, 8], // cars on the grid per tier, player included
     challengeLowMax: 5,
     fillerPace: [0.85, 0.95], // of the tier's own pace
-    maxGripUse: 1.08,
+    maxGripUse: 1.24, // beyond this they start to run off the road
+    /** Cars of the rivals against the player's own (engine, top speed, grip, brakes). */
+    levels: { above: [1.03, 1.02], below: [0.985, 0.975] },
+    drift: [0.4, 0.9], // share of the tight bends a filler slides through
     /** Rivals follow your form: up a step for a win, down for a bad day (save.form). */
-    form: { start: -2, veteran: 1, veteranRaces: 5, min: -3, max: 6, pace: 0.03 },
+    form: { start: -5, veteran: 1, veteranRaces: 5, min: -6, max: 6, pace: 0.03, easyWinS: 3 },
     rowM: 7,
   },
   /** Rivals who remember (game/grudge.ts). */
@@ -1243,6 +1293,7 @@ export const CONFIG = {
     kinLateMul: 0.75, // kinematic mode: speed through a late-brake mistake corner
     kinWideMul: 0.88,
     kinAccel: 5, // m/s^2
+    kinPull: 1.3, // how early a far-away rival runs out of push toward its top speed
     kinPace: 1.0, // kinematic speed = profile x pace (calibrated vs the physics AI, NOTES)
     reviveOncePerSession: true,
     autoRightPenaltyS: 5, // section 7: +5 s in Challenge when auto-righted

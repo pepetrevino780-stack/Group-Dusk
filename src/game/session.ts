@@ -19,13 +19,14 @@ import { DustFx } from '../fx/dust';
 import { Skidmarks } from '../fx/skidmarks';
 import { CarFx } from '../fx/carFx';
 import { DriftFx } from '../fx/driftFx';
+import { RivalFx } from '../fx/rivalFx';
 import { DriftScore, driftRating } from './driftScore';
 import { Ambience } from '../fx/ambience';
 import { WeatherSound } from '../fx/weatherSound';
 import { WeatherFx, type LitCar } from '../render/weatherFx';
 import { RaceLine, type LineSource } from '../stage/raceLine';
 import { WindStreaks } from '../fx/windStreaks';
-import { catchUp, defend, inTow, packMove, type PackCar, type PackMove } from './ai/pack';
+import { catchUp, defend, gaps, inTow, packMove, type PackCar, type PackMove } from './ai/pack';
 import { TimeFx } from '../fx/timeFx';
 import { SmokeFx } from '../fx/smoke';
 import { CarSound, type AudioEngine, type NearRival } from '../fx/audio';
@@ -88,7 +89,8 @@ export interface OpponentSpec {
   rival: Rival;
   setup: CarSetup;
   gripUse: number;
-  topMs?: number;
+  /** Share of the tight bends he slides through. */
+  drift?: number;
   tier: number;
   seed: number;
   /** Pack filler: stays in touch with the player. */
@@ -229,6 +231,7 @@ export class RaceSession {
   private readonly smoke: SmokeFx;
   private readonly carFx: CarFx;
   private readonly driftFx: DriftFx;
+  private readonly rivalFx: RivalFx;
   private readonly drift = new DriftScore();
   private readonly streaks: WindStreaks;
   /** Leaves and motes; not in weather that brings its own. */
@@ -325,6 +328,7 @@ export class RaceSession {
     this.smoke = new SmokeFx(rc.scene, density);
     this.carFx = new CarFx(rc.scene);
     this.driftFx = new DriftFx(rc.scene, CONFIG.quality[deps.settings.quality].treeDensity);
+    this.rivalFx = new RivalFx(rc.scene, CONFIG.quality[deps.settings.quality].treeDensity);
     const sky = stage.params.weather ?? 'clear';
     this.ambience2 = CONFIG.weather[sky].fall ? null : new Ambience(rc.scene, stage.params.def.biome, density);
     if (opts.raceLine) this.line = new RaceLine(rc.scene, d, opts.raceLine);
@@ -346,7 +350,7 @@ export class RaceSession {
     for (const o of opts.opponents) {
       if (!OpponentClass) break;
       const pose = o.ghost ? st.spawn : (grid[slot++] ?? st.spawn);
-      this.opponents.push(new OpponentClass({ pw, stage: st, scene: rc.scene, rival: o.rival, setup: o.setup, gripUse: o.gripUse, ...(o.topMs !== undefined ? { topMs: o.topMs } : {}), tier: o.tier, seed: o.seed, ghost: o.ghost, grid: pose, rubber: o.rubber ?? false, explore: o.explore ?? 0, nitro: opts.nitro, dust: density * 0.3 }));
+      this.opponents.push(new OpponentClass({ pw, stage: st, scene: rc.scene, rival: o.rival, setup: o.setup, gripUse: o.gripUse, ...(o.drift !== undefined ? { drift: o.drift } : {}), tier: o.tier, seed: o.seed, ghost: o.ghost, grid: pose, rubber: o.rubber ?? false, explore: o.explore ?? 0, nitro: opts.nitro, dust: density * 0.3 }));
       this.passSide.push(0);
       this.mapCars.push({ x: 0, z: 0, u: 0, place: 0, color: o.setup.look.primary });
     }
@@ -666,6 +670,7 @@ export class RaceSession {
       const shift = racing && !polite ? defend(this.pack[i + 1] ?? me, me, o.lineOffset, o.halfRoad, this.packOut.shift, o.aggression, o.bendAhead) : this.packOut.shift;
       o.setPack(this.style(i, o, me, shift, dt) + this.lean(i, o, dt), this.packOut.cap);
       o.setDraft(this.race.running && inTow(this.pack, i + 1));
+      gaps(this.pack, i + 1, o.near);
     }
   }
 
@@ -786,6 +791,7 @@ export class RaceSession {
     const f = Math.max(0, Math.min(1, o.u / Math.max(1, d.lengthM * (d.closed ? d.params.def.laps : 1)))); // how much of the race is done
     if (kind === 'late') {
       o.tempo = G.lateFrom + (G.lateTo - G.lateFrom) * f;
+      o.saving = f < CONFIG.craft.saveUntil;
     } else if (kind === 'sling') {
       const gap = me.u - o.u;
       const near = gap > G.slingM[0] && gap < G.slingM[1] && !o.onPath;
@@ -1275,6 +1281,7 @@ export class RaceSession {
     this.dust.update(dt * scale, v);
     this.carFx.update(dt * scale, v, this.visual.built.sprung, this.visual.built.exhaust);
     this.driftFx.update(dt * scale, v, this.drift);
+    this.rivalFx.update(dt * scale, this.opponents, v.currPos);
     this.stage.visual.roadside.update(dt * scale, v.currPos);
     this.stage.visual.gates.update(dt * scale, this.race.tracker.next, this.race.phase !== 'countdown', this.finished);
     this.ambience2?.update(dt * scale, this.deps.rc.camera.position);
@@ -1475,6 +1482,7 @@ export class RaceSession {
     this.hud.setLegacyGhost(this.ghost?.legacy ?? false);
     this.carFx.clear();
     this.driftFx.clear();
+    this.rivalFx.clear();
     this.drift.reset();
     this.hud.drift.clear();
     this.visual.motion.reset();
@@ -1553,6 +1561,7 @@ export class RaceSession {
     this.smoke.dispose();
     this.carFx.dispose();
     this.driftFx.dispose();
+    this.rivalFx.dispose();
     this.ambience2?.dispose();
     this.weather.dispose();
     this.weatherSound?.dispose();

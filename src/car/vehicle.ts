@@ -4,9 +4,9 @@ import { Quaternion, Vector3 } from 'three';
 import { COLLISION, CONFIG } from '../config';
 import { RAPIER, type SurfaceRegistry } from '../core/physics';
 import type { CarSetup, Ground, InputState, Surface } from '../types';
-import { getCarDef, type CarDef } from './carDefs';
+import { defFor, mulFor, type CarDef } from './carDefs';
 import { Gearbox } from './engine';
-import { upgradeMultipliers, type UpgradeMul } from './upgrades';
+import type { UpgradeMul } from './upgrades';
 
 export interface Vec3Like {
   x: number;
@@ -175,6 +175,8 @@ export class Vehicle {
   driftHold = 0;
   /** Seconds left of the shove for a good exit. */
   kickS = 0;
+  /** Sideways pull (m/s^2) a full slide has here and now. */
+  driftPull = 0;
   private driftV = 0;
   private readonly box: Gearbox;
   private slideOkS = 0;
@@ -231,8 +233,8 @@ export class Vehicle {
     this.stageGripMul = opts.stageGripMul ?? 1;
     this.waterAt = opts.waterAt ?? null;
     this.easy = opts.easy ?? false;
-    this.def = getCarDef(opts.setup.carId);
-    this.mul = upgradeMultipliers(opts.setup.upgrades, opts.setup.chassisChoice);
+    this.def = defFor(opts.setup);
+    this.mul = mulFor(opts.setup);
     const c = this.def.cfg;
     this.massKg = c.massKg * this.mul.mass;
     this.box = new Gearbox(c.engine);
@@ -715,6 +717,7 @@ export class Vehicle {
 
     // Sideways: toward the inside of the corner, square to the direction of travel. More gas runs wider.
     const share = lerp(D.latMin, 1, smooth(-1, 0.75, into)) * (1 - W.wide * gas) * (0.55 + 0.45 * this.driftHold);
+    this.driftPull = frontGrip * 9.81 * D.latShare * c.driftGrip * (1 - W.wide * gas) * (0.55 + 0.45 * this.driftHold) * ramp;
     const lat = frontGrip * 9.81 * D.latShare * c.driftGrip * share * ramp * (n / 4);
     _tmp.copy(_up).cross(_lin).normalize().multiplyScalar(-dir * lat * this.massKg);
     // Along: the slide scrubs speed off, the gas gives some of it back.

@@ -62,6 +62,8 @@ export interface RivalDef {
   personality: Personality;
   /** Place on a Career grid: 1 = the fastest filler's pace. */
   pace: number;
+  /** Share of the tight bends taken sideways. */
+  drift: number;
   home: string;
   prize: string;
 }
@@ -80,6 +82,7 @@ export const RIVALS: Readonly<Record<RivalId, RivalDef>> = {
     look: { primary: '#d8362a', secondary: '#15101f', livery: 'livery-roxy', rim: 'rim-star', rimColor: '#ffd166', kit: { front: 'bullbar', lights: 'pod4', flares: 'box', hood: 'scoop' } },
     personality: { lineNoiseM: 0.6, mistakeChancePerCorner: 0.07, reactionDelayS: 0.22, aggression: 0.95 },
     pace: 0.55,
+    drift: 0.75,
     home: 'forest-02',
     prize: 'livery-roxy',
   },
@@ -96,6 +99,7 @@ export const RIVALS: Readonly<Record<RivalId, RivalDef>> = {
     look: { primary: '#e8f0ff', secondary: '#1f3a8b', livery: 'livery-silas', rim: 'rim-mesh', rimColor: '#e8f0ff', kit: { wing: 'big', front: 'splitter', rear: 'diffuser' } },
     personality: { lineNoiseM: 0.3, mistakeChancePerCorner: 0.03, reactionDelayS: 0.18, aggression: 0.45 },
     pace: 1,
+    drift: 0.35,
     home: 'forest-03',
     prize: 'livery-silas',
   },
@@ -112,6 +116,7 @@ export const RIVALS: Readonly<Record<RivalId, RivalDef>> = {
     look: { primary: '#e8782a', secondary: '#23402e', livery: 'livery-wren', rim: 'rim-tri', rimColor: '#fff4e0', kit: { lights: 'pod2', rear: 'flaps', roof: 'scoop' } },
     personality: { lineNoiseM: 0.5, mistakeChancePerCorner: 0.05, reactionDelayS: 0.2, aggression: 0.55 },
     pace: 0.7,
+    drift: 0.8,
     home: 'forest-04',
     prize: 'livery-wren',
   },
@@ -128,6 +133,7 @@ export const RIVALS: Readonly<Record<RivalId, RivalDef>> = {
     look: { primary: '#f2c81e', secondary: '#5a1f9a', livery: 'livery-juno', rim: 'rim-fan', rimColor: '#5a1f9a', kit: { wing: 'double', skirts: 'blade', front: 'aero', hood: 'ducts' } },
     personality: { lineNoiseM: 0.4, mistakeChancePerCorner: 0.05, reactionDelayS: 0.18, aggression: 0.7 },
     pace: 0.85,
+    drift: 0.6,
     home: 'desert-02',
     prize: 'livery-juno',
   },
@@ -144,6 +150,7 @@ export const RIVALS: Readonly<Record<RivalId, RivalDef>> = {
     look: { primary: '#f7f0dc', secondary: '#7a1f3a', livery: 'livery-greta', rim: 'rim-wire', rimColor: '#e8d9a0', kit: { roof: 'rack', lights: 'pod4', rear: 'flaps' } },
     personality: { lineNoiseM: 0.25, mistakeChancePerCorner: 0.02, reactionDelayS: 0.24, aggression: 0.5 },
     pace: 0.9,
+    drift: 0.95,
     home: 'snow-01',
     prize: 'livery-greta',
   },

@@ -28,20 +28,17 @@ void main() {
   gl_FragColor = vec4(mix(uHot, uCool, smoothstep(0.0, 0.7, vT)) * 2.4, min(1.0, a * 1.7));
 }`;
 
-export class CarFx {
-  private readonly flame: Particles;
-  private lastThrottle = 0;
-  private acc = 0;
-  /** Two nitro jets, parented to the drawn car. */
+/** Two nitro jets that ride on a drawn car: the player's or a rival's. */
+export class NitroJets {
   private readonly jets = new THREE.Group();
   private readonly jetGeo: THREE.ConeGeometry;
   private readonly jetMats: THREE.ShaderMaterial[] = [];
+  private readonly rand: () => number;
   private amt = 0;
   private time = 0;
 
-  constructor(scene: THREE.Scene) {
-    this.flame = new Particles({ max: F.max, drag: 3, gravity: 0, additive: true });
-    scene.add(this.flame.points);
+  constructor(rand: () => number) {
+    this.rand = rand;
     this.jetGeo = new THREE.ConeGeometry(1, 1, 14, 1, true);
     this.jetGeo.translate(0, 0.5, 0).rotateZ(Math.PI / 2); // base at the pipe, tip backwards (-x)
     for (const [hot, cool] of [[0x5ab4ff, 0x7a3aff], [0xffffff, 0x6fd0ff]] as const) {
@@ -70,6 +67,51 @@ export class CarFx {
   }
 
   /** exhaust: tailpipe in chassis space; root: the drawn car. */
+  update(dt: number, on: boolean, root: THREE.Object3D, exhaust: readonly [number, number, number]): void {
+    this.amt += ((on ? 1 : 0) - this.amt) * Math.min(1, dt * (on ? 16 : 9));
+    this.jets.visible = this.amt > 0.03;
+    if (!this.jets.visible) return;
+    if (this.jets.parent !== root) root.add(this.jets);
+    this.time = (this.time + dt) % 100;
+    for (const m of this.jetMats) {
+      if (m.uniforms['uTime']) m.uniforms['uTime'].value = this.time;
+      if (m.uniforms['uAmt']) m.uniforms['uAmt'].value = this.amt;
+    }
+    const J = F.jet;
+    for (const j of this.jets.children) {
+      const inner = j.userData['inner'] === true;
+      const flick = 0.85 + this.rand() * 0.3;
+      j.position.set(exhaust[0] + 0.02, exhaust[1], exhaust[2] * (j.userData['side'] as number));
+      const r = J.radiusM * (inner ? 0.55 : 1);
+      j.scale.set(J.lengthM * (inner ? 0.55 : 1) * flick * (0.3 + 0.7 * this.amt), r, r);
+    }
+  }
+
+  clear(): void {
+    this.amt = 0;
+    this.jets.visible = false;
+  }
+
+  dispose(): void {
+    this.jets.removeFromParent();
+    this.jetGeo.dispose();
+    for (const m of this.jetMats) m.dispose();
+  }
+}
+
+export class CarFx {
+  private readonly flame: Particles;
+  private lastThrottle = 0;
+  private acc = 0;
+  private readonly jets: NitroJets;
+
+  constructor(scene: THREE.Scene) {
+    this.flame = new Particles({ max: F.max, drag: 3, gravity: 0, additive: true });
+    scene.add(this.flame.points);
+    this.jets = new NitroJets(this.flame.rand);
+  }
+
+  /** exhaust: tailpipe in chassis space; root: the drawn car. */
   update(dt: number, v: Vehicle, root: THREE.Object3D, exhaust: readonly [number, number, number]): void {
     // Lift off at high revs: a pop from the exhaust.
     if (this.lastThrottle > 0.7 && v.throttle < 0.2 && v.rpmNorm > F.minRpm && this.flame.rand() < F.chance) this.pop(v, root, exhaust);
@@ -89,28 +131,8 @@ export class CarFx {
         }
       }
     } else this.acc = 0;
-    this.updateJets(dt, v.boosting, root, exhaust);
+    this.jets.update(dt, v.boosting, root, exhaust);
     this.flame.update(dt);
-  }
-
-  private updateJets(dt: number, on: boolean, root: THREE.Object3D, exhaust: readonly [number, number, number]): void {
-    this.amt += ((on ? 1 : 0) - this.amt) * Math.min(1, dt * (on ? 16 : 9));
-    this.jets.visible = this.amt > 0.03;
-    if (!this.jets.visible) return;
-    if (this.jets.parent !== root) root.add(this.jets);
-    this.time = (this.time + dt) % 100;
-    for (const m of this.jetMats) {
-      if (m.uniforms['uTime']) m.uniforms['uTime'].value = this.time;
-      if (m.uniforms['uAmt']) m.uniforms['uAmt'].value = this.amt;
-    }
-    const J = F.jet;
-    for (const j of this.jets.children) {
-      const inner = j.userData['inner'] === true;
-      const flick = 0.85 + this.flame.rand() * 0.3;
-      j.position.set(exhaust[0] + 0.02, exhaust[1], exhaust[2] * (j.userData['side'] as number));
-      const r = J.radiusM * (inner ? 0.55 : 1);
-      j.scale.set(J.lengthM * (inner ? 0.55 : 1) * flick * (0.3 + 0.7 * this.amt), r, r);
-    }
   }
 
   pop(v: Vehicle, root: THREE.Object3D, exhaust: readonly [number, number, number]): void {
@@ -124,16 +146,13 @@ export class CarFx {
 
   clear(): void {
     this.flame.clear();
-    this.amt = 0;
-    this.jets.visible = false;
+    this.jets.clear();
     this.acc = 0;
     this.lastThrottle = 0;
   }
 
   dispose(): void {
-    this.jets.removeFromParent();
-    this.jetGeo.dispose();
-    for (const m of this.jetMats) m.dispose();
+    this.jets.dispose();
     this.flame.dispose();
   }
 }
