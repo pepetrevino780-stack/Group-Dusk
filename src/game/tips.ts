@@ -67,6 +67,8 @@ export const TIPS: readonly Tip[] = [
   { id: 'crest', tag: 'CRESTS', when: (c) => !c.fast, text: 'You cannot see behind a crest, but the pace notes can. Straighten the wheels before the top.' },
   { id: 'lift', tag: 'GAS', text: 'Running wide? Lift for a moment. Engine braking puts weight on the front tyres and the nose comes back.' },
   { id: 'tow', tag: 'SLIPSTREAM', when: (c) => c.rivals.length > 0, text: 'Tuck in right behind a rival on a straight. The tow makes you faster, then pull out and pass.' },
+  { id: 'fair', tag: 'RIVALS', when: (c) => c.rivals.length > 0, text: 'Same engine, same tyres, same upgrades as yours. Two rivals have a touch more, some a touch less. The rest is driving.' },
+  { id: 'flames', tag: 'RIVALS', when: (c) => c.rivals.length > 0 && c.nitro, text: 'Blue flames ahead? That rival is spending nitro now. Keep yours for the way out of the next corner.' },
   { id: 'clean', tag: 'COINS', text: 'A race without a crash pays extra. So does every second in the lead.' },
   { id: 'dents', tag: 'DAMAGE', text: 'Hard hits cost engine power for the rest of the race. The panel on the left shows where you are hurt.' },
   { id: 'map', tag: 'MAP', text: 'Yellow and red on the map are the bends. Look down on the straights, not in the bend.' },

@@ -118,7 +118,7 @@ describe('pack racing', () => {
     const a = buildField(o);
     expect(buildField(o)).toEqual(a);
     expect(new Set(a.map((f) => f.rival.name)).size).toBe(7);
-    const eff = a.map((f) => f.gripUse * CONFIG.cars[f.rival.carId].baseGrip * CONFIG.cars[f.rival.carId].gravelMul);
+    const eff = a.map((f) => f.gripUse); // skill alone: they all get the player's car (tests/fairRivals.test.ts)
     for (let i = 1; i < eff.length; i++) expect(eff[i]!).toBeLessThan(eff[i - 1]!);
   });
 });

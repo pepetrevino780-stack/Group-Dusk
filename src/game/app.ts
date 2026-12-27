@@ -38,7 +38,7 @@ import { RaceSession, type GhostChoice, type LoadedStage, type OpponentSpec, typ
 import { track } from './analytics';
 import { canShowMidgame, newAdClock, noteMidgame, type AdClock } from './adPolicy';
 import { countRace } from './rewards';
-import { stageUnlockedById } from './progression';
+import { nextRace, stageUnlockedById } from './progression';
 import { nextForm } from './form';
 import { RIVALS, afterDuel, afterRace, lineUp, type RivalId } from './grudge';
 import { applyChallenge, applyContracts, applyDailyRallyStage, applyDailyRecord, applyRunBonuses, applyStageResult, type AppliedResult, type GameMode, applyEgg, payDuel, progressView } from './results';
@@ -93,6 +93,8 @@ export interface DrivePlan {
   tyreLocked: boolean;
   /** Where "Menu" / back goes. */
   back: () => void;
+  /** Started in one click, without the race card: the best tyres are fitted. */
+  direct?: boolean;
   /** Sponsor contracts for this stage (rolled on the pre-stage screen; kept on Retry). */
   contracts: Contract[];
   /** The one rewarded re-roll was used. */
@@ -476,12 +478,27 @@ export class App {
     return { mode: 'career', params: p, setup: { ...defaultSetup(carId), look: defaultSetup(carId).look }, ghost: 'none', tutorial: false, challenge: null, testDrive: true, carLocked: true, tyreLocked: false, back: () => void menus.openGarage(this, 'cars'), contracts: [], contractsRerolled: false };
   }
 
-  /** Main menu "Continue": the last stage, straight into the drive (one click). */
+  /** Main menu "Next race": the first one still to finish (or the circuit you last lapped), in one click. */
   continuePlan(): DrivePlan | null {
     const id = this.save.data.lastStage;
     const p = id ? findStage(id) : undefined;
     if (!p) return null;
-    return !isCareer(p) ? this.timeAttackPlan(id, 'lap') : this.careerPlan(id);
+    return !isCareer(p) ? this.timeAttackPlan(id, 'lap') : this.careerPlan(nextRace(progressView(this.save.data), id));
+  }
+
+  /** Straight into a Career race, no race card: best tyres, and the contracts show while it loads. */
+  direct(plan: DrivePlan): DrivePlan {
+    plan.direct = true;
+    if (!plan.tutorial) plan.contracts = this.rollContracts(plan);
+    return plan;
+  }
+
+  /** From the results to another Career race: straight into it, or to its race card. */
+  goTo(id: string, card = false): void {
+    this.leaveRace(false);
+    const plan = this.careerPlan(id);
+    if (card) this.preStage(plan);
+    else void this.drive(this.direct(plan));
   }
 
   preStage(plan: DrivePlan): void {
@@ -594,6 +611,7 @@ export class App {
     intro.progress(0.75);
     await paint();
     const s = this.save.data;
+    if (plan.direct && !plan.tyreLocked) plan.setup = { ...plan.setup, tyre: (await import('./ai/aiSetup')).bestTyre(st.physics.data) };
     if (plan.mode === 'dailyRally') {
       const day = this.day;
       if (!s.dailyRally || s.dailyRally.day !== day) s.dailyRally = newRally(day, plan.setup.carId);
@@ -610,27 +628,24 @@ export class App {
       const cr = challengeRace(plan.challenge.tier, plan.challenge.race);
       if (cr) {
         // The AI is a separate chunk, loaded on demand.
-        const [{ bestTyre }, ai, { buildField }] = await Promise.all([import('./ai/aiSetup'), import('./ai/opponent'), import('./field')]);
+        const [{ bestTyre }, ai, { buildField, matchCars }] = await Promise.all([import('./ai/aiSetup'), import('./ai/opponent'), import('./field')]);
         opponentClass = ai.Opponent;
         const tyre = bestTyre(st.physics.data);
         const grip = cr.gripUse * (plan.challenge.easier ? 1 - CONFIG.challenge.easierGripDrop : 1);
-        cr.rivals.forEach((rv, i) => {
-          opponents.push({ rival: rv, setup: { ...defaultSetup(rv.carId), tyre }, gripUse: grip, tier: cr.tier, seed: (cr.seed + i * 7919) >>> 0, ghost: false });
-        });
+        const named = cr.rivals.map((rv, i) => ({ rival: rv, setup: { ...defaultSetup(rv.carId), tyre }, gripUse: grip, seed: (cr.seed + i * 7919) >>> 0, rubber: false }));
         // The rest of the grid: a bit slower than the named rivals, and they stay in touch.
         const cars = Math.min(cr.gridCars, this.settings.quality === 'low' ? CONFIG.field.challengeLowMax : cr.gridCars);
-        const lead = cr.rivals[0];
         const [a, b] = CONFIG.field.fillerPace;
-        const field = buildField({ key: cr.id, count: Math.max(0, cars - 1 - cr.rivals.length), pace: [grip * a, grip * b], reference: lead?.carId ?? 'comet', tyre, taken: cr.rivals.map((r) => r.name) });
-        for (const f of field) opponents.push({ ...f, tier: cr.tier, ghost: false });
+        const field = buildField({ key: cr.id, count: Math.max(0, cars - 1 - cr.rivals.length), pace: [grip * a, grip * b], tyre, taken: cr.rivals.map((r) => r.name) });
+        for (const f of matchCars([...named, ...field], plan.setup)) opponents.push({ ...f, tier: cr.tier, ghost: false });
       }
     }
     // Career: a pack of rivals to chase. Medals still go by time.
     const rivals = CONFIG.field.career[this.settings.quality];
     if (plan.mode === 'career' && !plan.tutorial && (this.settings.rivals || plan.duel) && rivals > 0) {
-      const [{ bestTyre }, ai, { addGrudges, buildField, careerPace, grudgeEntry }] = await Promise.all([import('./ai/aiSetup'), import('./ai/opponent'), import('./field')]);
+      const [{ bestTyre }, ai, { addGrudges, buildField, careerPace, grudgeEntry, matchCars }] = await Promise.all([import('./ai/aiSetup'), import('./ai/opponent'), import('./field')]);
       opponentClass = ai.Opponent;
-      const o = { key: plan.params.def.id, pace: careerPace(plan.params.def.tier, s.form), reference: plan.setup.carId, tyre: bestTyre(st.physics.data) };
+      const o = { key: plan.params.def.id, pace: careerPace(plan.params.def.tier, s.form), tyre: bestTyre(st.physics.data) };
       let field = buildField({ ...o, count: rivals });
       if (plan.duel) field = [grudgeEntry(plan.duel, s.grudges[plan.duel].heat, o, CONFIG.grudge.duelPace)];
       else {
@@ -638,7 +653,8 @@ export class App {
         field = addGrudges(field, this.rivalsHere(), { roxy: g.roxy.heat, silas: g.silas.heat, wren: g.wren.heat, juno: g.juno.heat, greta: g.greta.heat }, o);
         for (const f of field) f.explore ??= CONFIG.rivalPaths.others;
       }
-      for (const f of field) opponents.push({ ...f, tier: plan.params.def.tier, ghost: false });
+      // Same engine, tyres and upgrades as yours: two a bit above, the rest level or a touch below
+      for (const f of matchCars(field, plan.setup)) opponents.push({ ...f, tier: plan.params.def.tier, ghost: false });
     }
     // Racing line: the way round for this car, with its braking points.
     let raceLine: LineSource | null = null;
@@ -832,7 +848,11 @@ export class App {
       track('duel', { rival: plan.duel, won });
     }
     if (applied && r.egg) applyEgg(s, applied, def.id);
-    if (applied && plan.mode === 'career' && !plan.duel && r.rivals.length > 0) s.form = nextForm(s.form, place, r.rivals.length + 1);
+    if (applied && plan.mode === 'career' && !plan.duel && r.rivals.length > 0) {
+      // Nobody home yet: the win was clear
+      const next = Math.min(...r.rivals.filter((v) => v.finishMs >= r.timeMs).map((v) => v.finishMs - r.timeMs)) / 1000;
+      s.form = nextForm(s.form, place, r.rivals.length + 1, next);
+    }
     const goals = applied
       ? countRace(s, this.day, {
           run: r.run,

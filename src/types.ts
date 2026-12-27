@@ -39,6 +39,8 @@ export interface CarSetup {
   chassisChoice: ChassisChoice;
   tyre: TyreType;
   look: CarLook;
+  /** A rival: this body, but the numbers of the player's car (its model and upgrades) x `level`. */
+  like?: { carId: CarId; upgrades: UpgradeLevels; chassisChoice: ChassisChoice; level: number };
 }
 
 export type KitSlot = 'flares' | 'front' | 'skirts' | 'rear' | 'wing' | 'hood' | 'lights' | 'roof';

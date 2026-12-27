@@ -12,6 +12,7 @@ import { LoadingScreen, type LoadingRival } from '../ui/loadingScreen';
 import type { Ground, Surface } from '../types';
 import type { App, DrivePlan } from './app';
 import { challengeRace } from './challenge';
+import { contractText } from './contracts';
 import { MOOD_TEXT, RIVALS, moodOf, portrait, type RivalId } from './grudge';
 import type { RaceSession } from './session';
 import { pickTip } from './tips';
@@ -62,6 +63,8 @@ export class RaceIntro {
       kicker: plan.duel ? `DUEL WITH ${RIVALS[plan.duel].name.toUpperCase()}` : plan.testDrive ? `TEST DRIVE: ${app.carName(plan.setup.carId).toUpperCase()}` : KICKER[plan.mode],
       name: p.name,
       facts: [p.surfaceLabel.toUpperCase(), `${(p.def.lengthM / 1000).toFixed(1)} KM${p.def.laps > 1 ? ` × ${p.def.laps} LAPS` : ''}`, ...((p.night ?? 0) > 0.4 ? ['NIGHT'] : [])],
+      deals: plan.contracts.map((c) => `${c.sponsor.toUpperCase()}: ${contractText(c)}  +${Math.round(CONFIG.contracts.bonusFrac * 100)}% COINS`),
+      cut: plan.direct === true,
       tip,
       rivals,
       rivalsTitle: plan.duel ? 'ONE AGAINST ONE' : 'WATCH OUT FOR',

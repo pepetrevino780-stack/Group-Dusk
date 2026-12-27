@@ -73,8 +73,8 @@ export class KinematicRunner {
     this.index = this.indexAt(this.lapLs);
   }
 
-  /** One fixed step. speedMul: biorhythm / hidden assist. */
-  step(dt: number, speedMul: number, cap = Infinity): void {
+  /** One fixed step. speedMul: biorhythm / hidden assist; top: top speed of the car (m/s). */
+  step(dt: number, speedMul: number, cap = Infinity, top = Infinity): void {
     const L = this.line;
     const look = this.lapLs + this.v * this.o.brakeLookS;
     const lookLs = L.closed ? look % L.lengthM : Math.min(look, L.lengthM);
@@ -85,7 +85,9 @@ export class KinematicRunner {
     }
     target = Math.min(cap, Math.max(A.minSpeed, target));
     const dv = target - this.v;
-    this.v += dv > 0 ? Math.min(dv, this.o.accel * dt) : Math.max(dv, -this.o.decel * dt);
+    // Near its top speed a car gains little (top: with nitro if it burns)
+    const pull = Math.max(0.12, Math.min(1, CONFIG.challenge.kinPull * (1 - (this.v / top) ** 2)));
+    this.v += dv > 0 ? Math.min(dv, this.o.accel * pull * dt) : Math.max(dv, -this.o.decel * dt);
     this.ls += this.v * dt;
     if (!L.closed) this.ls = Math.min(this.ls, L.lengthM);
     this.index = this.indexAt(this.lapLs);

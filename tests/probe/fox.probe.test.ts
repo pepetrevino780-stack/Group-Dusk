@@ -18,7 +18,7 @@ it('fox', async () => {
     const res: string[] = [];
     let total = 0;
     for (const explore of [0, 1]) {
-      const f = grudgeEntry('wren', 0, { key: p.def.id, pace: [0.92, 1], reference: 'comet', tyre: bestTyre(stage.data) });
+      const f = grudgeEntry('wren', 0, { key: p.def.id, pace: [0.92, 1], tyre: bestTyre(stage.data) });
       const o = new Opponent({ pw, stage, scene: new THREE.Scene(), ...f, ...(process.env['PACE'] ? { gripUse: Number(process.env['PACE']) } : {}), explore, tier: p.def.tier, ghost: false, rubber: false, grid: stage.spawn });
       let resets = 0;
       let where = '';

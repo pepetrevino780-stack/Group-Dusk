@@ -13,12 +13,14 @@ import { ProgressTracker } from '../../src/stage/progress';
 import { getStage } from '../../src/stage/stages';
 import { Opponent } from '../../src/game/ai/opponent';
 import { bestTyre, makeAutoDriver, planDriver } from '../../src/game/ai/aiSetup';
-import { catchUp, defend, draftStep, inTow, packMove, type PackCar, type PackMove } from '../../src/game/ai/pack';
-import { addGrudges, buildField } from '../../src/game/field';
+import { catchUp, defend, draftStep, gaps, inTow, packMove, type PackCar, type PackMove } from '../../src/game/ai/pack';
+import { addGrudges, buildField, matchCars } from '../../src/game/field';
 import { RIVAL_IDS, type RivalId } from '../../src/game/grudge';
 import { gridPoses } from '../../src/game/session';
 
-const SKILL = { novice: 0.82, decent: 0.92, good: 1.04 } as const;
+const SKILL: Record<string, number> = process.env['SKILL'] ? Object.fromEntries(process.env['SKILL'].split(',').map((x) => [x, Number(x)])) : { novice: 0.82, decent: 0.92, good: 1.04 };
+/** Upgrade level of every part of the player's car. */
+const UP = Number(process.env['UP'] ?? 0);
 const STAGES = (process.env['STAGES'] ?? 'forest-01,desert-01,snow-01,forest-02,forest-03,desert-05,snow-05,snow-06').split(',');
 
 it('rivals', async () => {
@@ -31,13 +33,13 @@ it('rivals', async () => {
     const tyre = bestTyre(d);
     const F = CONFIG.field;
     const add = (tier - 1) * F.careerPacePerTier + Number(process.env['HEAT'] ?? 0) * F.form.pace;
-    const fo = { key: id, reference: 'comet' as const, tyre, pace: [F.careerPace[0] + add, F.careerPace[1] + add] as const };
+    const fo = { key: id, tyre, pace: [F.careerPace[0] + add, F.careerPace[1] + add] as const };
     const k0 = STAGES.indexOf(id);
     const who = [0, 2, 4].map((k) => RIVAL_IDS[(k0 + k) % RIVAL_IDS.length] as RivalId); // three named rivals, changing by stage
     const field = addGrudges(buildField({ ...fo, count: 5 }), who, { roxy: 0, silas: 0, wren: 0, juno: 0, greta: 0 }, fo).map((f) => ({ ...f, explore: f.explore ?? CONFIG.rivalPaths.others }));
     const grid = gridPoses(d, 6);
     const scene = new THREE.Scene();
-    const setup = { ...defaultSetup('comet'), tyre };
+    const setup = { ...defaultSetup((process.env['CAR'] ?? 'comet') as 'comet'), tyre, upgrades: { engine: UP, turbo: UP, suspension: UP, tyres: UP, brakes: UP, chassis: UP } };
     const me = new Vehicle({ world: pw.world, surfaces: pw.surfaces, setup, spawn: grid[0]!, easy: true, stageGripMul: d.params.gripMul ?? 1, waterAt: stage.waterAt });
     const plan = planDriver(d, setup, { gripUse: skill, seed: 5 });
     const drv = makeAutoDriver(plan, setup);
@@ -45,6 +47,7 @@ it('rivals', async () => {
     const prog = new ProgressTracker(stage.index);
     prog.reset(d.spawnIndex);
     prog.update(grid[0]!.pos.x, grid[0]!.pos.z);
+    matchCars(field, setup);
     const opp = field.map((f, i) => new Opponent({ pw, stage, scene, ...f, tier, ghost: false, grid: grid[i + 1]! }));
     let u = prog.s;
     let last = prog.s;
@@ -89,6 +92,7 @@ it('rivals', async () => {
         packMove(cars, i + 1, o.lineOffset, o.halfRoad, out, o.bendAhead);
         o.setPack(defend(cars[i + 1]!, cars[0]!, o.lineOffset, o.halfRoad, out.shift, o.aggression, o.bendAhead), out.cap);
         o.setDraft(inTow(cars, i + 1));
+        gaps(cars, i + 1, o.near);
         o.savePrev();
         o.fixedUpdate(true, t, me.currPos, u, true, top);
       });
@@ -134,7 +138,7 @@ it('rivals', async () => {
     const times = opp.map((o) => o.finishMs / 1000).sort((a, b) => a - b);
     const m = mine / 60;
     const place = 1 + times.filter((x) => x > 0 && x < m).length;
-    console.log(`RIV ${id.padEnd(10)} ${name.padEnd(7)} P${place} me ${m.toFixed(1)}s best ${(times[0]! - m).toFixed(1)} last ${(times[4]! - m).toFixed(1)} | near a rival ${Math.round((close / running) * 100)}% | places changed ${swaps} | resets ${resets} knocks ${knocks} pushed ${pushed} | rivals reset ${resp.reduce((a, b) => a + b, 0)}`);
+    console.log(`RIV ${id.padEnd(10)} ${name.padEnd(7)} P${place} me ${m.toFixed(1)}s best ${(times[0]! - m).toFixed(1)} last ${(times[4]! - m).toFixed(1)} | near a rival ${Math.round((close / running) * 100)}% | places changed ${swaps} | resets ${resets} knocks ${knocks} pushed ${pushed} | rivals reset ${resp.reduce((a, b) => a + b, 0)} boosts ${opp.map((o) => `${o.boosts}/${o.boostS.toFixed(0)}s`).join(' ')} drifts ${opp.map((o) => o.drifts).join(' ')}`);
     opp.forEach((o) => o.dispose());
     me.dispose();
     stage.dispose();

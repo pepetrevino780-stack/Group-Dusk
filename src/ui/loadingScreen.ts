@@ -20,6 +20,10 @@ export interface LoadingInfo {
   kicker: string;
   name: string;
   facts: readonly string[];
+  /** Sponsor contracts of this race. */
+  deals: readonly string[];
+  /** Straight from another race: no fade-in, so nothing shows in between. */
+  cut: boolean;
   tip: Tip;
   rivals: readonly LoadingRival[];
   rivalsTitle: string;
@@ -50,7 +54,7 @@ export class LoadingScreen {
 
   constructor(host: HTMLElement, o: LoadingInfo) {
     this.info = o;
-    const root = h('div', `gd-load lb-${o.biome}${o.calm ? ' calm' : ''}`, '', host);
+    const root = h('div', `gd-load lb-${o.biome}${o.calm ? ' calm' : ''}${o.cut ? ' cut' : ''}`, '', host);
     this.root = root;
     root.setAttribute('role', 'status');
     for (const [k, v] of Object.entries(o.colors)) root.style.setProperty(`--${k}`, v);
@@ -71,6 +75,7 @@ export class LoadingScreen {
     h('div', 'name', o.name, title);
     const facts = h('div', 'facts', '', title);
     for (const f of o.facts) h('span', '', f, facts);
+    for (const d of o.deals) h('div', 'deal', d, title);
     this.cards = h('div', 'cards', '', root);
     if (o.rivals.length > 0) {
       h('div', 'ctitle', o.rivalsTitle, this.cards);

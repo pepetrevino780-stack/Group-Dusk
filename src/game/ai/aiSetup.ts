@@ -3,9 +3,8 @@
 // speed profile (with "brake 15 m late" mistakes). Node-safe: no Rapier, no DOM.
 import { CONFIG } from '../../config';
 import { Rng } from '../../core/rng';
-import { getCarDef } from '../../car/carDefs';
+import { defFor, mulFor } from '../../car/carDefs';
 import { maxG, speedGrip, steerLimit, yawLimit } from '../../car/vehicle';
-import { upgradeMultipliers } from '../../car/upgrades';
 import { chunkAt, type StageData } from '../../stage/stageGen';
 import type { CarSetup, Ground, Surface, TyreType } from '../../types';
 import { buildRacingLine, type RacingLine } from './racingLine';
@@ -41,8 +40,8 @@ export function bestTyre(d: StageData): TyreType {
 export function gripScale(d: StageData, setup: CarSetup): Float32Array {
   const ref = CONFIG.cars.comet;
   const refGrip = ref.baseGrip * CONFIG.tyreGrip.gravel.gravel * CONFIG.surfaceGrip.gravel * ref.gravelMul;
-  const c = getCarDef(setup.carId).cfg;
-  const mul = upgradeMultipliers(setup.upgrades, setup.chassisChoice);
+  const c = defFor(setup).cfg;
+  const mul = mulFor(setup);
   const stage = d.params.gripMul ?? 1;
   const out = new Float32Array(d.count);
   for (let i = 0; i < d.count; i++) {
@@ -54,17 +53,22 @@ export function gripScale(d: StageData, setup: CarSetup): Float32Array {
 }
 
 /** What the brakes really do on each sample (m/s^2), with a little in hand. */
+/** Top speed of a car with these upgrades, before nitro and slipstream (m/s). */
+export function topSpeed(setup: CarSetup): number {
+  return defFor(setup).cfg.vmax * mulFor(setup).topSpeed;
+}
+
 export function brakeDecel(d: StageData, setup: CarSetup): Float32Array {
-  const c = getCarDef(setup.carId).cfg;
-  const mul = upgradeMultipliers(setup.upgrades, setup.chassisChoice);
+  const c = defFor(setup).cfg;
+  const mul = mulFor(setup);
   const full = (c.brakeForce * CONFIG.handling.brakeScale * mul.brakes) / (c.massKg * mul.mass);
   const out = new Float32Array(d.count);
   for (let i = 0; i < d.count; i++) out[i] = full * CONFIG.grounds[groundAt(d, i)].brake * A.brakeUse;
   return out;
 }
 
-/** Pace on roads that are driven flat out: a share of the top speed. */
-export const flatPace = (pace: number): number => 1 - A.flatPace * (1 - pace);
+/** How much of his top speed a driver of this pace uses on a straight. */
+export const flatPace = (pace: number): number => 1 - A.flatPace * Math.max(0, 0.95 - pace);
 
 export interface AiPlanOptions {
   gripUse: number;
@@ -151,8 +155,8 @@ export function planDriver(d: StageData, setup: CarSetup, o: AiPlanOptions): AiP
   // The line's last points have no neighbours to measure a bend from: the road simply goes on
   if (!line.closed) for (let i = 1; i <= 12; i++) line.curvature[line.count - i] = line.curvature[line.count - 13] ?? 0;
   const muScale = gripScale(d, setup);
-  const def = getCarDef(setup.carId);
-  const mul = upgradeMultipliers(setup.upgrades, setup.chassisChoice);
+  const def = defFor(setup);
+  const mul = mulFor(setup);
   const aggression = p?.aggression ?? 1;
   // Rain, ice: everybody's limit is lower
   const wet = Math.min(1, d.params.gripMul ?? 1);
@@ -208,7 +212,7 @@ export function makeKinematic(plan: AiPlan, gripUse: number): KinematicRunner {
 
 /** Driver for a plan (pure pursuit + PID + traction control). */
 export function makeAutoDriver(plan: AiPlan, setup: CarSetup): AutoDriver {
-  const def = getCarDef(setup.carId);
+  const def = defFor(setup);
   const base = def.wheels[0].pos.x - def.wheels[2].pos.x;
   return new AutoDriver(plan.line, plan.profile, {
     wheelbase: base,

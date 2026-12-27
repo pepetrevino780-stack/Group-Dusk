@@ -32,7 +32,7 @@ it('pack', async () => {
     const g = CONFIG.ai.gripUse[run.tier - 1]!;
     const n = run.ch ? CONFIG.field.challengeCars[run.tier - 1]! - 1 : 5;
     const named = run.ch ? TIERS[run.tier - 1]!.rivals.map((rival, i) => ({ rival, setup: { ...defaultSetup(rival.carId), tyre }, gripUse: g, seed: 99 + i, rubber: false })) : [];
-    const field = [...named, ...buildField({ key: run.id, count: n - named.length, reference: named[0]?.rival.carId ?? 'comet', tyre, pace: run.ch ? [g * CONFIG.field.fillerPace[0], g * CONFIG.field.fillerPace[1]] : [pace[0], pace[1]] })];
+    const field = [...named, ...buildField({ key: run.id, count: n - named.length, tyre, pace: run.ch ? [g * CONFIG.field.fillerPace[0], g * CONFIG.field.fillerPace[1]] : [pace[0], pace[1]] })];
     const grid = gridPoses(stage.data, n + 1);
     const scene = new THREE.Scene();
     const opp = field.map((f, i) => new Opponent({ pw, stage, scene, ...f, rubber: false, tier: run.tier, ghost: false, grid: grid[i + 1]! }));

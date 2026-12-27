@@ -7,14 +7,16 @@
 //  - "gold medals" (car unlocks 6/12/18/24/30): stages (career + loops) with gold or author, plus
 //    Challenge races won. One gold per stage alone caps at 16, below kaze's 30.
 import { CONFIG } from '../config';
-import { CAR_IDS, type CarId, type Medal } from '../types';
+import { CAR_IDS, type Biome, type CarId, type Medal } from '../types';
 import { MEDAL_RANK } from './medals';
-import { STAGES, findStage, type StageParams, type Unlock } from '../stage/stages';
+import { CAREER_IDS, STAGES, careerStages, findStage, type StageParams, type Unlock } from '../stage/stages';
 
 export interface ProgressView {
   medals: Record<string, Medal>;
   tutorialDone: boolean;
   challenge: { tier: number; won: string[] };
+  /** Best times: a race with one was finished, medal or not. */
+  bestMs?: Record<string, number>;
 }
 
 const STAGE_IDS = new Set(STAGES.map((s) => s.def.id));
@@ -26,6 +28,11 @@ export function medalPoints(medals: Record<string, Medal>): number {
     n += CONFIG.unlocks.medalPoints[medals[id] ?? 'none'];
   }
   return n;
+}
+
+/** Finished at least once, however slowly: the pink diamond. */
+export function raceDone(id: string, p: ProgressView): boolean {
+  return (p.medals[id] ?? 'none') !== 'none' || p.bestMs?.[id] !== undefined;
 }
 
 export function goldCount(p: ProgressView): number {
@@ -46,9 +53,10 @@ function unlockMet(u: Unlock, p: ProgressView): boolean {
       return true;
     case 'stage':
       // forest-02 also opens when the tutorial was skipped/done (section 20).
-      return (p.medals[u.id] ?? 'none') !== 'none' || (u.id === 'forest-01' && p.tutorialDone);
+      return raceDone(u.id, p) || (u.id === 'forest-01' && p.tutorialDone);
     case 'medals':
-      return medalPoints(p.medals) >= u.n;
+      // Enough medals, or simply every race of the land before: finishing always leads on.
+      return medalPoints(p.medals) >= u.n || careerStages(u.land).every((s) => raceDone(s.def.id, p));
     case 'challenge':
       return p.challenge.tier >= u.tier;
   }
@@ -63,6 +71,24 @@ export function stageUnlockedById(id: string, p: ProgressView): boolean {
   return s !== undefined && stageUnlocked(s, p);
 }
 
+/** Career races finished. */
+export function careerDone(p: ProgressView): number {
+  return CAREER_IDS.filter((id) => raceDone(id, p)).length;
+}
+
+/** The Career race to drive after `from`: the first open one still to finish, onward from there and then from the
+ *  start. Everything finished: simply the next one round. */
+export function nextRace(p: ProgressView, from: string): string {
+  const n = CAREER_IDS.length;
+  const at = CAREER_IDS.indexOf(from);
+  const id = (k: number): string => CAREER_IDS[(Math.max(0, at) + k) % n] ?? 'forest-01';
+  for (let k = 0; k < n; k++) if (!raceDone(id(k), p) && stageUnlockedById(id(k), p)) return id(k);
+  for (let k = 1; k < n; k++) if (stageUnlockedById(id(k), p)) return id(k);
+  return id(0);
+}
+
+const LAND_NAME: Record<Biome, string> = { forest: 'Forest', desert: 'Desert', snow: 'Snow' };
+
 /** "8 medals to unlock" / "Finish Lumber Line to unlock" / "Reach Challenge tier 3". */
 export function unlockText(s: StageParams, p: ProgressView): string {
   const u = s.unlock;
@@ -73,7 +99,7 @@ export function unlockText(s: StageParams, p: ProgressView): string {
       return `Finish ${findStage(u.id)?.name ?? u.id} to unlock`;
     case 'medals': {
       const left = Math.max(0, u.n - medalPoints(p.medals));
-      return `${left} more medal${left === 1 ? '' : 's'} to unlock`;
+      return `${left} more medal${left === 1 ? '' : 's'} or every ${LAND_NAME[u.land]} race to unlock`;
     }
     case 'challenge':
       return `Reach Challenge tier ${u.tier} to unlock`;

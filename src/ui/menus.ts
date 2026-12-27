@@ -10,10 +10,11 @@ import { CONFIG } from '../config';
 import { CAR_IDS, type Biome } from '../types';
 import type { App } from '../game/app';
 import type { Screen } from './router';
-import { button, h, medalIcon } from './dom';
-import { formatTime } from '../game/medals';
+import { button, h } from './dom';
+import { MEDAL_LABEL, gem, medalIcon, medalTime, raceStrip } from './medals';
+import { formatTime, nextMedal } from '../game/medals';
 import { BIOMES, CAREER_IDS, LOOP_IDS, careerStages, findStage, getStage } from '../stage/stages';
-import { carPrice, nextCar, medalPoints, stageUnlocked, unlockText } from '../game/progression';
+import { careerDone, carPrice, nextCar, medalPoints, nextRace, raceDone, stageUnlocked, unlockText } from '../game/progression';
 import { applyChallenge, progressView } from '../game/results';
 import { TIERS, challengeRace, offerHelp, raceId, raceUnlocked, ladderComplete } from '../game/challenge';
 import { dailyCar, dailyParamsFor, dailyRallyBestKey, dailyRecordId, dailyTyre, rallyFinished } from '../game/daily';
@@ -103,7 +104,8 @@ export function mainMenu(app: App): Screen {
       h('h1', '', 'GROUP DUSK', logo);
       const cont = app.continuePlan();
       if (cont) {
-        const b = button(col, `CONTINUE: ${cont.params.name.toUpperCase()}`, () => void app.drive(cont), { cls: 'big' });
+        const on = cont.mode === 'career' && careerDone(progressView(s)) > 0;
+        const b = button(col, `${on ? 'NEXT RACE' : 'CONTINUE'}: ${cont.params.name.toUpperCase()}`, () => void app.drive(cont.mode === 'career' ? app.direct(cont) : cont), { cls: 'big' });
         b.dataset['autofocus'] = '';
       }
       const career = button(col, 'CAREER', () => app.router.show(careerBiomes(app)), { alt: cont !== null });
@@ -114,7 +116,7 @@ export function mainMenu(app: App): Screen {
       button(col, 'CHALLENGE', () => app.router.show(challengeLadder(app)), { alt: true });
       button(col, 'TIME ATTACK', () => app.router.show(timeAttack(app)), { alt: true });
       const goal = nextCar(s.ownedCars);
-      button(col, goal && s.coins >= carPrice(goal) ? 'GARAGE · NEW CAR READY' : 'GARAGE', () => void openGarage(app, 'cars'), { alt: true });
+      button(col, goal && s.coins >= carPrice(goal) ? 'GARAGE · NEW CAR' : 'GARAGE', () => void openGarage(app, 'cars'), { alt: true });
       button(col, 'SHOP', () => void openShop(app, 'featured'), { alt: true });
       button(col, 'SETTINGS', () => app.router.show(settings(app, () => app.showMain(), false)), { alt: true });
       h('div', 'muted small', `${medalPoints(s.medals)} medals · ${s.ownedCars.length}/${CAR_IDS.length} cars · ${s.eggs.length}/${EGG_COUNT} secrets`, col);
@@ -170,9 +172,13 @@ export function careerBiomes(app: App): Screen {
     enter(root) {
       const panel = page(root, app, 'CAREER', () => this.back());
       const pv = progressView(app.save.data);
-      h('p', 'muted', `${medalPoints(pv.medals)} medals (bronze 1 · silver 2 · gold 3 · author 4)`, panel);
+      const next = nextRace(pv, app.save.data.lastStage);
+      const key = h('div', 'medal-key', '', panel);
+      gem(h('span', '', '', key), true).after('FINISHED');
+      for (const m of ['bronze', 'silver', 'gold', 'author'] as const) medalIcon(h('span', '', '', key), m).after(`${MEDAL_LABEL[m]} ${CONFIG.unlocks.medalPoints[m]}`);
+      h('b', '', `YOU HAVE ${medalPoints(pv.medals)}`, key);
       const row = h('div', 'cards', '', panel);
-      let first = true;
+      let first = !CAREER_IDS.includes(next);
       for (const b of BIOMES) {
         const list = careerStages(b);
         const head = list[0];
@@ -180,9 +186,12 @@ export function careerBiomes(app: App): Screen {
         const open = stageUnlocked(head, pv);
         const card = button(row, '', () => open && app.router.show(stageGrid(app, b)), { alt: true, cls: `card biome biome-${b}`, disabled: !open });
         h('b', '', BIOME_NAME[b], card);
-        const got = list.filter((p) => (pv.medals[p.def.id] ?? 'none') !== 'none').length;
-        h('span', '', open ? `${got}/${list.length} stages with a medal` : `${unlockText(head, pv)} ${head.name}`, card);
-        if (open && first) {
+        const got = list.filter((p) => raceDone(p.def.id, pv)).length;
+        h('span', '', open ? `${got}/${list.length} RACES FINISHED` : `${unlockText(head, pv)} ${head.name}`, card);
+        if (open) raceStrip(card, b, app.save.data, { next, medals: true });
+        const here = list.find((p) => p.def.id === next);
+        if (open && here) h('span', 'arrow', `▶ NEXT: ${here.name.toUpperCase()}`, card);
+        if (open && (here || first)) {
           card.dataset['autofocus'] = '';
           first = false;
         }
@@ -203,32 +212,28 @@ export function stageGrid(app: App, biome: Biome): Screen {
       const panel = page(root, app, `CAREER — ${BIOME_NAME[biome]}`, () => this.back());
       const pv = progressView(s);
       const grid = h('div', 'cards grid', '', panel);
-      const hint = s.tutorialDone && !s.hints.includes('medalGrid') && biome === 'forest';
-      let focusSet = false;
+      const next = nextRace(pv, s.lastStage);
       for (const p of careerStages(biome)) {
         const open = stageUnlocked(p, pv);
         const medal = s.medals[p.def.id] ?? 'none';
         const card = button(grid, '', () => open && app.preStage(app.careerPlan(p.def.id)), { alt: true, cls: 'card stage', disabled: !open });
         const top = h('div', 'row', '', card);
+        gem(top, raceDone(p.def.id, pv));
         h('b', '', p.name.toUpperCase(), top);
         medalIcon(top, medal);
-        h('span', 'stars', '★'.repeat(p.stars), card);
+        const line = h('div', 'row', '', card);
+        h('span', 'stars', '★'.repeat(p.stars), line);
         h('span', 'small', `${WEATHER_LABEL[p.weather ?? 'clear']} · ${p.surfaceLabel} · ${p.character}`, card);
         const best = s.bestMs[p.def.id];
-        h('span', 'small', open ? (best !== undefined ? `BEST ${formatTime(best)}` : `GOLD ${formatTime(p.def.medalTimesMs.gold)}`) : `${unlockText(p, pv)} ${p.name}`, card);
-        if (hint && p.def.id === 'forest-05') {
+        h('span', 'small', open ? (best !== undefined ? `BEST ${formatTime(best)}` : 'NOT FINISHED YET') : `${unlockText(p, pv)} ${p.name}`, card);
+        const goal = nextMedal(medal);
+        if (open && goal) h('span', 'small goal-time', `${MEDAL_LABEL[goal]} ${medalTime(p.def.medalTimesMs[goal])}`, card);
+        if (open && p.def.id === next) {
           card.classList.add('hint');
-          h('span', 'arrow', '▶ NEXT', card);
+          h('span', 'arrow', '▶ NEXT', line);
           card.dataset['autofocus'] = '';
-          focusSet = true;
-        } else if (open && !focusSet && medal === 'none') {
-          card.dataset['autofocus'] = '';
-          focusSet = true;
+          requestAnimationFrame(() => card.scrollIntoView({ block: 'nearest' }));
         }
-      }
-      if (hint) {
-        s.hints.push('medalGrid');
-        app.save.save();
       }
     },
     exit() {},
@@ -556,6 +561,7 @@ export function settings(app: App, onBack: () => void, modal: boolean): Screen {
       choice(rac, 'RACING LINE', ['auto', 'on', 'off'] as const, () => st.raceLine, (v) => (st.raceLine = v), { auto: 'FIRST STAGES', on: 'ALWAYS', off: 'OFF' });
       toggle(rac, { label: 'OPENING SHOTS', get: () => st.intro, set: (v) => (st.intro = v) });
       toggle(rac, { label: 'PODIUM', get: () => st.podium, set: (v) => (st.podium = v) });
+      toggle(rac, { label: 'NEXT RACE STARTS BY ITSELF', get: () => st.autoNext, set: (v) => (st.autoNext = v) });
       // Units
       const un = section('UNITS');
       choice(un, 'SPEED', ['kmh', 'mph'] as const, () => st.units, (v) => (st.units = v), { kmh: 'KM/H', mph: 'MPH' });

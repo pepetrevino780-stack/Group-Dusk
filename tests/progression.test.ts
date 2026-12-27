@@ -8,8 +8,9 @@ import { CATALOGUE, addAdProgress, adsRequiredFor, buyWithCoins, canClaimFree, c
 import { completeRallyStage, dailyCar, dailyParamsFor, dailyRallyId, dailyRecordId, dailyRecordParams, dailySeed, isDailyId, newRally, pristineDamage, repair, repairAvailable, touchStreak } from '../src/game/daily';
 import { hashString } from '../src/core/rng';
 import { TIERS, behindAssist, biorhythm, challengeRace, ladderComplete, offerHelp, raceUnlocked, recordResult, type ChallengeProgress } from '../src/game/challenge';
-import { carPrice, goldCount, newlyAffordable, medalPoints, stageUnlockedById, unlockText, type ProgressView } from '../src/game/progression';
-import { CAREER_IDS, LOOP_IDS, STAGES, getStage, nextStageId } from '../src/stage/stages';
+import { careerDone, carPrice, goldCount, newlyAffordable, medalPoints, nextRace, raceDone, stageUnlockedById, unlockText, type ProgressView } from '../src/game/progression';
+import { CAREER_IDS, LOOP_IDS, STAGES, getStage } from '../src/stage/stages';
+import { nextMedal } from '../src/game/medals';
 import { canShowMidgame, newAdClock, noteMidgame } from '../src/game/adPolicy';
 import { SAVE_VERSION, defaultSave, migrate, parseSave, serializeSave } from '../src/core/save';
 import { defaultLook } from '../src/car/setup';
@@ -282,7 +283,7 @@ describe('unlocks', () => {
     const m: Record<string, Medal> = { 'forest-01': 'silver', 'forest-02': 'silver', 'forest-03': 'silver', 'forest-04': 'bronze' };
     expect(medalPoints(m)).toBe(7);
     expect(stageUnlockedById('desert-01', view(m))).toBe(false);
-    expect(unlockText(getStage('desert-01'), view(m))).toBe('1 more medal to unlock');
+    expect(unlockText(getStage('desert-01'), view(m))).toBe('1 more medal or every Forest race to unlock');
     m['forest-04'] = 'silver';
     expect(stageUnlockedById('desert-01', view(m))).toBe(true);
     expect(medalPoints({ 'daily-20261213': 'author' })).toBe(0);
@@ -303,13 +304,47 @@ describe('unlocks', () => {
     expect(newlyAffordable(['comet', 'vagn'], 800, 1700)).toEqual(['lucciola']);
   });
 
-  it('next stage stays inside the biome', () => {
-    expect(nextStageId('forest-01')).toBe('forest-05');
-    expect(nextStageId('forest-05')).toBe('forest-02');
-    expect(nextStageId('forest-04')).toBeNull();
-    expect(nextStageId('loop-mesa')).toBeNull();
+  it('a finished race opens the next one, medal or not', () => {
+    expect(raceDone('forest-01', view({}))).toBe(false);
+    const slow = view({}, { bestMs: { 'forest-01': 400_000 } });
+    expect(raceDone('forest-01', slow)).toBe(true);
+    expect(stageUnlockedById('forest-05', slow)).toBe(true);
+    expect(stageUnlockedById('forest-03', slow)).toBe(false);
+  });
+
+  it('driving race after race leads through all 18, without a single medal', () => {
+    const bestMs: Record<string, number> = {};
+    const p = view({}, { bestMs });
+    let id = nextRace(p, '');
+    const order: string[] = [];
+    for (let k = 0; k < CAREER_IDS.length; k++) {
+      expect(stageUnlockedById(id, p), id).toBe(true);
+      order.push(id);
+      bestMs[id] = 999_000;
+      id = nextRace(p, id);
+    }
+    expect(order).toEqual([...CAREER_IDS]);
+    expect(careerDone(p)).toBe(18);
+    // All finished: round again, one by one
+    expect(nextRace(p, 'forest-01')).toBe('forest-05');
+    expect(nextRace(p, CAREER_IDS[17]!)).toBe('forest-01');
+  });
+
+  it('the next race is the first one left: from here on, then the ones skipped earlier', () => {
+    const p = view({ 'forest-01': 'gold', 'forest-02': 'bronze' });
+    expect(nextRace(p, 'forest-01')).toBe('forest-05');
+    expect(nextRace(p, 'forest-02')).toBe('forest-03');
+    // Not finished yet (left halfway): that same race
+    expect(nextRace(p, 'forest-05')).toBe('forest-05');
+    // The way on is locked: back to the one skipped
+    expect(nextRace(view({ 'forest-01': 'bronze', 'forest-02': 'bronze', 'forest-03': 'bronze', 'forest-04': 'bronze', 'forest-06': 'bronze' }), 'forest-04')).toBe('forest-05');
+    expect(nextRace(p, 'loop-mesa')).toBe('forest-05');
     expect(CAREER_IDS).toHaveLength(18);
     expect(LOOP_IDS).toHaveLength(4);
+  });
+
+  it('every medal has a next one up to the crown', () => {
+    expect(['none', 'bronze', 'silver', 'gold', 'author'].map((m) => nextMedal(m as Medal))).toEqual(['bronze', 'silver', 'gold', 'author', null]);
   });
 });
 

@@ -84,6 +84,21 @@ export function inTow(cars: readonly PackCar[], me: number): boolean {
   return false;
 }
 
+/** Metres to the nearest car in front of and behind cars[me], along the road. */
+export function gaps(cars: readonly PackCar[], me: number, out: { ahead: number; behind: number }): void {
+  out.ahead = Infinity;
+  out.behind = Infinity;
+  const a = cars[me];
+  if (!a) return;
+  for (let i = 0; i < cars.length; i++) {
+    const b = cars[i];
+    if (!b || i === me || b.u < -1e5) continue;
+    const du = b.u - a.u;
+    if (du > 0) out.ahead = Math.min(out.ahead, du);
+    else out.behind = Math.min(out.behind, -du);
+  }
+}
+
 /** Slipstream level after one tick. */
 export function draftStep(level: number, tow: boolean, dt: number): number {
   const D = CONFIG.draft;

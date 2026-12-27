@@ -34,8 +34,8 @@ export interface LoopShape {
 
 export type Unlock =
   | { kind: 'start' }
-  | { kind: 'stage'; id: string } // previous stage finished (any medal)
-  | { kind: 'medals'; n: number } // medal points (see NOTES "Progression")
+  | { kind: 'stage'; id: string } // that race finished (medal or not)
+  | { kind: 'medals'; n: number; land: Biome } // medal points (see NOTES "Progression"), or every race of that land finished
   | { kind: 'challenge'; tier: number }; // Challenge ladder reached this tier
 
 export interface StageParams {
@@ -227,7 +227,7 @@ const FAST: Readonly<Record<string, StageParams>> = Object.fromEntries([
     tutorial: false,
     targetS: 55,
     stars: 2,
-    unlock: { kind: 'medals', n: 8 },
+    unlock: { kind: 'medals', n: 8, land: 'forest' },
     surfaceLabel: 'gravel → sand',
     character: 'Flat out across the mesa',
     weather: 'clear',
@@ -324,7 +324,7 @@ export const STAGES: readonly StageParams[] = [
   rally('desert-06', 'desert', { name: 'Corkscrew Butte', legs: C.CORKSCREW, widthM: 14, treeDensity: 0.9, weather: 'night', night: 0.8, character: 'One long climb that only gets tighter', stars: 4, unlock: after('desert-03') }),
   rally('desert-04', 'desert', { name: 'Sundown Plateau', legs: C.SUNDOWN, widthM: 16.5, treeDensity: 0.9, weather: 'sandstorm', character: 'Fast sweepers, big jumps, blind in the dust', stars: 4, unlock: after('desert-03') }),
   // ---------------- snow ----------------
-  rally('snow-01', 'snow', { name: 'Pine Frost', legs: C.PINE_FROST, widthM: 16, weather: 'snowfall', character: 'Open bends, falling snow, one hairpin', stars: 3, unlock: { kind: 'medals', n: 16 } }),
+  rally('snow-01', 'snow', { name: 'Pine Frost', legs: C.PINE_FROST, widthM: 16, weather: 'snowfall', character: 'Open bends, falling snow, one hairpin', stars: 3, unlock: { kind: 'medals', n: 16, land: 'desert' } }),
   rally('snow-05', 'snow', { name: 'Igloo Ring', legs: C.IGLOO, laps: 2, widthM: 15, treeDensity: 0.9, weather: 'aurora', night: 0.9, character: 'Ice, hairpins and northern lights, 2 laps', stars: 4, unlock: after('snow-01') }),
   rally('snow-02', 'snow', { name: 'Ice Ladder', legs: C.ICE_LADDER, widthM: 15, treeDensity: 0.9, weather: 'clear', character: 'Seven hairpins, one after another', stars: 4, unlock: after('snow-01') }),
   rally('snow-03', 'snow', { name: 'Avalanche Gully', legs: C.GULLY, widthM: 13.5, treeClearM: 5, treeDensity: 1.1, weather: 'snowfall', character: 'A narrow, banked trench and a snow shed', stars: 4, unlock: after('snow-02') }),
@@ -356,13 +356,4 @@ export function getStage(id: string): StageParams {
   const s = findStage(id);
   if (!s) throw new Error(`Unknown stage "${id}"`);
   return s;
-}
-
-/** Next career stage in the same biome (finish screen "Next"), or null. */
-export function nextStageId(id: string): string | null {
-  const s = findStage(id);
-  if (!s || !isCareer(s)) return null;
-  const list = careerStages(s.def.biome);
-  const i = list.findIndex((p) => p.def.id === id);
-  return list[i + 1]?.def.id ?? null;
 }

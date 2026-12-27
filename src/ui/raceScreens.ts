@@ -8,17 +8,18 @@ import type { App, DrivePlan } from '../game/app';
 import type { RaceResult } from '../game/session';
 import type { AppliedResult } from '../game/results';
 import { doubleCoins } from '../game/results';
-import { formatDelta, formatTime } from '../game/medals';
+import { MEDAL_RANK, formatDelta, formatTime, nextMedal } from '../game/medals';
 import { challengeRace, TIERS } from '../game/challenge';
 import { dailyRallyBestKey, isDamaged, repair, repairAvailable } from '../game/daily';
-import { nextStageId } from '../stage/stages';
-import { carPrice, nextCar, stageUnlockedById } from '../game/progression';
+import { careerStages, getStage } from '../stage/stages';
+import { carPrice, nextCar, nextRace, raceDone } from '../game/progression';
 import { progressView } from '../game/results';
 import { performanceClass, performanceRating } from '../game/economy';
 import { upgradeMultipliers } from '../car/upgrades';
 import { isOwned, shopItem } from '../game/shop';
 import type { Screen } from './router';
-import { button, h, medalIcon } from './dom';
+import { button, h } from './dom';
+import { MEDAL_LABEL, medalIcon, medalTime, raceStrip } from './medals';
 import * as menus from './menus';
 import { boxReady, type Goal } from '../game/rewards';
 import { contractText } from '../game/contracts';
@@ -28,7 +29,6 @@ import { rivalCard } from './rivalCards';
 import { EGGS, EGG_COUNT } from '../stage/eggs';
 
 const ORDINAL = ['1ST', '2ND', '3RD'];
-const MEDAL_LABEL: Record<string, string> = { none: 'NO MEDAL', bronze: 'BRONZE', silver: 'SILVER', gold: 'GOLD', author: 'AUTHOR' };
 const TYRE_LABEL: Record<TyreType, string> = { gravel: 'GRAVEL', tarmac: 'TARMAC', snow: 'SNOW' };
 const PART_LABEL: Record<DamagePart, string> = { hood: 'Hood', doorL: 'Left door', doorR: 'Right door', bumperF: 'Front bumper', bumperR: 'Rear bumper' };
 const MODE_LABEL: Record<DrivePlan['mode'], string> = { career: 'CAREER', timeAttack: 'TIME ATTACK', dailyRecord: 'DAILY RECORD', dailyRally: 'DAILY RALLY', challenge: 'CHALLENGE' };
@@ -78,10 +78,10 @@ export function preStage(app: App, plan: DrivePlan): Screen {
       } else if (plan.mode === 'career' || plan.mode === 'timeAttack' || plan.mode === 'dailyRecord') {
         const m = p.def.medalTimesMs;
         const times = h('div', 'medal-times', '', panel);
-        for (const k of ['gold', 'silver', 'bronze'] as const) {
+        for (const k of ['author', 'gold', 'silver', 'bronze'] as const) {
           const t = h('span', '', '', times);
           medalIcon(t, k);
-          h('span', '', formatTime(m[k]), t);
+          h('span', '', medalTime(m[k]), t);
         }
         const best = plan.mode === 'dailyRecord' ? s.daily.bestMs[p.def.id] : s.bestMs[p.def.id];
         if (best !== undefined) h('div', 'muted', `YOUR BEST ${formatTime(best)}`, panel);
@@ -244,6 +244,9 @@ export function crashDialog(app: App): Screen {
 
 export function finishScreen(app: App, plan: DrivePlan, r: RaceResult, a: AppliedResult | null, goals: readonly Goal[] = []): Screen {
   let doubled = false;
+  /** Opened before (back from the replay): nothing fills or counts down again. */
+  let seen = false;
+  let stopAuto = (): void => {};
   return {
     id: 'finish',
     enter(root) {
@@ -260,9 +263,7 @@ export function finishScreen(app: App, plan: DrivePlan, r: RaceResult, a: Applie
       if (a && plan.mode !== 'challenge' && plan.mode !== 'dailyRally') {
         if (a.improved) h('div', 'fpb new', a.prevBestMs === null ? 'FIRST TIME SET' : `NEW BEST  ${formatDelta(r.timeMs - a.prevBestMs)}`, p);
         else if (a.prevBestMs !== null) h('div', 'fpb', `BEST ${formatTime(a.prevBestMs)}  ${formatDelta(r.timeMs - a.prevBestMs)}`, p);
-        const m = h('div', `medal medal-${a.medal}`, '', p);
-        h('i', '', '', m);
-        h('span', '', MEDAL_LABEL[a.medal] ?? '', m);
+        progress(app, plan, r, a, p, !seen);
       }
       // The ones who remember: how they took it
       if (a && r.grudges.length > 0) {
@@ -276,9 +277,10 @@ export function finishScreen(app: App, plan: DrivePlan, r: RaceResult, a: Applie
           });
         }
       }
-      // Laps (loops)
+      // Laps (loops) or splits, and next to them the order at the finish
+      const tabs = h('div', 'ftabs', '', p);
       if (r.lapMs.length > 0) {
-        const t = h('table', '', '', p);
+        const t = h('table', '', '', tabs);
         const bestLap = Math.min(...r.lapMs);
         const bestK = r.lapMs.indexOf(bestLap); // ties: only the first lap to set the time
         r.lapMs.forEach((ms, k) => {
@@ -288,7 +290,7 @@ export function finishScreen(app: App, plan: DrivePlan, r: RaceResult, a: Applie
           h('td', 'tag', k === bestK ? (a?.lapImproved ? 'LAP RECORD' : 'BEST') : '', tr);
         });
       } else if (r.splitsMs.length > 0 && plan.mode !== 'challenge') {
-        const t = h('table', '', '', p);
+        const t = h('table', '', '', tabs);
         r.splitsMs.forEach((ms, k) => {
           const tr = h('tr', '', '', t);
           h('td', '', k === r.splitsMs.length - 1 ? 'FINISH' : `CP ${k + 1}`, tr);
@@ -303,8 +305,9 @@ export function finishScreen(app: App, plan: DrivePlan, r: RaceResult, a: Applie
       // Rivals: the full classification, fastest first
       if (r.rivals.length > 0) {
         const place = 1 + r.rivals.filter((v) => v.finishMs >= 0 && v.finishMs < r.timeMs).length;
-        if (plan.mode === 'career') h('div', 'fnote', `${ORDINAL[place - 1] ?? `${place}TH`} OF ${r.rivals.length + 1} ON THE ROAD`, p);
-        const t = h('table', 'rivals', '', p);
+        const side = h('div', '', '', tabs);
+        if (plan.mode === 'career') h('div', 'fnote', `${ORDINAL[place - 1] ?? `${place}TH`} OF ${r.rivals.length + 1} ON THE ROAD`, side);
+        const t = h('table', 'rivals', '', side);
         const order = [...r.rivals].sort((a2, b2) => (a2.finishMs < 0 ? Infinity : a2.finishMs) - (b2.finishMs < 0 ? Infinity : b2.finishMs));
         const you = (): void => {
           const tr0 = h('tr', 'you', '', t);
@@ -370,12 +373,17 @@ export function finishScreen(app: App, plan: DrivePlan, r: RaceResult, a: Applie
       const btns = h('div', 'fbtns', '', p);
       let primary: HTMLButtonElement | null = null;
       const canRetry = plan.mode !== 'dailyRally' && !app.nitroDue;
-      if (canRetry) primary = button(btns, app.mobile ? 'RETRY' : 'RETRY  [R]', () => app.restart());
       const next = nextAction(app, plan, r, a);
       if (next) {
-        const b = button(btns, next.label, next.go, { alt: canRetry });
-        if (!canRetry || next.primary) primary = b;
+        primary = button(btns, next.label, next.go, { cls: 'next' });
+        if (next.auto && !seen && app.settings.autoNext) stopAuto = startAuto(app, primary, next.go);
       }
+      if (canRetry) {
+        const b = button(btns, app.mobile ? 'RETRY' : 'RETRY  [R]', () => app.restart(), { alt: primary !== null });
+        primary ??= b;
+      }
+      if (next?.card) button(btns, 'CHANGE CAR', next.card, { alt: true });
+      seen = true;
       button(btns, 'WATCH REPLAY', () => app.watchReplay(), { alt: true });
       if (a && a.coins > 0 && (app.adsOn || doubled)) {
         const dbl = button(btns, `▶ ${CONFIG.economy.rewardedCoinMul}× COINS (WATCH AD)`, async () => {
@@ -402,12 +410,79 @@ export function finishScreen(app: App, plan: DrivePlan, r: RaceResult, a: Applie
       if (primary) primary.dataset['autofocus'] = '';
     },
     exit() {
+      stopAuto();
       app.onWallet = null;
     },
     back() {
       app.leaveRace(true);
     },
   };
+}
+
+/** What this run was worth: the medal, what the next one takes, and the land's races with their diamonds. */
+function progress(app: App, plan: DrivePlan, r: RaceResult, a: AppliedResult, p: HTMLElement, fresh: boolean): void {
+  const s = app.save.data;
+  const id = plan.params.def.id;
+  const daily = plan.mode === 'dailyRecord';
+  const best = daily ? a.medal : (s.medals[id] ?? 'none');
+  const row = h('div', `fprog${app.settings.reduceMotion ? ' calm' : ''}`, '', p);
+  const m = medalIcon(row, a.medal, false);
+  if (fresh && MEDAL_RANK[a.medal] > MEDAL_RANK[a.prevMedal]) m.classList.add('fresh');
+  const t = h('div', 'mt', '', m);
+  h('b', '', MEDAL_LABEL[a.medal], t);
+  if (MEDAL_RANK[best] > MEDAL_RANK[a.medal]) h('small', '', `BEST RUN: ${MEDAL_LABEL[best]}`, t);
+  const goal = nextMedal(best);
+  const time = (daily ? s.daily.bestMs[id] : s.bestMs[id]) ?? r.timeMs;
+  if (goal) h('small', '', `${MEDAL_LABEL[goal]}: ${Math.max(0.01, (time - plan.params.def.medalTimesMs[goal]) / 1000).toFixed(2)} S FASTER`, t);
+  if (plan.mode !== 'career' || plan.duel) return;
+  const pv = progressView(s);
+  const first = a.prevBestMs === null && a.prevMedal === 'none';
+  const land = plan.params.def.biome;
+  const side = h('div', 'fland', '', row);
+  const list = careerStages(land);
+  const got = list.filter((x) => raceDone(x.def.id, pv)).length;
+  h('small', '', got === list.length ? `EVERY ${land.toUpperCase()} RACE FINISHED` : `${land.toUpperCase()}: ${got}/${list.length} FINISHED`, side);
+  raceStrip(side, land, s, { ...(fresh && first ? { just: id } : {}), next: nextRace(pv, id), medals: true });
+}
+
+/** The next race starts by itself unless the player touches anything. Returns the way to call it off. */
+function startAuto(app: App, b: HTMLButtonElement, go: () => void): () => void {
+  let left: number = CONFIG.autoNextS;
+  let moved = 0;
+  const count = h('em', '', String(left), b);
+  const bar = h('i', 'drain', '', b);
+  const move = (e: PointerEvent): void => {
+    moved += Math.abs(e.movementX) + Math.abs(e.movementY);
+    if (moved > 60) stop();
+  };
+  let was = performance.now();
+  const timer = setInterval(() => {
+    const now = performance.now();
+    const dt = Math.min(0.5, (now - was) / 1000); // a hidden tab does not count
+    was = now;
+    if (document.hidden || app.router.blocked) return;
+    if (typeof navigator.getGamepads === 'function' && [...navigator.getGamepads()].some((g) => g && (g.buttons.some((x) => x.pressed) || g.axes.some((x) => Math.abs(x) > 0.6)))) {
+      stop();
+      return;
+    }
+    left -= dt;
+    count.textContent = String(Math.max(1, Math.ceil(left)));
+    bar.style.transform = `scaleX(${Math.max(0, left / CONFIG.autoNextS).toFixed(3)})`;
+    if (left > 0) return;
+    stop();
+    go();
+  }, 100);
+  const stop = (): void => {
+    clearInterval(timer);
+    // Hidden, not removed: a button must not move away under the finger that pressed it
+    count.style.visibility = 'hidden';
+    bar.remove();
+    for (const k of ['pointerdown', 'keydown', 'wheel'] as const) window.removeEventListener(k, stop, true);
+    window.removeEventListener('pointermove', move, true);
+  };
+  for (const k of ['pointerdown', 'keydown', 'wheel'] as const) window.addEventListener(k, stop, { capture: true, passive: true });
+  window.addEventListener('pointermove', move, { capture: true, passive: true });
+  return stop;
 }
 
 // ---------------------------------------------------------------- Replay / photo
@@ -511,33 +586,25 @@ export function photoMode(app: App): Screen {
   };
 }
 
-function nextAction(app: App, plan: DrivePlan, r: RaceResult, a: AppliedResult | null): { label: string; go: () => void; primary: boolean } | null {
+interface NextStep {
+  label: string;
+  go: () => void;
+  /** Starts by itself after a few seconds. */
+  auto?: boolean;
+  /** The same race by way of its race card, to change car or tyres. */
+  card?: () => void;
+}
+
+function nextAction(app: App, plan: DrivePlan, r: RaceResult, a: AppliedResult | null): NextStep | null {
   const s = app.save.data;
-  if (app.nitroDue) return { label: 'NITRO UNLOCKED! GO GET IT', primary: true, go: () => app.leaveRace(false) };
+  if (app.nitroDue) return { label: 'NITRO UNLOCKED! GO GET IT', go: () => app.leaveRace(false) };
   if (plan.testDrive) return null;
-  if (plan.tutorial) {
-    // Section 20: after the tutorial, show the medal grid once (with an arrow at forest-02).
-    return {
-      label: 'CONTINUE',
-      primary: true,
-      go: () => {
-        app.leaveRace(false);
-        app.router.show(menus.stageGrid(app, 'forest'));
-      },
-    };
-  }
   switch (plan.mode) {
     case 'career': {
-      const id = nextStageId(plan.params.def.id);
-      if (!id || !stageUnlockedById(id, progressView(s))) return null;
-      return {
-        label: 'NEXT STAGE',
-        primary: a !== null && a.medal !== 'none',
-        go: () => {
-          app.leaveRace(false);
-          app.preStage(app.careerPlan(id));
-        },
-      };
+      const id = nextRace(progressView(s), plan.params.def.id);
+      // Something to decide first (a new car, a duel): wait for the player
+      const choice = !a || plan.tutorial || plan.duel !== undefined || a.newCars.length > 0 || r.grudges.some((e) => s.grudges[e.id].duel);
+      return { label: `NEXT RACE: ${getStage(id).name.toUpperCase()}`, auto: !choice, go: () => app.goTo(id), card: () => app.goTo(id, true) };
     }
     case 'challenge': {
       const c = plan.challenge;
@@ -546,7 +613,6 @@ function nextAction(app: App, plan: DrivePlan, r: RaceResult, a: AppliedResult |
       if (!challengeRace(nr.tier, nr.race)) return null;
       return {
         label: 'NEXT RACE',
-        primary: true,
         go: () => {
           app.leaveRace(false);
           app.router.show(menus.raceCard(app, nr.tier, nr.race));
@@ -557,7 +623,6 @@ function nextAction(app: App, plan: DrivePlan, r: RaceResult, a: AppliedResult |
       if (!a || a.rallyDone) return null;
       return {
         label: 'SERVICE PARK',
-        primary: true,
         go: () => {
           app.leaveRace(false);
           app.router.show(service(app));
