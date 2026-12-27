@@ -17,6 +17,8 @@ export interface Settings {
   intro: boolean;
   /** Podium after a race against rivals. */
   podium: boolean;
+  /** Career results: the next race starts by itself after a few seconds. */
+  autoNext: boolean;
   volume: number; // 0..1
   camera: CameraMode;
   autoAccel: boolean;
@@ -43,6 +45,7 @@ export function defaultSettings(isMobile: boolean, lowEnd = false): Settings {
     raceLine: 'auto',
     intro: true,
     podium: true,
+    autoNext: true,
     volume: 0.8,
     camera: 'chase',
     autoAccel: isMobile,

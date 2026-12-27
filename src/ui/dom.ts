@@ -27,13 +27,6 @@ export function button(parent: HTMLElement, label: string, onClick: () => void, 
   return b;
 }
 
-/** Medal glyph: shape + label, never colour alone (section 25). */
-export function medalIcon(parent: HTMLElement, medal: string, small = true): HTMLElement {
-  const m = h('span', `medal medal-${medal}${small ? ' small' : ''}`, '', parent);
-  h('i', '', '', m);
-  return m;
-}
-
 export function clear(e: HTMLElement): void {
   while (e.firstChild) e.removeChild(e.firstChild);
 }

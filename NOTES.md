@@ -396,7 +396,7 @@ rays use membership CAR / filter WORLD.
   - Section 8 unlocks cars by golds (kaze at 30), but the career has only 12 stages.
   - So "golds" = gold/author medals on any of the 16 stages (12 career + 4 loops) + challenge
     race wins: max 16 + 20 = 36, which is ≥ 30.
-  - Stage unlocks ("8 medals") use medal points (bronze 1, silver 2, gold 3, author 4). The
+  - Land unlocks ("8 medals", or every race of the land before: see "Race to race") use medal points (bronze 1, silver 2, gold 3, author 4). The
     biome screen explains this.
 - **Surfaces.**
   - Section 21's "sand-gravel" maps to the gravel surface: there is no 4th surface type, and
@@ -1091,3 +1091,14 @@ Wish: rivals with the stats of the player's car (two a little above, some a touc
 - **Shown** by `fx/rivalFx.ts`: blue flames, tyre smoke.
 - Probes: `slide` (drift against grip, `FAR=1`: near against far-away driving), `rivals` (`UP`, `SKILL`, `HEAT`). 44 full races on all 22 tracks: the stand-in driver ends 0.2-6.7 s behind the winner, someone within 25 m most of the race, 8 resets in 220 rival drives.
 - Tests: `tests/fairRivals.test.ts`.
+
+## Race to race: diamonds, medals, next race (26 Dec, late; requested by the owner)
+
+Report: finishing a race did not fill the pink diamond and did not lead to the next race. Causes: the pink diamond was the *author* medal (only for beating the author time, explained nowhere); the "NEXT" arrow was fixed to Sawmill Circuit; CONTINUE restarted the last race; the last race of a land had no next button; a race finished without a medal did not unlock the next one although the text said "Finish X to unlock".
+
+- **Diamond** = finished at least once (`progression.raceDone`: a best time or a medal). **Medal** = best run: bronze (1 star), silver (2), gold (3), crowned gold (crown; still `author` in the save). Both drawn in `ui/medals.ts`; `raceStrip` shows a land's six races on the Career page and the results. Cards and results name the time of the next medal up.
+- **Unlocks**: `stage` = that race finished, medal or not. `medals` = enough points *or* every race of the land before finished, so finishing always leads on. Saves, medals and best times unchanged.
+- **Next race** (`progression.nextRace`): the first open race still to finish, onward from the last one, then the skipped ones; all done: round again. Used by the results, the menu's NEXT RACE, the Career page and the grid.
+- **Straight in**: `app.goTo(id)` / `app.direct(plan)` skip the race card: best tyres for that stage are fitted (not saved), sponsor contracts are rolled and shown on the loading screen. CHANGE CAR on the results opens the race card instead.
+- **By itself**: after `CONFIG.autoNextS` (12 s) the next race starts, unless anything is pressed, scrolled or the mouse is moved. Not after the lesson, a duel, a race that made a new car affordable or left a duel open, nor when coming back from the replay. Settings > NEXT RACE STARTS BY ITSELF.
+- Tests: `tests/progression.test.ts` (all 18 in a row without a medal). Checked in the browser at computer and phone size with finished races: podium, results, next race by itself, retry, change car, replay and back, duel, time attack.

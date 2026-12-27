@@ -84,7 +84,7 @@ export const ACHIEVEMENTS: readonly AchievementDef[] = [
   def('tutorial', 'Lesson Learned', 'Finish Pinewood Sprint.', 50, (c) => fin(c)?.stageId === 'forest-01'),
   def('first_silver', 'Second Best', 'Earn a silver medal.', 75, (c) => anyMedal(c.save, 'silver')),
   def('first_gold', 'Golden Hour', 'Earn a gold medal.', 150, (c) => anyMedal(c.save, 'gold')),
-  def('first_author', 'Dusk Master', "Beat an author's time.", 500, (c) => anyMedal(c.save, 'author'), { rare: true }),
+  def('first_author', 'Dusk Master', 'Win a crowned gold medal.', 500, (c) => anyMedal(c.save, 'author'), { rare: true }),
   def('medals_20', 'Medal Rack', 'Collect 20 medals.', 150, (c) => medalPoints(c.save.medals) >= A.medalsSome),
   def('medals_40', 'Trophy Wall', 'Collect 40 medals.', 300, (c) => medalPoints(c.save.medals) >= A.medalsMany),
   def('forest_gold', 'Forest Ranger', 'Gold or better on every forest stage.', 250, (c) => biomeGold(c.save, 'forest')),

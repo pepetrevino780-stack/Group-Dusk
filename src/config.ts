@@ -969,6 +969,8 @@ export const CONFIG = {
     course: { goldMul: 1.07, silverMul: 1.22, bronzeMul: 1.6 },
     guaranteedBronzeMs: 3_600_000, // tutorial: every finish earns bronze
   },
+  /** Career results: the next race starts by itself after this, unless you touch anything. */
+  autoNextS: 12,
   race: {
     countdownS: 3,
     splitShowS: 2,

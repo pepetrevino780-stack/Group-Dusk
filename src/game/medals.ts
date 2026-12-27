@@ -31,6 +31,11 @@ export function medalFor(timeMs: number, t: MedalTimes): Medal {
 
 export const MEDAL_RANK: Record<Medal, number> = { none: 0, bronze: 1, silver: 2, gold: 3, author: 4 };
 
+/** The next one up, null at the top. */
+export function nextMedal(m: Medal): Exclude<Medal, 'none'> | null {
+  return (['bronze', 'silver', 'gold', 'author', null] as const)[MEDAL_RANK[m]] ?? null;
+}
+
 export function betterMedal(a: Medal, b: Medal): Medal {
   return MEDAL_RANK[a] >= MEDAL_RANK[b] ? a : b;
 }

@@ -49,7 +49,7 @@ export interface ContractResult {
 }
 
 export function progressView(s: SaveData): ProgressView {
-  return { medals: s.medals, tutorialDone: s.tutorialDone, challenge: { tier: s.challenge.tier, won: s.challenge.won } };
+  return { medals: s.medals, tutorialDone: s.tutorialDone, challenge: { tier: s.challenge.tier, won: s.challenge.won }, bestMs: s.bestMs };
 }
 
 function base(): AppliedResult {
