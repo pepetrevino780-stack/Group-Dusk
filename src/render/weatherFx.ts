@@ -156,11 +156,11 @@ export class WeatherFx {
   private flashAge = 9;
   private readonly calm: boolean;
 
-  constructor(rc: RenderContext, biome: Biome, weather: WeatherId, night: number, density: number, roadMats: Iterable<THREE.MeshStandardMaterial>, glows: readonly number[], waters: readonly Water[], cars: number, reduceMotion: boolean) {
+  constructor(rc: RenderContext, biome: Biome, weather: WeatherId, night: number, density: number, roadMats: Iterable<THREE.MeshStandardMaterial>, glows: readonly number[], roadLights: readonly number[], waters: readonly Water[], cars: number, reduceMotion: boolean) {
     this.rc = rc;
     this.biome = biome;
     this.calm = reduceMotion;
-    this.glowList = glows;
+    this.glowList = roadLights;
     this.lampSlots = rc.quality === 'low' ? 3 : MIRROR_LAMPS;
     const L: Look = CONFIG.weather[weather];
     this.look = L;

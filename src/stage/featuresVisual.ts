@@ -25,6 +25,14 @@ export class FeaturesVisual {
   readonly group = new THREE.Group();
   /** Points that shine in the dark (x, y, z, size, r, g, b): lamps, signs, tunnel lights. */
   readonly glows: number[] = [];
+  /** The strong ones beside the road: they shine on it when it is wet. */
+  get roadLights(): number[] {
+    const out: number[] = [];
+    for (let i = 0; i < this.own7; i += 7) if ((this.glows[i + 3] ?? 0) * Math.max(this.glows[i + 4] ?? 0, this.glows[i + 5] ?? 0, this.glows[i + 6] ?? 0) > 2.2) out.push(...this.glows.slice(i, i + 7));
+    return out;
+  }
+  /** How much of the list is this class's own; landmarks further out add theirs behind it. */
+  private own7 = 0;
   private readonly own: Array<{ dispose(): void }> = [];
   private readonly time = { value: 0 };
   private readonly kits: KitVisual[] = [];
@@ -41,6 +49,7 @@ export class FeaturesVisual {
     this.water(st, biome);
     this.village(st, rng, shadows);
     this.chevrons(st);
+    this.own7 = this.glows.length;
     parent.add(this.group);
   }
 

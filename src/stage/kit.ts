@@ -106,7 +106,8 @@ export class Kit {
   sign(word: Word, w: number, h: number, x: number, y: number, z: number, yaw = 0, tall = false): this {
     const m = this.m.clone().multiply(new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw), new THREE.Vector3(1, 1, 1)));
     this.signs.push({ word, m, w, h, tall });
-    this.glow(x, y, z, Math.min(5, 1.6 + w * 0.5), new THREE.Color(toneOf(word)).getHex(), 0.5);
+    // Tall neon hangs over the pavement: bright enough to shine on a wet road
+    this.glow(x, y, z, tall ? 4.2 : Math.min(5, 1.6 + w * 0.5), new THREE.Color(toneOf(word)).getHex(), tall ? 0.62 : 0.5);
     return this;
   }
 

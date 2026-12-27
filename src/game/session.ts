@@ -365,7 +365,7 @@ export class RaceSession {
     this.applySettings(deps.settings);
     rc.setBiome(stage.params.def.biome, stage.params.night ?? 0, sky);
     for (let i = 0; i <= this.opponents.length; i++) this.litCars.push({ x: 0, y: -99, z: 0, fx: 1, fz: 0, slope: 0, speed: 0, brake: false, visible: false });
-    this.weather = new WeatherFx(rc, stage.params.def.biome, sky, stage.params.night ?? 0, density, stage.visual.roadMats.values(), stage.visual.features.glows, stage.physics.features.waters, this.litCars.length, deps.settings.reduceMotion);
+    this.weather = new WeatherFx(rc, stage.params.def.biome, sky, stage.params.night ?? 0, density, stage.visual.roadMats.values(), stage.visual.features.glows, stage.visual.features.roadLights, stage.physics.features.waters, this.litCars.length, deps.settings.reduceMotion);
     this.dust.wet = this.weather.wet > 0.5;
     stage.visual.setSky((rc.scene.fog as THREE.Fog).color, rc.daylight());
     this.loadGhost();
