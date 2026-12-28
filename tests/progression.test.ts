@@ -275,7 +275,7 @@ describe('unlocks', () => {
     challenge: { tier: 1, won: [] },
     ...extra,
   });
-  it('stage chain, medal points, challenge gate', () => {
+  it('stage chain, medal points', () => {
     expect(stageUnlockedById('forest-01', view({}))).toBe(true);
     expect(stageUnlockedById('forest-02', view({}))).toBe(false);
     expect(stageUnlockedById('forest-02', view({}, { tutorialDone: true }))).toBe(true);
@@ -287,8 +287,6 @@ describe('unlocks', () => {
     m['forest-04'] = 'silver';
     expect(stageUnlockedById('desert-01', view(m))).toBe(true);
     expect(medalPoints({ 'daily-20261213': 'author' })).toBe(0);
-    expect(stageUnlockedById('loop-stadium', view({}, { challenge: { tier: 3, won: [] } }))).toBe(true);
-    expect(stageUnlockedById('loop-stadium', view({}, { challenge: { tier: 2, won: [] } }))).toBe(false);
   });
 
   it('cars are bought: prices rise through the garage, the first one is free', () => {
@@ -296,7 +294,7 @@ describe('unlocks', () => {
     for (const s of STAGES) allGold[s.def.id] = 'gold';
     const won = Array.from({ length: 20 }, (_v, i) => `c${Math.floor(i / 4) + 1}-${(i % 4) + 1}`);
     const p = view(allGold, { challenge: { tier: 6, won } });
-    expect(goldCount(p)).toBe(42);
+    expect(goldCount(p)).toBe(STAGES.length + 20);
     const prices = CAR_IDS.map(carPrice);
     expect(prices[0]).toBe(0);
     for (let i = 1; i < prices.length; i++) expect(prices[i]!).toBeGreaterThan(prices[i - 1]!);
@@ -312,7 +310,7 @@ describe('unlocks', () => {
     expect(stageUnlockedById('forest-03', slow)).toBe(false);
   });
 
-  it('driving race after race leads through all 18, without a single medal', () => {
+  it('driving race after race leads through every map of every land, without a single medal', () => {
     const bestMs: Record<string, number> = {};
     const p = view({}, { bestMs });
     let id = nextRace(p, '');
@@ -324,10 +322,10 @@ describe('unlocks', () => {
       id = nextRace(p, id);
     }
     expect(order).toEqual([...CAREER_IDS]);
-    expect(careerDone(p)).toBe(18);
+    expect(careerDone(p)).toBe(CAREER_IDS.length);
     // All finished: round again, one by one
     expect(nextRace(p, 'forest-01')).toBe('forest-05');
-    expect(nextRace(p, CAREER_IDS[17]!)).toBe('forest-01');
+    expect(nextRace(p, CAREER_IDS[CAREER_IDS.length - 1]!)).toBe('forest-01');
   });
 
   it('the next race is the first one left: from here on, then the ones skipped earlier', () => {
@@ -339,8 +337,15 @@ describe('unlocks', () => {
     // The way on is locked: back to the one skipped
     expect(nextRace(view({ 'forest-01': 'bronze', 'forest-02': 'bronze', 'forest-03': 'bronze', 'forest-04': 'bronze', 'forest-06': 'bronze' }), 'forest-04')).toBe('forest-05');
     expect(nextRace(p, 'loop-mesa')).toBe('forest-05');
-    expect(CAREER_IDS).toHaveLength(18);
-    expect(LOOP_IDS).toHaveLength(4);
+    expect(LOOP_IDS.length).toBeGreaterThanOrEqual(4);
+  });
+
+  it('a race that was finished stays open, and its land with it, whatever leads there now', () => {
+    const p = view({}, { bestMs: { 'forest-04': 90_000, 'snow-05': 99_000 } });
+    expect(stageUnlockedById('forest-04', p)).toBe(true);
+    expect(stageUnlockedById('snow-05', p)).toBe(true);
+    expect(stageUnlockedById('snow-01', p)).toBe(true);
+    expect(stageUnlockedById('desert-01', p)).toBe(false);
   });
 
   it('every medal has a next one up to the crown', () => {

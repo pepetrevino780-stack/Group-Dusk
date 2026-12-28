@@ -47,7 +47,7 @@ export interface SideLine extends RoadLine {
   maxGrade: number;
 }
 
-const SIDE_GROUND: Record<Biome, Ground> = { forest: 'dirt', desert: 'sand', snow: 'snow' };
+const SIDE_GROUND: Record<Biome, Ground> = { forest: 'dirt', desert: 'sand', snow: 'snow', city: 'loose', tunnel: 'loose', coast: 'sand', volcano: 'loose', savanna: 'dirt' };
 
 const at = (a: Float32Array, i: number, k: number): number => a[i * 3 + k] ?? 0;
 

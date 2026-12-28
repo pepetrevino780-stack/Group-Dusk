@@ -86,4 +86,40 @@ export const SIDE_ROADS: Readonly<Record<string, readonly SideRoadDef[]>> = {
     { kind: 'cut', from: 429, to: 759, jump: 0.58 },
     { kind: 'cut', from: 905, to: 1115, jump: 0.6 },
   ],
+  'forest-07': [
+    { kind: 'loop', from: 309, to: 489, bulge: 26 },
+    { kind: 'cut', from: 1298, to: 1508, jump: 0.46 },
+    { kind: 'loop', from: 2070, to: 2250, bulge: 26 },
+  ],
+  'forest-08': [
+    { kind: 'loop', from: 776, to: 956, bulge: 26 },
+    { kind: 'loop', from: 1561, to: 1756, bulge: -26 },
+  ],
+  'forest-09': [
+    { kind: 'cut', from: 1159, to: 1324 },
+    { kind: 'loop', from: 1959, to: 2184, bulge: -26 },
+  ],
+  'desert-07': [
+    { kind: 'cut', from: 1106, to: 1316, jump: 0.58 },
+    { kind: 'loop', from: 1938, to: 2163, bulge: 31 },
+  ],
+  'desert-08': [
+    { kind: 'cut', from: 1106, to: 1271 },
+    { kind: 'cut', from: 1598, to: 1793 },
+  ],
+  'desert-09': [
+    { kind: 'cut', from: 1134, to: 1374, jump: 0.52 },
+    { kind: 'cut', from: 1988, to: 2198, jump: 0.4 },
+  ],
+  'snow-07': [
+    { kind: 'cut', from: 827, to: 1007 },
+  ],
+  'snow-08': [
+    { kind: 'loop', from: 278, to: 503, bulge: 26 },
+    { kind: 'loop', from: 1077, to: 1302, bulge: 26 },
+    { kind: 'cut', from: 2144, to: 2369 },
+  ],
+  'snow-09': [
+    { kind: 'loop', from: 1821, to: 2031, bulge: 26 },
+  ],
 };

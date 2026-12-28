@@ -2,7 +2,10 @@
 // a complete scheme (paint, second colour, sides, hood and roof), drawn in chassis coordinates so it fits every car.
 // All original, with the game's own invented sponsors. No DOM here: the caller hands over the canvas pens.
 
-export type LiveryPool = 'forest' | 'desert' | 'snow' | 'city';
+import type { Biome } from '../types';
+
+/** Every land has its own designs. */
+export type LiveryPool = Biome;
 type Pts = ReadonlyArray<readonly [number, number]>;
 
 /** Draws on the car's side. x: metres, nose +2.05 .. tail -2.05; y: metres, sill -0.42 .. belt line 0.24. */

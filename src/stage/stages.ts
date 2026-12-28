@@ -8,7 +8,9 @@ import type { SideRoadDef } from './sideRoads';
 import type { OpenParams } from './openUp';
 import { SURFACE_OF, compileCourse, estimateMs, type Course, type Leg } from './course';
 import { WEATHER_GRIP, type WeatherId } from './weather';
-import * as C from './courses';
+import { BIOME_INFO } from './biomes';
+import { LANDS, type MapDef } from './maps';
+import { MAP_TABLE } from './maps/table';
 
 /** A piece of a hand-made layout: an arc when turnDeg is set (+ = left), else a straight. */
 export interface Piece {
@@ -35,8 +37,7 @@ export interface LoopShape {
 export type Unlock =
   | { kind: 'start' }
   | { kind: 'stage'; id: string } // that race finished (medal or not)
-  | { kind: 'medals'; n: number; land: Biome } // medal points (see NOTES "Progression"), or every race of that land finished
-  | { kind: 'challenge'; tier: number }; // Challenge ladder reached this tier
+  | { kind: 'medals'; n: number; land: Biome }; // medal points (see NOTES "Progression"), or every race of that land finished
 
 export interface StageParams {
   def: StageDef;
@@ -83,44 +84,12 @@ export interface StageParams {
   character: string;
 }
 
-/**
- * Author times (ms). PROVISIONAL: 1.045 x the quickest rival's drive (`PACE=1.05 npm run probe -- fox`). Replace with the developer's own times after
- * playtesting (section 21). Loops: total time over all laps. Where the alternative paths are much
- * quicker (`npm run probe -- fox`) most of that gain is taken off.
- */
-export const AUTHOR_MS: Record<string, number> = {
-  'forest-01': 46_000,
-  'forest-02': 75_000,
-  'forest-03': 65_500,
-  'forest-04': 67_000,
-  'forest-05': 65_500,
-  'forest-06': 56_000,
-  'desert-01': 56_500,
-  'desert-02': 58_000,
-  'desert-03': 60_500,
-  'desert-04': 76_000,
-  'desert-05': 92_500,
-  'desert-06': 44_000,
-  'snow-01': 55_000,
-  'snow-02': 67_000,
-  'snow-03': 55_000,
-  'snow-04': 65_500,
-  'snow-05': 81_500,
-  'snow-06': 53_500,
-  'loop-quarry': 112_500,
-  'loop-mesa': 148_500,
-  'loop-lake': 144_000,
-  'loop-stadium': 107_000,
-};
-
 /** Jump lips (m) of the flat-out stages: only where the landing is straight. */
 const JUMPS: Readonly<Record<string, readonly number[]>> = {
   'forest-01': [865],
   'desert-01': [1095, 1955, 2730],
   'loop-mesa': [1440],
 };
-
-const TIER: Record<Biome, 1 | 2 | 3> = { forest: 1, desert: 2, snow: 3 };
 
 function def(id: string, biome: Biome, lengthM: number, opts: { kind?: 'point' | 'loop'; laps?: number; technical?: boolean; authorMs?: number; seedSalt?: number; guaranteedBronze?: boolean } = {}): StageDef {
   const seed = opts.seedSalt ? hashCombine(hashString(id), opts.seedSalt) : hashString(id);
@@ -131,8 +100,8 @@ function def(id: string, biome: Biome, lengthM: number, opts: { kind?: 'point' |
     kind: opts.kind ?? 'point',
     laps: opts.laps ?? 1,
     lengthM,
-    tier: TIER[biome],
-    medalTimesMs: medalTimesFromAuthor(AUTHOR_MS[id] ?? opts.authorMs ?? lengthM * 50, opts.guaranteedBronze ?? false, opts.technical ?? false),
+    tier: BIOME_INFO[biome].tier,
+    medalTimesMs: medalTimesFromAuthor(MAP_TABLE[id]?.[1] ?? opts.authorMs ?? lengthM * 50, opts.guaranteedBronze ?? false, opts.technical ?? false),
   };
 }
 
@@ -270,33 +239,45 @@ interface RallyStage {
 }
 
 const GROUND_WORD: Readonly<Record<Ground, string>> = { tarmac: 'tarmac', gravel: 'gravel', loose: 'loose gravel', dirt: 'dirt', sand: 'sand', mud: 'mud', snow: 'snow', ice: 'ice' };
+/** What the roads of a land are made of unless a map says otherwise. */
+const ROAD_OF: Readonly<Record<Biome, Ground>> = { forest: 'gravel', desert: 'gravel', snow: 'snow', city: 'tarmac', tunnel: 'gravel', coast: 'tarmac', volcano: 'loose', savanna: 'dirt' };
 
-/** A stage from its written course (courses.ts): length, grounds and features come from the notes. */
+/**
+ * A stage from its written road: grounds and features come from the notes. The road itself is worked out the first
+ * time somebody asks for it (`course`, `jumps`, `barriers`); lists and menus only need the table of lengths.
+ */
 export function rally(id: string, biome: Biome, r: RallyStage, seed?: number): StageParams {
-  const ground = r.ground ?? (biome === 'snow' ? 'snow' : 'gravel');
+  const ground = r.ground ?? ROAD_OF[biome];
   const loop = r.laps !== undefined;
-  const course = compileCourse(r.legs, loop, { widthM: r.widthM, ground });
-  const m = course.marks;
-  const kinds = [...new Set(m.grounds.map((g) => g.ground))];
-  const lengthM = Math.round(m.lengthM);
-  const authorMs = AUTHOR_MS[id] ?? estimateMs(course) * (r.laps ?? 1);
+  let made: Course | null = null;
+  const course = (): Course => (made ??= compileCourse(r.legs, loop, { widthM: r.widthM, ground }));
+  const known = MAP_TABLE[id];
+  const lengthM = known?.[0] ?? Math.round(course().marks.lengthM);
+  const authorMs = known?.[1] ?? estimateMs(course()) * (r.laps ?? 1);
   const d = def(id, biome, lengthM, { technical: true, authorMs, ...(loop ? { kind: 'loop' as const, laps: r.laps ?? 1 } : {}) });
+  const kinds = [...new Set(r.legs.map((l) => l.ground ?? ground))];
   return {
     def: seed === undefined ? d : { ...d, seed },
     name: r.name,
     widthM: r.widthM,
     narrow: [],
     surfaces: [{ from: 0, surface: SURFACE_OF[ground], ground }],
-    jumps: m.jumps,
-    course,
+    get jumps() {
+      return course().marks.jumps;
+    },
+    get course() {
+      return course();
+    },
     weather: r.weather,
-    barriers: m.barriers,
+    get barriers() {
+      return course().marks.barriers;
+    },
     treeDensity: r.treeDensity ?? 1,
     tutorial: false,
     ...(r.treeClearM !== undefined ? { treeClearM: r.treeClearM } : {}),
     ...(r.night !== undefined ? { night: r.night } : {}),
     ...(r.bankMul !== undefined ? { bankMul: r.bankMul } : {}),
-    gripMul: (r.gripMul ?? 1) * WEATHER_GRIP[r.weather],
+    gripMul: r.gripMul ?? WEATHER_GRIP[r.weather],
     targetS: Math.round((authorMs / 1000 / (r.laps ?? 1)) * 1.1),
     stars: r.stars,
     unlock: r.unlock,
@@ -305,51 +286,46 @@ export function rally(id: string, biome: Biome, r: RallyStage, seed?: number): S
   };
 }
 
-const after = (id: string): Unlock => ({ kind: 'stage', id });
-const fast = (id: string): StageParams => FAST[id] as StageParams;
+/** Lands that have maps, in Career order. */
+export const BIOMES: readonly Biome[] = LANDS.map((l) => l.biome);
 
-export const STAGES: readonly StageParams[] = [
-  // ---------------- forest ----------------
-  fast('forest-01'),
-  rally('forest-05', 'forest', { name: 'Sawmill Circuit', legs: C.SAWMILL, laps: 2, widthM: 15, weather: 'clear', character: 'Technical circuit, one hairpin, 2 laps', stars: 2, unlock: after('forest-01') }),
-  rally('forest-02', 'forest', { name: 'Lumber Line', legs: C.LUMBER, widthM: 14, treeClearM: 4.5, treeDensity: 1.15, weather: 'rain', character: 'S-bends in the rain, trees close to the road', stars: 2, unlock: after('forest-01') }),
-  rally('forest-03', 'forest', { name: 'Fern Crest', legs: C.FERN, widthM: 15, weather: 'fog', character: 'Blind crests in the fog, jumps and a mud hole', stars: 3, unlock: after('forest-02') }),
-  rally('forest-06', 'forest', { name: 'Eagle Switchbacks', legs: C.EAGLE, widthM: 14, treeClearM: 6, weather: 'clear', character: 'Steep climb, seven hairpins, a tunnel', stars: 3, unlock: after('forest-03') }),
-  rally('forest-04', 'forest', { name: 'Old Mill Run', legs: C.OLD_MILL, widthM: 14, treeDensity: 0.9, night: 0.7, weather: 'storm', character: 'Mud, the mill stream, then square village corners', stars: 4, unlock: after('forest-03') }),
-  // ---------------- desert ----------------
-  fast('desert-01'),
-  rally('desert-05', 'desert', { name: 'Scorpion Bowl', legs: C.SCORPION, laps: 2, widthM: 17, ground: 'sand', treeDensity: 0.9, weather: 'clear', character: 'Banked bends like walls, 2 laps', stars: 3, unlock: after('desert-01') }),
-  rally('desert-02', 'desert', { name: 'Dry Wash', legs: C.DRY_WASH, widthM: 15, weather: 'rain', character: 'Not so dry: dips, water crossings and jumps', stars: 3, unlock: after('desert-01') }),
-  rally('desert-03', 'desert', { name: 'Canyon Echo', legs: C.CANYON, widthM: 14.5, treeDensity: 1.2, weather: 'clear', character: 'Rock on both sides, chicanes, stone arches', stars: 4, unlock: after('desert-02') }),
-  rally('desert-06', 'desert', { name: 'Corkscrew Butte', legs: C.CORKSCREW, widthM: 14, treeDensity: 0.9, weather: 'night', night: 0.8, character: 'One long climb that only gets tighter', stars: 4, unlock: after('desert-03') }),
-  rally('desert-04', 'desert', { name: 'Sundown Plateau', legs: C.SUNDOWN, widthM: 16.5, treeDensity: 0.9, weather: 'sandstorm', character: 'Fast sweepers, big jumps, blind in the dust', stars: 4, unlock: after('desert-03') }),
-  // ---------------- snow ----------------
-  rally('snow-01', 'snow', { name: 'Pine Frost', legs: C.PINE_FROST, widthM: 16, weather: 'snowfall', character: 'Open bends, falling snow, one hairpin', stars: 3, unlock: { kind: 'medals', n: 16, land: 'desert' } }),
-  rally('snow-05', 'snow', { name: 'Igloo Ring', legs: C.IGLOO, laps: 2, widthM: 15, treeDensity: 0.9, weather: 'aurora', night: 0.9, character: 'Ice, hairpins and northern lights, 2 laps', stars: 4, unlock: after('snow-01') }),
-  rally('snow-02', 'snow', { name: 'Ice Ladder', legs: C.ICE_LADDER, widthM: 15, treeDensity: 0.9, weather: 'clear', character: 'Seven hairpins, one after another', stars: 4, unlock: after('snow-01') }),
-  rally('snow-03', 'snow', { name: 'Avalanche Gully', legs: C.GULLY, widthM: 13.5, treeClearM: 5, treeDensity: 1.1, weather: 'snowfall', character: 'A narrow, banked trench and a snow shed', stars: 4, unlock: after('snow-02') }),
-  rally('snow-06', 'snow', { name: 'Glacier Drop', legs: C.GLACIER, widthM: 14.5, treeDensity: 0.9, weather: 'fog', character: 'Steep downhill on ice, a bridge over nothing', stars: 5, unlock: after('snow-03') }),
-  rally('snow-04', 'snow', { name: 'Summit Night', legs: C.SUMMIT, widthM: 14.5, weather: 'blizzard', night: 1, character: 'Finale: everything, in a blizzard, in the dark', stars: 5, unlock: after('snow-03') }),
-  // ---------------- loops (Time Attack / Challenge) ----------------
-  rally('loop-quarry', 'forest', { name: 'Quarry Ring', legs: C.QUARRY, laps: 3, widthM: 15, treeDensity: 0.9, weather: 'rain', character: 'Loose gravel, down into the pit and out', stars: 3, unlock: after('forest-02') }),
-  fast('loop-mesa'),
-  rally('loop-lake', 'snow', { name: 'Frozen Lake', legs: C.LAKE, laps: 3, widthM: 18, ground: 'ice', treeDensity: 0.7, weather: 'aurora', night: 0.9, character: 'Long drifts on black ice', stars: 4, unlock: after('snow-01') }),
-  rally('loop-stadium', 'forest', { name: 'Stadium Superspecial', legs: C.STADIUM, laps: 3, widthM: 15, ground: 'tarmac', treeDensity: 0.6, weather: 'rain', night: 0.9, character: 'Square corners under floodlights', stars: 3, unlock: { kind: 'challenge', tier: 3 } }),
-];
+/** Medal points that open a land early, without every race of the land before it (in the order of the lands). */
+const LAND_MEDALS = [0, 8, 16, 24, 32, 40, 50, 60];
 
-/** Career stages run in the three regions, point to point or laps; 'loop-' circuits are Time Attack / Challenge. */
-export const isCareer = (s: StageParams): boolean => !s.def.id.startsWith('loop-');
-
-export const CAREER_IDS: readonly string[] = STAGES.filter(isCareer).map((s) => s.def.id);
-export const LOOP_IDS: readonly string[] = STAGES.filter((s) => !isCareer(s)).map((s) => s.def.id);
-export const BIOMES: readonly Biome[] = ['forest', 'desert', 'snow'];
-
-export function careerStages(biome: Biome): StageParams[] {
-  return STAGES.filter((s) => isCareer(s) && s.def.biome === biome);
+/** When a map opens. The first of a land: with medals, or when the land before is finished. Then two ahead: a race
+ *  opens when the one two places before it is finished, so there is always a choice. */
+function unlockOf(maps: readonly MapDef[], k: number, land: number): Unlock {
+  if (k === 0) return land === 0 ? { kind: 'start' } : { kind: 'medals', n: LAND_MEDALS[land] ?? 60, land: BIOMES[land - 1] ?? 'forest' };
+  return { kind: 'stage', id: maps[Math.max(0, k - 2)]?.id ?? '' };
 }
 
+function stageOf(m: MapDef, biome: Biome, unlock: Unlock): StageParams {
+  if (!m.road) {
+    const f = FAST[m.id];
+    if (!f) throw new Error(`Map "${m.id}" has no road`);
+    return { ...f, name: m.name, stars: m.stars, character: m.character, weather: m.weather, unlock };
+  }
+  const { road, laps, ground, widthM, night, treeDensity, treeClearM, grip } = m;
+  return rally(m.id, biome, {
+    name: m.name, legs: road, widthM: widthM ?? 15, weather: m.weather, character: m.character, stars: m.stars, unlock,
+    ...(laps !== undefined ? { laps } : {}), ...(ground !== undefined ? { ground } : {}), ...(night !== undefined ? { night } : {}), ...(treeDensity !== undefined ? { treeDensity } : {}), ...(treeClearM !== undefined ? { treeClearM } : {}), ...(grip !== undefined ? { gripMul: grip } : {}),
+  });
+}
+
+export const STAGES: readonly StageParams[] = LANDS.flatMap((l, n) => l.maps.map((m, k) => stageOf(m, l.biome, unlockOf(l.maps, k, n))));
+
+/** Every map is a Career race. */
+export const CAREER_IDS: readonly string[] = STAGES.map((s) => s.def.id);
+/** Circuits: Time Attack counts their laps, Challenge races on them. */
+export const LOOP_IDS: readonly string[] = STAGES.filter((s) => s.def.kind === 'loop').map((s) => s.def.id);
+
+export function careerStages(biome: Biome): StageParams[] {
+  return STAGES.filter((s) => s.def.biome === biome);
+}
+
+const BY_ID = new Map(STAGES.map((s) => [s.def.id, s]));
 export function findStage(id: string): StageParams | undefined {
-  return STAGES.find((p) => p.def.id === id);
+  return BY_ID.get(id);
 }
 
 export function getStage(id: string): StageParams {

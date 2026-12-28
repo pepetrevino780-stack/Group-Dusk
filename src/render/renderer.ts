@@ -1,6 +1,7 @@
 // WebGLRenderer + scene + dusk lighting. Not WebGPU (CLAUDE.md section 2).
 import * as THREE from 'three';
 import { CONFIG, type QualityPreset } from '../config';
+import type { SkyColors } from '../stage/scenery';
 import type { Biome } from '../types';
 import { setCarEnvironment, setCarPaintQuality } from '../car/carModel';
 import type { WeatherId } from '../stage/weather';
@@ -21,7 +22,8 @@ export interface RenderContext {
    *  aliasing needs a new context: reload; tree density / shadows: next stage load.) */
   setQuality(q: QualityPreset): void;
   /** Biome sky + lights; night 0..1 darkens toward the finale's night sky; weather hangs over it. */
-  setBiome(b: Biome, night?: number, weather?: WeatherId): void;
+  /** `own`: colours of a map that differ from its land's. */
+  setBiome(b: Biome, night?: number, weather?: WeatherId, own?: Partial<SkyColors>): void;
   /** This frame's light: share of the daylight, and lightning on top. */
   shade(light: number, flash: number): void;
   /** Light on things that are not lit by the scene's lamps (water): 1 = a clear dusk. */
@@ -151,9 +153,9 @@ export function createRenderContext(container: HTMLElement, quality: QualityPres
         scene.fog.far = base.far;
       }
     },
-    setBiome(b: Biome, night = 0, weather: WeatherId = 'clear') {
+    setBiome(b: Biome, night = 0, weather: WeatherId = 'clear', own?: Partial<SkyColors>) {
       const W = CONFIG.weather[weather];
-      const p = CONFIG.sky[b];
+      const p: SkyColors = { ...CONFIG.sky[b], ...own };
       const N = CONFIG.sky.night;
       const k = Math.max(0, Math.min(1, night));
       const dark = (hex: number, f: number): number => _c.setHex(hex).multiplyScalar(1 - f * k).getHex();

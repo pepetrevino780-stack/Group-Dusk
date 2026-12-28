@@ -22,8 +22,8 @@ import { getCarDef } from '../car/carDefs';
 import type { CarId, CarSetup, Difficulty, StageDef } from '../types';
 import { buildStagePhysics } from '../stage/stagePhysics';
 import { buildStageVisual } from '../stage/stageVisual';
-import { skylineOf } from '../stage/scenery';
-import { findStage, getStage, isCareer, type StageParams } from '../stage/stages';
+import { skyOf, skylineOf } from '../stage/scenery';
+import { findStage, getStage, type StageParams } from '../stage/stages';
 import { sampleAtDist } from '../stage/stageGen';
 import { SIDE_ROADS } from '../stage/sideRoadTable';
 import { Router } from '../ui/router';
@@ -495,17 +495,15 @@ export class App {
 
   testDrivePlan(carId: CarId): DrivePlan {
     const last = findStage(this.save.data.lastStage);
-    const id = last && isCareer(last) ? last.def.id : 'forest-01';
+    const id = last?.def.id ?? 'forest-01';
     const p = getStage(id);
     return { mode: 'career', params: p, setup: { ...defaultSetup(carId), look: defaultSetup(carId).look }, ghost: 'none', tutorial: false, challenge: null, testDrive: true, carLocked: true, tyreLocked: false, back: () => void menus.openGarage(this, 'cars'), contracts: [], contractsRerolled: false };
   }
 
-  /** Main menu "Next race": the first one still to finish (or the circuit you last lapped), in one click. */
+  /** Main menu "Next race": the first one still to finish, in one click. */
   continuePlan(): DrivePlan | null {
     const id = this.save.data.lastStage;
-    const p = id ? findStage(id) : undefined;
-    if (!p) return null;
-    return !isCareer(p) ? this.timeAttackPlan(id, 'lap') : this.careerPlan(this.nextCareer(id));
+    return id && findStage(id) ? this.careerPlan(this.nextCareer(id)) : null;
   }
 
   /** The next race to finish, then the next one not won yet on the chosen difficulty. */
@@ -585,7 +583,7 @@ export class App {
   async loadMenuStage(): Promise<void> {
     const id = this.save.data.lastStage && findStage(this.save.data.lastStage) ? this.save.data.lastStage : 'forest-01';
     const st = await this.loadStage(getStage(id));
-    this.rc.setBiome(st.params.def.biome, st.params.night ?? 0, st.params.weather);
+    this.rc.setBiome(st.params.def.biome, st.params.night ?? 0, st.params.weather, skyOf(st.params.def.id));
     st.visual.setSky((this.rc.scene.fog as THREE.Fog).color, this.rc.daylight());
   }
 
@@ -809,7 +807,7 @@ export class App {
     this.view = 'menu';
     this.menuCamInit = false;
     if (this.stage) {
-      this.rc.setBiome(this.stage.params.def.biome, this.stage.params.night ?? 0, this.stage.params.weather);
+      this.rc.setBiome(this.stage.params.def.biome, this.stage.params.night ?? 0, this.stage.params.weather, skyOf(this.stage.params.def.id));
       this.stage.visual.setSky((this.rc.scene.fog as THREE.Fog).color, this.rc.daylight());
     }
     this.music.play('menu');

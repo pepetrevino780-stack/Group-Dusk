@@ -7,13 +7,14 @@ import { RIVAL_IDS } from '../game/grudge';
 import { rivals } from './rivalCards';
 import './screens.css';
 import { CONFIG } from '../config';
-import { ALL_CARS, CAR_IDS } from '../types';
+import { ALL_CARS, CAR_IDS, type Biome } from '../types';
 import type { App } from '../game/app';
 import type { Screen } from './router';
 import { button, h } from './dom';
 import { medalIcon } from './medals';
 import { formatTime } from '../game/medals';
-import { CAREER_IDS, LOOP_IDS, findStage, getStage } from '../stage/stages';
+import { BIOME_INFO } from '../stage/biomes';
+import { BIOMES, LOOP_IDS, careerStages, findStage, getStage } from '../stage/stages';
 import { careerDone, carPrice, nextCar, medalPoints, stageUnlocked, unlockText } from '../game/progression';
 import { applyChallenge, progressView } from '../game/results';
 import { TIERS, challengeRace, offerHelp, raceId, raceUnlocked, ladderComplete } from '../game/challenge';
@@ -167,6 +168,9 @@ export function achievements(app: App): Screen {
 
 // ---------------------------------------------------------------- time attack
 
+/** The land whose races Time Attack shows; the last one looked at. */
+let attackLand: Biome | null = null;
+
 export function timeAttack(app: App): Screen {
   return {
     id: 'timeattack',
@@ -187,10 +191,20 @@ export function timeAttack(app: App): Screen {
         h('span', 'small', open ? (lap !== undefined ? `BEST LAP ${formatTime(lap)}` : 'NO LAP SET') : unlockText(p, pv), card);
       }
       h('h3', '', 'STAGES', panel);
+      const land = (attackLand ??= findStage(s.lastStage)?.def.biome ?? 'forest');
+      const tabs = h('div', 'gd-row', '', panel);
+      for (const b of BIOMES) {
+        if (!careerStages(b).some((p) => stageUnlocked(p, pv))) continue;
+        const t = button(tabs, BIOME_INFO[b].name, () => {
+          attackLand = b;
+          app.router.show(timeAttack(app));
+        }, { alt: b !== land, cls: 'small-btn' });
+        t.setAttribute('aria-pressed', String(b === land));
+      }
       const stages = h('div', 'cards grid', '', panel);
-      for (const id of CAREER_IDS) {
-        const p = getStage(id);
-        if (!stageUnlocked(p, pv)) continue;
+      for (const p of careerStages(land)) {
+        const id = p.def.id;
+        if (p.def.kind === 'loop' || !stageUnlocked(p, pv)) continue;
         const card = button(stages, '', () => app.router.show(ghostPicker(app, id)), { alt: true, cls: 'card stage' });
         const top = h('div', 'row', '', card);
         h('b', '', p.name.toUpperCase(), top);

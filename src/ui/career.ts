@@ -14,14 +14,14 @@ import { lookWith, shopItem } from '../game/shop';
 import { carShot } from '../render/carShot';
 import { BIOMES, CAREER_IDS, careerStages } from '../stage/stages';
 import { WEATHER_LABEL } from '../stage/weather';
+import { BIOME_INFO } from '../stage/biomes';
 import { DIFFICULTIES, SECRET_CAR, type Biome, type CarLook, type Difficulty } from '../types';
 import { cup, cupCounts, cups } from './cups';
 import { button, h } from './dom';
+import { mapImage, mapPic } from './mapPics';
 import { MEDAL_LABEL, gem, medalIcon, medalTime } from './medals';
 import { page } from './menus';
 import type { Screen } from './router';
-
-export const BIOME_NAME: Record<Biome, string> = { forest: 'FOREST', desert: 'DESERT', snow: 'SNOW' };
 
 /** What each difficulty means, from the numbers the grids are really built with. */
 export function difficultyText(d: Difficulty): string {
@@ -152,12 +152,15 @@ export function careerHome(app: App): Screen {
         if (!head) continue;
         const open = stageUnlocked(head, pv);
         const st = landStatus(b, s.career, pv);
-        const card = button(lands, '', () => open && app.router.show(careerLand(app, b)), { alt: true, cls: `card land biome-${b}${st.complete ? ' done' : ''}`, disabled: !open });
+        const card = button(lands, '', () => open && app.router.show(careerLand(app, b)), { alt: true, cls: `card land${st.complete ? ' done' : ''}`, disabled: !open });
+        landColors(card, b);
+        mapImage(card, mapPic(BIOME_INFO[b].face) ? BIOME_INFO[b].face : head.def.id, '');
         const top = h('div', 'row', '', card);
-        h('b', '', BIOME_NAME[b], top);
+        h('b', '', BIOME_INFO[b].name, top);
         h('em', '', open ? percent(st.done / st.total) : '🔒', top);
+        h('span', 'small line', `${BIOME_INFO[b].line} · ${st.total} ${st.total === 1 ? 'MAP' : 'MAPS'}`, card);
         if (!open) {
-          h('span', 'small', `${unlockText(head, pv)} ${head.name}`, card);
+          h('span', 'small locked', unlockText(head, pv), card);
           continue;
         }
         h('i', '', '', h('div', 'bar', '', card)).style.width = percent(st.done / st.total);
@@ -182,6 +185,11 @@ export function careerHome(app: App): Screen {
   };
 }
 
+/** A land's own colours, for its cards. */
+function landColors(e: HTMLElement, b: Biome): void {
+  BIOME_INFO[b].card.forEach((c, i) => e.style.setProperty(`--l${i}`, c));
+}
+
 // ---------------------------------------------------------------- one land
 
 /** What finishing this land brings, and winning it all on Hard. */
@@ -198,7 +206,7 @@ function landRewards(app: App, parent: HTMLElement, land: Biome): void {
   if (item) {
     prize.appendChild(shot(app, lookWith(app.setupFor(s.selectedCar).look, item), s.selectedCar, land));
     const t = h('div', 'txt', '', prize);
-    h('small', '', `${BIOME_NAME[land]} LIVERY UNLOCKED`, t);
+    h('small', '', `${BIOME_INFO[land].name} LIVERY UNLOCKED`, t);
     h('b', '', item.name.toUpperCase(), t);
     return;
   }
@@ -210,7 +218,7 @@ function landRewards(app: App, parent: HTMLElement, land: Biome): void {
     c.style.setProperty('--b', l.second);
   }
   const t = h('div', 'txt', '', prize);
-  h('small', '', `${BIOME_NAME[land]} LIVERY · LOCKED`, t);
+  h('small', '', `${BIOME_INFO[land].name} LIVERY · LOCKED`, t);
   h('b', '', st.complete ? 'YOU HAVE THEM ALL' : `FINISH ${st.total - st.done} MORE RACE${st.total - st.done === 1 ? '' : 'S'}`, t);
   h('span', '', `One of these ${poolOf(land).length}, by luck. They are not for sale.`, t);
 }
@@ -221,7 +229,7 @@ export function careerLand(app: App, land: Biome): Screen {
     enter(root) {
       const s = app.save.data;
       const c = s.career;
-      const panel = page(root, app, `CAREER — ${BIOME_NAME[land]}`, () => this.back(), true);
+      const panel = page(root, app, `CAREER — ${BIOME_INFO[land].name}`, () => this.back(), true);
       panel.classList.add('career');
       const pv = progressView(s);
       difficultyPicker(app, panel, () => app.router.show(careerLand(app, land)));
@@ -232,17 +240,21 @@ export function careerLand(app: App, land: Biome): Screen {
         const id = p.def.id;
         const open = stageUnlocked(p, pv);
         const medal = s.medals[id] ?? 'none';
-        const card = button(grid, '', () => open && app.preStage(app.careerPlan(id)), { alt: true, cls: 'card stage', disabled: !open });
-        const top = h('div', 'row', '', card);
+        const card = button(grid, '', () => open && app.preStage(app.careerPlan(id)), { alt: true, cls: 'card stage map', disabled: !open });
+        landColors(card, land);
+        const pic = mapImage(card, id, '');
+        const top = h('div', 'row', '', pic);
         gem(top, raceDone(id, pv));
         h('b', '', p.name.toUpperCase(), top);
         medalIcon(top, medal);
+        if (!open) h('span', 'lock', '🔒', pic);
         const line = h('div', 'row', '', card);
         cups(line, c, id);
         h('span', 'stars', '★'.repeat(p.stars), line);
-        h('span', 'small', `${WEATHER_LABEL[p.weather ?? 'clear']} · ${p.surfaceLabel} · ${p.character}`, card);
+        h('span', 'small', `${(p.def.lengthM / 1000).toFixed(1)} KM${p.def.laps > 1 ? ` × ${p.def.laps}` : ''} · ${p.surfaceLabel} · ${WEATHER_LABEL[p.weather ?? 'clear']}`, card);
+        h('span', 'small', p.character, card);
         if (!open) {
-          h('span', 'small', `${unlockText(p, pv)} ${p.name}`, card);
+          h('span', 'small locked', unlockText(p, pv), card);
           continue;
         }
         const best = s.bestMs[id];

@@ -63,6 +63,11 @@ export const WATER: Readonly<Record<Biome, { a: number; b: number }>> = {
   forest: { a: 0x58a0c0, b: 0x2a5f8a },
   desert: { a: 0x5ab4b0, b: 0x2a7f8e },
   snow: { a: 0x3a6ac8, b: 0x1a2f78 },
+  city: { a: 0x3a5a9a, b: 0x1a2452 },
+  tunnel: { a: 0x2fa8b8, b: 0x103a5a },
+  coast: { a: 0x2cc4c8, b: 0x0d6a9a },
+  volcano: { a: 0xffb03a, b: 0xe0380c },
+  savanna: { a: 0x7a9a6a, b: 0x4a6a4a },
 };
 
 export function waterMaterial(biome: Biome, time: { value: number }, alpha: number, flow: number, ice: number): THREE.ShaderMaterial {

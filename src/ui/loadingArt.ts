@@ -2,6 +2,8 @@
 // Strips are plain SVG moved by CSS transforms only, so they keep gliding while the track is being built.
 import { CONFIG } from '../config';
 import { Rng } from '../core/rng';
+import { baseOf } from '../stage/biomes';
+import type { SkyColors } from '../stage/scenery';
 import type { Biome } from '../types';
 
 const W = 1600;
@@ -61,9 +63,11 @@ function mesa(x: number, y: number, w: number, h: number, lit: string, dark: str
 
 const svg = (body: string): string => `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true">${body}</svg>`;
 
-export function strips(biome: Biome, seed: number): Strip[] {
+/** `own`: a map's own sky colours. */
+export function strips(land: Biome, seed: number, own?: Partial<SkyColors>): Strip[] {
+  const biome = baseOf(land);
   const r = new Rng(seed >>> 0);
-  const p = CONFIG.sky[biome];
+  const p: SkyColors = { ...CONFIG.sky[land], ...own };
   const ink = 0x15101f;
   const far = ridge(r, 260, biome === 'snow' ? 190 : 110, biome === 'snow' ? 150 : 210, mix(p.horizon, p.mid, 0.55), mix(p.horizon, p.mid, 0.72));
   let mid = ridge(r, 290, 90, 260, mix(p.mid, p.top, 0.35), mix(p.mid, p.top, 0.6));

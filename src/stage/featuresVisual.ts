@@ -19,6 +19,11 @@ const LOOK: Readonly<Record<Biome, { deck: number; deck2: number; rail: number; 
   forest: { deck: 0x7a5236, deck2: 0x8a5f40, rail: 0xc8794a, post: 0x5a3a2a, rock: 0x6a6070, top: 0x3f5f3e, inside: 0x4a4256, frame: 0x8a8296 },
   desert: { deck: 0x8a5a3a, deck2: 0x9c6844, rail: 0xe0a05a, post: 0x6a4028, rock: 0xa0523a, top: 0xb8643f, inside: 0x6a3a34, frame: 0xc87a4e },
   snow: { deck: 0x8a7c84, deck2: 0x9c90a0, rail: 0xe8604c, post: 0x4a3f48, rock: 0x6a6a8a, top: 0xeef0ff, inside: 0x4c5478, frame: 0x9aa4cc },
+  city: { deck: 0x6a6878, deck2: 0x7a7888, rail: 0xc8ccd8, post: 0x4a4858, rock: 0x7a7686, top: 0x8a8696, inside: 0x5a586a, frame: 0xe0a040 },
+  tunnel: { deck: 0x6a4a38, deck2: 0x7a5640, rail: 0xa87a50, post: 0x4a3428, rock: 0x4a4052, top: 0x5a4e62, inside: 0x3c3446, frame: 0x7a5a40 },
+  coast: { deck: 0xb89a78, deck2: 0xc8aa86, rail: 0xf4ecdc, post: 0x8a6e58, rock: 0xb8a288, top: 0x6a9a4a, inside: 0x8a7a70, frame: 0xf0e4d0 },
+  volcano: { deck: 0x4a4048, deck2: 0x584c54, rail: 0xd86a3a, post: 0x2e262c, rock: 0x322a32, top: 0x4a3e44, inside: 0x3a2a2e, frame: 0x6a5a60 },
+  savanna: { deck: 0x9a6a40, deck2: 0xa8784a, rail: 0xd8a05a, post: 0x6a4428, rock: 0xb05a38, top: 0xc88a50, inside: 0x7a4430, frame: 0xc89058 },
 };
 
 export class FeaturesVisual {

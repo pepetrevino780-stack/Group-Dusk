@@ -8,7 +8,7 @@ import { LEGEND_REWARD } from '../game/career';
 import { lookWith, shopItem, type ShopItem } from '../game/shop';
 import { CAREER_IDS } from '../stage/stages';
 import { SECRET_CAR, type Biome, type CarId, type CarLook } from '../types';
-import { BIOME_NAME } from './career';
+import { BIOME_INFO } from '../stage/biomes';
 import { button, h } from './dom';
 import type * as SceneModule from './revealScene';
 import type { RevealScene } from './revealScene';
@@ -36,7 +36,7 @@ function unlockOf(app: App, id: string): Unlock | null {
   const [kind, what = ''] = id.split(':');
   const item = shopItem(kind === 'milestone' ? (CONFIG.career.milestones.find((m) => String(m.wins) === what)?.item ?? '') : (c.liveries[id] ?? ''));
   if (!item) return null;
-  const land = BIOME_NAME[what as Biome] ?? '';
+  const land = BIOME_INFO[what as Biome]?.name ?? '';
   const now = 'It is yours for every car you own.';
   if (kind === 'livery') return { id, kicker: `${land} COMPLETE`, title: 'NEW LIVERY UNLOCKED', big: item.name.toUpperCase(), text: `An exclusive ${land.toLowerCase()} design, drawn by luck. ${now}`, item, level: 'land' };
   if (kind === 'land-hard') return { id, kicker: `ALL OF ${land} WON ON HARD`, title: 'SECOND LIVERY UNLOCKED', big: item.name.toUpperCase(), text: `◆ ${CONFIG.career.landHardCoins.toLocaleString('en-US')} and another exclusive ${land.toLowerCase()} design. ${now}`, item, level: 'hard' };

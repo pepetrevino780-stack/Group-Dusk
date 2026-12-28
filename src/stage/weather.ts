@@ -24,4 +24,9 @@ export const WEATHER_OF: Readonly<Record<Biome, readonly WeatherId[]>> = {
   forest: ['clear', 'rain', 'fog', 'storm', 'night'],
   desert: ['clear', 'sandstorm', 'night', 'rain'],
   snow: ['snowfall', 'blizzard', 'aurora', 'clear', 'fog'],
+  city: ['night', 'rain', 'clear', 'storm', 'fog'],
+  tunnel: ['clear'],
+  coast: ['clear', 'rain', 'storm', 'fog', 'night'],
+  volcano: ['clear', 'night', 'fog'],
+  savanna: ['clear', 'night', 'storm', 'rain'],
 };

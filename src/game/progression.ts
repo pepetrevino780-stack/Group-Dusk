@@ -7,7 +7,8 @@
 //  - "gold medals" (car unlocks 6/12/18/24/30): stages (career + loops) with gold or author, plus
 //    Challenge races won. One gold per stage alone caps at 16, below kaze's 30.
 import { CONFIG } from '../config';
-import { CAR_IDS, type Biome, type CarId, type Medal } from '../types';
+import { CAR_IDS, type CarId, type Medal } from '../types';
+import { landWord } from '../stage/biomes';
 import { MEDAL_RANK } from './medals';
 import { CAREER_IDS, STAGES, careerStages, findStage, type StageParams, type Unlock } from '../stage/stages';
 
@@ -57,13 +58,13 @@ function unlockMet(u: Unlock, p: ProgressView): boolean {
     case 'medals':
       // Enough medals, or simply every race of the land before: finishing always leads on.
       return medalPoints(p.medals) >= u.n || careerStages(u.land).every((s) => raceDone(s.def.id, p));
-    case 'challenge':
-      return p.challenge.tier >= u.tier;
   }
 }
 
 export function stageUnlocked(s: StageParams, p: ProgressView): boolean {
-  return unlockMet(s.unlock, p);
+  // Whatever was finished stays open, and so does its land, however the way there changed since
+  if (unlockMet(s.unlock, p) || raceDone(s.def.id, p)) return true;
+  return s.unlock.kind === 'medals' && careerStages(s.def.biome).some((q) => raceDone(q.def.id, p));
 }
 
 export function stageUnlockedById(id: string, p: ProgressView): boolean {
@@ -88,9 +89,7 @@ export function nextRace(p: ProgressView, from: string, won?: (id: string) => bo
   return id(0);
 }
 
-const LAND_NAME: Record<Biome, string> = { forest: 'Forest', desert: 'Desert', snow: 'Snow' };
-
-/** "8 medals to unlock" / "Finish Lumber Line to unlock" / "Reach Challenge tier 3". */
+/** "8 more medals or every Forest race to unlock" / "Finish Jungle Serpent to unlock". */
 export function unlockText(s: StageParams, p: ProgressView): string {
   const u = s.unlock;
   switch (u.kind) {
@@ -100,10 +99,8 @@ export function unlockText(s: StageParams, p: ProgressView): string {
       return `Finish ${findStage(u.id)?.name ?? u.id} to unlock`;
     case 'medals': {
       const left = Math.max(0, u.n - medalPoints(p.medals));
-      return `${left} more medal${left === 1 ? '' : 's'} or every ${LAND_NAME[u.land]} race to unlock`;
+      return `${left} more medal${left === 1 ? '' : 's'} or every ${landWord(u.land)} race to unlock`;
     }
-    case 'challenge':
-      return `Reach Challenge tier ${u.tier} to unlock`;
   }
 }
 

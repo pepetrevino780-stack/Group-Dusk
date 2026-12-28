@@ -62,6 +62,29 @@ function cactus(t: Tris, h: number, arms: ReadonlyArray<readonly [number, number
   }
 }
 
+/** Palm: bent trunk, a crown of folded leaves. */
+function palm(t: Tris, rng: Rng, h: number, l: number, n: number, b0: number, b1: number, g: readonly [number, number, number], lean = 0.035, fruit = 0xe09a48): void {
+  let q: readonly [number, number, number] = [0, -0.3, 0];
+  for (let k = 1; k <= 5; k++) {
+    const e: readonly [number, number, number] = [lean * k * k, (k * h) / 5, lean * 0.34 * k * k];
+    t.limb(q, e, 0.29 - k * 0.026, 0.24 - k * 0.024, 6, b0, b1);
+    q = e;
+  }
+  for (let k = 0; k < n; k++) {
+    const a = (k / n) * Math.PI * 2 + rng.float() * 0.3;
+    const up = 0.35 + 0.5 * rng.float();
+    const [c, s] = [Math.cos(a), Math.sin(a)];
+    const m: readonly [number, number, number] = [q[0] + c * l * 0.5, q[1] + up, q[2] + s * l * 0.5];
+    const e: readonly [number, number, number] = [q[0] + c * l, q[1] - 0.4 - 0.7 * rng.float(), q[2] + s * l];
+    for (const w of [-1, 1]) {
+      const o: readonly [number, number, number] = [m[0] - s * w * 0.6, m[1] - 0.36, m[2] + c * w * 0.6];
+      if (w > 0) t.tri(q, o, m, g[0], g[1], g[2]).tri(m, o, e, g[2], g[1], g[1]);
+      else t.tri(q, m, o, g[0], g[2], g[1]).tri(m, e, o, g[2], g[1], g[1]);
+    }
+  }
+  t.blob(rng, q[0], q[1] - 0.2, q[2], 0.36, 0.32, 0.36, 0x8a4a28, fruit);
+}
+
 function bare(t: Tris, rng: Rng, color: number, h: number, snow: boolean): void {
   t.limb([0, -0.3, 0], [0.15, h * 0.55, 0.05], 0.26, 0.15, 5, color);
   t.limb([0.15, h * 0.55, 0.05], [-0.1, h, 0.2], 0.15, 0.04, 4, color);
@@ -191,6 +214,40 @@ export function plantModel(kind: PlantKind): THREE.BufferGeometry {
       t.blob(rng, 0, y + 0.3, 0, 1.25, 0.6, 1.15, 0x8e443a, 0xc8684a, 0, 0.14);
       break;
     }
+    case 'junglePalm': palm(t, rng, 7.6, 3.1, 11, 0x7a6450, 0x9a8068, [0x2f7a3e, 0x4a9a48, 0x86c05a]); break;
+    case 'umbrella': {
+      // Tall bare trunk, flat crown in two storeys, lianas
+      t.limb([0, -0.4, 0], [0.2, 6.2, 0.1], 0.46, 0.28, 6, 0x7a6452, 0x9a8468);
+      for (let q = 0; q < 4; q++) t.limb([Math.cos(q * 1.57) * 1.1, -0.4, Math.sin(q * 1.57) * 1.1], [0.05, 1.7, 0], 0.13, 0.1, 3, 0x6a5444);
+      for (const [a, l, y] of [[0.4, 2.4, 6.6], [2.6, 2.2, 7.1], [4.5, 2.6, 6.8]] as const) t.limb([0.18, 5.6, 0.1], [Math.cos(a) * l, y, Math.sin(a) * l], 0.17, 0.07, 4, 0x7a6452);
+      t.blob(rng, 0.1, 8.1, 0, 3, 0.95, 2.9, 0x2f6a34, 0x6aa848, 0, 0.18).blob(rng, 2.1, 7.1, 0.9, 1.7, 0.6, 1.6, 0x2a6030, 0x5a9a42, 0, 0.18).blob(rng, -1.9, 7.4, 1.1, 1.6, 0.6, 1.5, 0x2a6030, 0x5a9a42, 0, 0.18).blob(rng, -0.4, 7.2, -2.1, 1.7, 0.6, 1.6, 0x2a6030, 0x5a9a42, 0, 0.18);
+      for (let q = 0; q < 2; q++) t.limb([Math.cos(q * 2.1) * 1.9, 7, Math.sin(q * 2.1) * 1.9], [Math.cos(q * 2.1) * 1.95, 3.4 + q * 0.4, Math.sin(q * 2.1) * 1.95], 0.05, 0.03, 3, 0x4a7a38);
+      break;
+    }
+    case 'bigLeaf':
+      for (let q = 0; q < 8; q++) {
+        const a = q * 2.4;
+        const [c, s] = [Math.cos(a), Math.sin(a)];
+        const l = 1.1 + rng.float() * 0.6;
+        const up = 0.9 + rng.float() * 0.8;
+        const m: readonly [number, number, number] = [c * l * 0.55, up, s * l * 0.55];
+        const e: readonly [number, number, number] = [c * l * 1.2, up * 0.62, s * l * 1.2];
+        for (const w of [-1, 1]) {
+          const o: readonly [number, number, number] = [m[0] - s * w * 0.42, up * 0.86, m[2] + c * w * 0.42];
+          if (w > 0) t.tri([c * 0.06, 0.1, s * 0.06], o, m, 0x2f6a34, 0x3f8a40, 0x86c05a).tri(m, o, e, 0x86c05a, 0x3f8a40, 0x5fa84a);
+          else t.tri([c * 0.06, 0.1, s * 0.06], m, o, 0x2f6a34, 0x86c05a, 0x3f8a40).tri(m, e, o, 0x86c05a, 0x5fa84a, 0x3f8a40);
+        }
+      }
+      break;
+    case 'redGinger':
+      for (let q = 0; q < 7; q++) {
+        const a = q * 2.4;
+        const [x, z, h] = [Math.cos(a) * 0.3, Math.sin(a) * 0.3, 0.8 + rng.float() * 0.6];
+        t.limb([x * 0.4, 0, z * 0.4], [x, h, z], 0.05, 0.03, 3, 0x3f7a3a);
+        if (q % 2) t.limb([x, h, z], [x * 1.05, h + 0.42, z * 1.05], 0.13, 0.02, 5, [0xe0402f, 0xff7a3a, 0xff5a8a][q % 3] ?? 0xe0402f, 0xffa05a);
+        t.tri([x, h * 0.3, z], [x * 2.4 - z * 0.5, h * 0.7, z * 2.4 + x * 0.5], [x * 1.4, h * 0.6, z * 1.4], 0x3f7a3a, 0x7ab850, 0x5a9a48).tri([x * 1.4, h * 0.6, z * 1.4], [x * 2.4 - z * 0.5, h * 0.7, z * 2.4 + x * 0.5], [x, h * 0.3, z], 0x3f7a3a, 0x5a9a48, 0x3f7a3a);
+      }
+      break;
     case 'saguaro': cactus(t, 4.4, [[0.3, 1.7, 1.5], [3.3, 2.2, 1.1]]); break;
     case 'saguaroTall': cactus(t, 5.8, [[1.2, 2.1, 2], [4.1, 2.9, 1.5], [2.7, 3.5, 0.9]]); break;
     case 'cactusRound':
@@ -264,6 +321,165 @@ export function plantModel(kind: PlantKind): THREE.BufferGeometry {
       t.blob(rng, q[0], q[1] - 0.2, q[2], 0.34, 0.3, 0.34, 0xb06a30, 0xe09a48);
       break;
     }
+    case 'streetTree': broad(t, rng, 0x5a4a44, 0x3f7a4a, 0x7ab858, { h: 6, r: 2, lumps: 4 }); break;
+    case 'goldTree': broad(t, rng, 0x5a4a44, 0xd88a2a, 0xffc84a, { h: 5.8, r: 1.9, lumps: 4 }); break;
+    case 'stalagmite':
+      for (const [x, z, h, r] of [[0, 0, 4.6, 0.95], [1.1, 0.4, 2.6, 0.6], [-0.9, 0.7, 1.9, 0.55], [0.3, -1, 1.4, 0.5]] as const) {
+        let y = -0.4;
+        let rr: number = r;
+        for (let q = 0; q < 4; q++) {
+          const y1 = y + (h + 0.4) / 4;
+          const r1 = r * (1 - (q + 1) / 4) ** 0.8 + 0.03;
+          t.limb([x, y, z], [x + rng.signed() * 0.06, y1, z], rr * (q % 2 ? 0.92 : 1.06), Math.max(0.03, r1 * (q % 2 ? 1.04 : 0.92)), 6, 0x5a4a5e, 0x8a7484);
+          y = y1;
+          rr = r1;
+        }
+      }
+      break;
+    case 'crystal':
+    case 'crystalPink': {
+      const [a, b, c] = kind === 'crystal' ? [0x1a6ae0, 0x3ad0ff, 0xc8f8ff] : [0x8a2ae0, 0xe04aff, 0xffd0ff];
+      for (const [x, z, h, r, lx, lz] of [[0, 0, 5.4, 0.8, 0.3, 0], [0.9, 0.3, 3.8, 0.6, 1.5, 0.4], [-0.8, 0.4, 3.4, 0.55, -1.4, 0.5], [0.2, -0.8, 3, 0.5, 0.2, -1.3], [-0.2, 0.9, 2.2, 0.42, -0.2, 1.2]] as const) t.limb([x, -0.3, z], [x + lx * 0.7, h * 0.72, z + lz * 0.7], r, r * 0.86, 5, a, b).limb([x + lx * 0.7, h * 0.72, z + lz * 0.7], [x + lx, h, z + lz], r * 0.86, 0.03, 5, b, c);
+      break;
+    }
+    case 'mushroom':
+      for (const [x, z, h, r] of [[0, 0, 5, 2.3], [1.9, 0.8, 3, 1.4], [-1.4, 1.2, 2.1, 1]] as const) {
+        t.limb([x, -0.3, z], [x + 0.14, h * 0.8, z], r * 0.2, r * 0.13, 7, 0x8a7aa8, 0xd8c8f0);
+        const n = 9;
+        for (let q = 0; q < n; q++) {
+          const [A, B] = [(q / n) * Math.PI * 2, ((q + 1) / n) * Math.PI * 2];
+          const at = (g: number, rr: number, y: number): readonly [number, number, number] => [x + 0.14 + Math.cos(g) * rr, y, z + Math.sin(g) * rr];
+          t.quad(at(B, r, h * 0.76), at(A, r, h * 0.76), at(A, r * 0.62, h * 0.98), at(B, r * 0.62, h * 0.98), 0x5a3a9a, 0x5a3a9a, 0x8a5ad8, 0x8a5ad8, 0.92 + 0.16 * rng.float());
+          t.tri(at(B, r * 0.62, h * 0.98), at(A, r * 0.62, h * 0.98), [x + 0.14, h * 1.06, z], 0x8a5ad8, 0x8a5ad8, 0xb08af0);
+          t.tri(at(A, r, h * 0.76), at(B, r, h * 0.76), [x + 0.14, h * 0.8, z], 0xff5ae0, 0xff5ae0, 0xffc0ff);
+        }
+      }
+      break;
+    case 'caveRock':
+      for (const [x, z, w, h] of [[0, 0, 3.4, 6.2], [2.9, 0.6, 2.4, 3.8], [-2.7, 0.9, 2.6, 4.6]] as const) t.blob(rng, x, h * 0.4, z, w, h * 0.62, w * 0.86, 0x3a3044, 0x6a5870, 0, 0.22);
+      break;
+    case 'caveStone': t.blob(rng, 0, 0.34, 0, 1.1, 0.72, 0.9, 0x3e3448, 0x74627c, 0, 0.24); break;
+    case 'crystalBit':
+      for (let q = 0; q < 5; q++) {
+        const a = q * 1.3;
+        const h = 0.7 + 0.8 * rng.float();
+        const [a0, b0] = q % 2 ? [0x2a7ae8, 0x8ae8ff] : [0x9a3ae8, 0xf0a0ff];
+        t.limb([Math.cos(a) * 0.3, -0.1, Math.sin(a) * 0.3], [Math.cos(a) * 0.6, h, Math.sin(a) * 0.6], 0.2, 0.02, 5, a0, b0);
+      }
+      break;
+    case 'mushBit':
+      for (let q = 0; q < 5; q++) {
+        const a = q * 2.4;
+        const [x, z, h] = [Math.cos(a) * (0.12 + q * 0.09), Math.sin(a) * (0.12 + q * 0.09), 0.24 + 0.34 * rng.float()];
+        t.limb([x, 0, z], [x, h, z], 0.04, 0.03, 4, 0xc8b8e8).limb([x, h, z], [x, h + 0.14, z], 0.18, 0.02, 6, [0x3ae0d8, 0xff5ae0, 0x7a8aff][q % 3] ?? 0x3ae0d8, 0xffffff);
+      }
+      break;
+    case 'coco': palm(t, rng, 7.4, 2.9, 10, 0x9a7a58, 0xb89a74, [0x2f8a4a, 0x4aac52, 0xa0d868], 0.085, 0x8a5a34); break;
+    case 'umbrellaPine':
+      t.limb([0, -0.3, 0], [0.4, 5.4, 0.1], 0.3, 0.18, 6, 0x7a5444, 0x9a6e54);
+      for (const [a, l] of [[0.5, 1.6], [2.5, 1.5], [4.4, 1.7]] as const) t.limb([0.36, 4.6, 0.1], [0.4 + Math.cos(a) * l, 5.7, Math.sin(a) * l], 0.12, 0.05, 4, 0x7a5444);
+      t.blob(rng, 0.4, 6.3, 0, 2.7, 0.8, 2.6, 0x2a6a44, 0x5a9a50, 0, 0.16).blob(rng, 1.7, 5.9, 0.9, 1.4, 0.5, 1.4, 0x2a6a44, 0x4f9048, 0, 0.16).blob(rng, -1, 6, -1, 1.5, 0.5, 1.4, 0x2a6a44, 0x4f9048, 0, 0.16);
+      break;
+    case 'cliffRock':
+      for (const [x, z, w, h] of [[0, 0, 3.4, 6.6], [2.9, 0.9, 2.5, 4], [-2.6, 0.6, 2.6, 5]] as const) {
+        t.blob(rng, x, h * 0.42, z, w, h * 0.6, w * 0.88, 0x8a7a6a, 0xc8b498, 0, 0.2).blob(rng, x, h * 0.95, z, w * 0.72, h * 0.1, w * 0.64, 0x5a8a3e, 0x9ac05a, 0, 0.14);
+      }
+      break;
+    case 'duneGrass':
+      for (let k = 0; k < 9; k++) {
+        const a = k * 2.4;
+        const [c, s] = [Math.cos(a), Math.sin(a)];
+        const e: readonly [number, number, number] = [c * (0.3 + k * 0.03), 0.7 + 0.35 * rng.float(), s * (0.3 + k * 0.03)];
+        t.tri([-s * 0.05, 0, c * 0.05], e, [s * 0.05, 0, -c * 0.05], 0x7a9a4a, 0xd8d890, 0x7a9a4a).tri([s * 0.05, 0, -c * 0.05], e, [-s * 0.05, 0, c * 0.05], 0x6a8a40, 0xc8c880, 0x6a8a40);
+      }
+      break;
+    case 'shellStone': t.blob(rng, 0, 0.36, 0, 1.15, 0.78, 0.95, 0x8a7a6e, 0xd0bfa4, 0, 0.24); break;
+    case 'charTree': bare(t, rng, 0x2a2028, 5.6, false); break;
+    case 'obsidian':
+      for (const [x, z, h, r, lx, lz] of [[0, 0, 6.4, 1.05, 0.9, 0.1], [1.1, 0.4, 4.2, 0.75, 1.9, 0.5], [-0.9, 0.5, 3.6, 0.7, -1.4, 0.8], [0.1, -1, 2.8, 0.6, 0.1, -1.6]] as const) t.limb([x, -0.4, z], [x + lx * 0.6, h * 0.66, z + lz * 0.6], r, r * 0.74, 4, 0x1c1624, 0x443a56).limb([x + lx * 0.6, h * 0.66, z + lz * 0.6], [x + lx, h, z + lz], r * 0.74, 0.03, 4, 0x443a56, 0x9a8ab0);
+      break;
+    case 'basalt':
+      for (let q = 0; q < 13; q++) {
+        const a = q * 2.4;
+        const d = 0.62 * Math.sqrt(q) * 1.15;
+        const h = Math.max(0.8, 6.2 - d * 1.5 + rng.signed() * 1.1);
+        const [x, z] = [Math.cos(a) * d, Math.sin(a) * d];
+        t.limb([x, -0.6, z], [x, h, z], 0.66, 0.64, 6, 0x2c2832, 0x57505e);
+        for (let e = 0; e < 6; e++) t.tri([x, h, z], [x + Math.cos(((e + 1) / 6) * 6.283) * 0.64, h, z + Math.sin(((e + 1) / 6) * 6.283) * 0.64], [x + Math.cos((e / 6) * 6.283) * 0.64, h, z + Math.sin((e / 6) * 6.283) * 0.64], 0x6e6674);
+      }
+      break;
+    case 'lavaRock':
+      // Black crust, light in the cracks
+      t.blob(rng, 0, 1.6, 0, 2.5, 2.1, 2.3, 0x1e141a, 0x3a2a30, 1, 0.12);
+      for (let q = 0; q < 10; q++) {
+        const a = q * 2.4;
+        const y = 0.2 + q * 0.32;
+        const r0 = 2.62 * Math.sqrt(Math.max(0.1, 1 - ((y - 1.6) / 2.2) ** 2));
+        const r1 = 2.62 * Math.sqrt(Math.max(0.1, 1 - ((y - 0.9) / 2.2) ** 2));
+        const [c, s] = [Math.cos(a), Math.sin(a)];
+        t.tri([c * r0 - s * 0.16, y, s * r0 * 0.92 + c * 0.16], [Math.cos(a + 0.35) * r1, y + 0.7, Math.sin(a + 0.35) * r1 * 0.92], [c * r0 + s * 0.16, y, s * r0 * 0.92 - c * 0.16], 0xffc04a, 0xff5a1a, 0xffa02a).tri([c * r0 + s * 0.16, y, s * r0 * 0.92 - c * 0.16], [Math.cos(a + 0.35) * r1, y + 0.7, Math.sin(a + 0.35) * r1 * 0.92], [c * r0 - s * 0.16, y, s * r0 * 0.92 + c * 0.16], 0xffc04a, 0xff5a1a, 0xffa02a);
+      }
+      break;
+    case 'blackStone': t.blob(rng, 0, 0.36, 0, 1.15, 0.8, 0.95, 0x241e28, 0x5a505e, 0, 0.26); break;
+    case 'ashBush':
+      for (let k = 0; k < 8; k++) t.limb([0, 0, 0], [Math.cos(k * 2.4) * 0.6, 0.5 + 0.35 * rng.float(), Math.sin(k * 2.4) * 0.6], 0.045, 0.015, 3, 0x3a2c30, 0x8a6a5a);
+      break;
+    case 'ember':
+      for (let q = 0; q < 6; q++) {
+        const a = q * 1.1;
+        t.tri([Math.cos(a + 0.5) * 0.7, 0.07, Math.sin(a + 0.5) * 0.7], [Math.cos(a) * 0.55, 0.07, Math.sin(a) * 0.55], [0, 0.1, 0], 0xff4a12, 0xff6a1a, 0xffc85a);
+      }
+      break;
+    case 'acacia':
+    case 'acaciaTall': {
+      const h = kind === 'acacia' ? 5.4 : 7.6;
+      const B = 0x5f4a3e;
+      t.limb([0, -0.3, 0], [0.2, h * 0.42, 0], 0.27, 0.2, 6, B, 0x7a6250);
+      for (const [a, l, y] of [[0.3, 1.9, 0.86], [1.9, 1.7, 0.9], [3.5, 2.1, 0.84], [5, 1.6, 0.92]] as const) t.limb([0.2, h * 0.42, 0], [0.2 + Math.cos(a) * l, h * y, Math.sin(a) * l], 0.14, 0.05, 4, B, 0x7a6250);
+      t.blob(rng, 0.2, h * 0.96, 0, 3.2, 0.5, 3, 0x5a7a34, 0xa0b050, 0, 0.18).blob(rng, 2.2, h * 0.87, 0.7, 1.6, 0.34, 1.5, 0x527030, 0x8fa448, 0, 0.18).blob(rng, -1.9, h * 0.86, -0.6, 1.7, 0.34, 1.6, 0x527030, 0x8fa448, 0, 0.18);
+      break;
+    }
+    case 'baobab': {
+      const B = [0x9a7a64, 0xb8947a, 0x7e6250] as const;
+      t.limb([0, -0.5, 0], [0, 1.2, 0], 2.1, 1.62, 9, B[2], B[0]).limb([0, 1.2, 0], [0.1, 5.8, 0], 1.62, 1.5, 9, B[0], B[1]).limb([0.1, 5.8, 0], [0.1, 7, 0], 1.5, 0.8, 9, B[1], B[0]);
+      for (let q = 0; q < 8; q++) {
+        const a = q * 0.785 + rng.float() * 0.4;
+        const l = 1.8 + rng.float() * 1.2;
+        const m: readonly [number, number, number] = [Math.cos(a) * l * 0.6, 7.6 + rng.float() * 0.7, Math.sin(a) * l * 0.6];
+        const e: readonly [number, number, number] = [Math.cos(a + 0.2) * l * 1.25, 8.6 + rng.float() * 1.1, Math.sin(a + 0.2) * l * 1.25];
+        t.limb([Math.cos(a) * 0.6, 6.6, Math.sin(a) * 0.6], m, 0.36, 0.2, 5, B[0], B[1]).limb(m, e, 0.2, 0.06, 4, B[1]);
+        if (q % 3 !== 2) t.blob(rng, e[0], e[1] + 0.2, e[2], 1, 0.36, 0.95, 0x5f7a34, 0xa0ac4c, 0, 0.2);
+      }
+      break;
+    }
+    case 'termite':
+      for (const [x, z, h, r] of [[0, 0, 3.4, 0.8], [0.8, 0.2, 2.1, 0.55], [-0.6, 0.5, 1.5, 0.5]] as const) t.limb([x, -0.3, z], [x + 0.1, h * 0.55, z], r * 1.15, r * 0.8, 7, 0xa8502e, 0xc86a3e).limb([x + 0.1, h * 0.55, z], [x + 0.16, h, z], r * 0.8, 0.1, 7, 0xc86a3e, 0xd8804e);
+      break;
+    case 'kopje':
+      // Round boulders on each other
+      for (const [x, y, z, w, h] of [[0, 1.7, 0, 3.6, 2.5], [3.2, 1.2, 0.8, 2.4, 1.8], [-2.9, 1.3, 0.6, 2.6, 1.9], [0.7, 4.6, -0.2, 2.5, 1.9], [-1.7, 4, 0.5, 1.7, 1.3], [0.4, 6.8, -0.4, 1.6, 1.2]] as const) t.blob(rng, x, y, z, w, h, w * 0.9, 0x9a4a30, 0xd07a4c, 1, 0.07);
+      t.blob(rng, 2, 3, 1.4, 0.9, 0.5, 0.8, 0x5a7a34, 0x9ab04c);
+      break;
+    case 'goldGrass':
+      for (let k = 0; k < 11; k++) {
+        const a = k * 2.4;
+        const [c, s] = [Math.cos(a), Math.sin(a)];
+        const q = 0.04 * k;
+        const e: readonly [number, number, number] = [c * (q + 0.3), 0.8 + 0.5 * rng.float(), s * (q + 0.3)];
+        const [x, z] = [c * q, s * q];
+        t.tri([x - s * 0.06, 0, z + c * 0.06], e, [x + s * 0.06, 0, z - c * 0.06], 0xb07a2a, 0xffdc7a, 0xb07a2a).tri([x + s * 0.06, 0, z - c * 0.06], e, [x - s * 0.06, 0, z + c * 0.06], 0xa07026, 0xf0c868, 0xa07026);
+      }
+      break;
+    case 'redStone': t.blob(rng, 0, 0.42, 0, 1.2, 0.9, 1.05, 0x9a4630, 0xd67c50, 1, 0.08); break;
+    case 'aloe':
+      for (let k = 0; k < 9; k++) {
+        const a = k * 2.4;
+        const [c, s] = [Math.cos(a), Math.sin(a)];
+        const e: readonly [number, number, number] = [c * 0.75, 0.42 + k * 0.05, s * 0.75];
+        t.tri([-s * 0.1, 0.06, c * 0.1], e, [s * 0.1, 0.06, -c * 0.1], 0x5a8a5a, 0xc0d088, 0x5a8a5a).tri([s * 0.1, 0.06, -c * 0.1], e, [-s * 0.1, 0.06, c * 0.1], 0x4a7a4e, 0xa8c078, 0x4a7a4e);
+      }
+      t.limb([0, 0.3, 0], [0.05, 1.5, 0], 0.04, 0.03, 3, 0x7a6a3a).limb([0.05, 1.1, 0], [0.05, 1.7, 0], 0.13, 0.03, 5, 0xff5a2a, 0xffa04a);
+      break;
     case 'snowPine': conifer(t, rng, { h: 7.2, r: 2.2, tiers: 4, clear: 1.4, n: 8, snow: true }); break;
     case 'snowPineTall': conifer(t, rng, { h: 10, r: 1.8, tiers: 5, clear: 2.4, n: 7, snow: true }); break;
     case 'snowPineYoung': conifer(t, rng, { h: 3.6, r: 1.4, tiers: 3, clear: 0.3, n: 7, snow: true }); break;
@@ -283,12 +499,18 @@ export function plantModel(kind: PlantKind): THREE.BufferGeometry {
 }
 
 /** Simple shapes for trees far from the camera. */
-export type FarShape = 'rock' | 'rockSnow' | 'rockBand' | 'cactus' | 'cone' | 'coneSnow' | 'ball' | 'post' | 'lump' | 'lumpSnow';
+export type FarShape = 'spike' | 'glowSpike' | 'shroom' | 'boulders' | 'bottle' | 'palm' | 'umbrella' | 'rock' | 'rockSnow' | 'rockBand' | 'cactus' | 'cone' | 'coneSnow' | 'ball' | 'post' | 'lump' | 'lumpSnow';
 
 export const FAR_OF: Readonly<Partial<Record<PlantKind, readonly [FarShape, number, number, number]>>> = {
   // shape, height, half width, colour (multiplied in)
   pine: ['cone', 7.2, 2.1, 0x376f45], pineTall: ['cone', 10.2, 1.7, 0x306a56], pineYoung: ['cone', 3.6, 1.3, 0x4a8444], pineWide: ['cone', 6.4, 2.7, 0x4a8444],
   oak: ['ball', 6.6, 2.6, 0x6d9440], birch: ['ball', 7.4, 1.6, 0xa4ae4a], maple: ['ball', 6.4, 2.3, 0xc8703c], deadPine: ['post', 6, 0.3, 0x8a7a72], crag: ['rock', 7.4, 5, 0x8a7e8a], mesaRock: ['rockBand', 6.6, 5, 0xffffff], spire: ['rockBand', 8.2, 1.8, 0xffffff], snowCrag: ['rockSnow', 7.4, 5, 0xffffff],
+  junglePalm: ['palm', 8.4, 2.8, 0x5aa848], umbrella: ['umbrella', 9, 3, 0x5a9a42],
+  streetTree: ['ball', 6.2, 2.1, 0x5a9a50], goldTree: ['ball', 6, 2, 0xf0aa3a],
+  stalagmite: ['spike', 4.6, 1.1, 0x7a6678], caveRock: ['rock', 6.4, 4.4, 0x5e4e64], crystal: ['glowSpike', 5.4, 1.5, 0x3ac0ff], crystalPink: ['glowSpike', 5.4, 1.5, 0xd84aff], mushroom: ['shroom', 5.2, 2.4, 0xffffff],
+  coco: ['palm', 8, 2.8, 0x62b858], umbrellaPine: ['umbrella', 7, 2.7, 0x4f9048], cliffRock: ['rock', 6.8, 4.8, 0xb8a488],
+  charTree: ['post', 5, 0.25, 0x2e242c], obsidian: ['spike', 6.4, 1.6, 0x3e344e], basalt: ['rock', 6.2, 2.9, 0x4a444f], lavaRock: ['lump', 3.6, 2.5, 0x3a2628],
+  acacia: ['umbrella', 5.8, 3.2, 0x8fa448], acaciaTall: ['umbrella', 8, 3.2, 0x8fa448], baobab: ['bottle', 9.2, 2.5, 0xffffff], termite: ['spike', 3.4, 1, 0xc0663c], kopje: ['boulders', 8, 5, 0xc06c44],
   saguaro: ['cactus', 4.6, 1.2, 0x4f8c4e], saguaroTall: ['cactus', 6, 1.2, 0x4f8c4e], deadTree: ['post', 4.4, 0.25, 0x9a7258], sandstone: ['lump', 1.3, 1.2, 0xb05a3e], palm: ['ball', 6.6, 1.7, 0x6aa454],
   snowPine: ['coneSnow', 7.2, 2.1, 0xffffff], snowPineTall: ['coneSnow', 10, 1.7, 0xffffff], snowPineYoung: ['coneSnow', 3.6, 1.3, 0xffffff], snowPineWide: ['coneSnow', 6.2, 2.6, 0xffffff], snowBirch: ['post', 6, 0.35, 0xc8c0cc], snowStone: ['lumpSnow', 1.2, 1.1, 0xffffff],
 };
@@ -312,6 +534,22 @@ export function farModel(shape: FarShape): THREE.BufferGeometry {
     case 'ball':
       t.limb([0, 0, 0], [0, 0.5, 0], 0.09, 0.07, 3, 0x8a7a6a);
       t.blob(rng, 0, 0.68, 0, 1, 0.32, 1, 0xa8a8a8, w, 0, 0.1);
+      break;
+    case 'spike': t.limb([0, -0.05, 0], [0.04, 0.55, 0], 0.7, 0.4, 5, 0x9a9a9a, w).limb([0.04, 0.55, 0], [0.08, 1, 0], 0.4, 0.03, 5, w).limb([0.6, -0.05, 0.1], [0.8, 0.5, 0.1], 0.36, 0.03, 4, 0xa0a0a0, w); break;
+    case 'glowSpike': t.limb([0, 0, 0], [0.1, 0.72, 0], 0.52, 0.44, 5, 0x9a9a9a, w).limb([0.1, 0.72, 0], [0.16, 1, 0], 0.44, 0.02, 5, w).limb([0.4, 0, 0.2], [0.9, 0.62, 0.3], 0.34, 0.02, 4, 0xb0b0b0, w).limb([-0.4, 0, 0.2], [-0.85, 0.55, 0.3], 0.32, 0.02, 4, 0xb0b0b0, w); break;
+    case 'shroom': t.limb([0, 0, 0], [0, 0.8, 0], 0.18, 0.13, 4, 0xa898c8).limb([0, 0.74, 0], [0, 1, 0], 1, 0.36, 7, 0xe050d0, 0x8a5ad8).blob(rng, 0, 1, 0, 0.4, 0.05, 0.4, 0x8a5ad8, 0xb08af0, 0, 0.05); break;
+    case 'boulders': t.blob(rng, 0, 0.24, 0, 0.72, 0.34, 0.66, 0xa0a0a0, w, 0, 0.08).blob(rng, 0.52, 0.18, 0.1, 0.46, 0.26, 0.44, 0x909090, 0xf0f0f0, 0, 0.08).blob(rng, 0.1, 0.62, 0, 0.5, 0.28, 0.46, 0xa8a8a8, w, 0, 0.08).blob(rng, 0, 0.9, 0, 0.3, 0.16, 0.28, 0xb0b0b0, w, 0, 0.08); break;
+    case 'bottle': t.limb([0, -0.04, 0], [0, 0.72, 0], 0.72, 0.56, 6, 0x8a6e5a, 0xb8947a).blob(rng, 0, 0.92, 0, 1, 0.1, 0.96, 0x5a7434, 0x9caa4c, 0, 0.14).limb([0, 0.7, 0], [0.5, 0.92, 0.2], 0.2, 0.06, 3, 0x9a7a64).limb([0, 0.7, 0], [-0.5, 0.92, -0.2], 0.2, 0.06, 3, 0x9a7a64); break;
+    case 'palm':
+      t.limb([0, 0, 0], [0.1, 0.84, 0], 0.09, 0.06, 3, 0x9a8068);
+      for (let k = 0; k < 6; k++) {
+        const [a, b] = [(k / 6) * Math.PI * 2, ((k + 0.7) / 6) * Math.PI * 2];
+        t.tri([Math.cos(b), 0.72, Math.sin(b)], [Math.cos(a), 0.76, Math.sin(a)], [0.1, 0.98, 0], 0xb0b0b0, 0xc8c8c8, w).tri([Math.cos(a), 0.76, Math.sin(a)], [Math.cos(b), 0.72, Math.sin(b)], [0.1, 0.84, 0], 0x808080);
+      }
+      break;
+    case 'umbrella':
+      t.limb([0, 0, 0], [0, 0.8, 0], 0.1, 0.07, 3, 0x8a7460);
+      t.blob(rng, 0, 0.88, 0, 1, 0.13, 0.98, 0x909090, w, 0, 0.12).blob(rng, 0.3, 0.76, 0.3, 0.6, 0.08, 0.6, 0x808080, 0xe0e0e0, 0, 0.12);
       break;
     case 'cactus': t.limb([0, 0, 0], [0, 1, 0], 0.36, 0.3, 5, 0xc0c0c0, w).limb([0.2, 0.42, 0], [0.86, 0.46, 0], 0.2, 0.2, 4, 0xb0b0b0).limb([0.86, 0.42, 0], [0.88, 0.76, 0], 0.22, 0.18, 4, 0xd0d0d0, w).limb([-0.2, 0.52, 0], [-0.84, 0.56, 0], 0.2, 0.2, 4, 0xb0b0b0).limb([-0.84, 0.52, 0], [-0.86, 0.78, 0], 0.2, 0.16, 4, 0xd0d0d0, w); break;
     case 'post': t.limb([0, 0, 0], [0, 1, 0], 1, 0.7, 5, 0xc0c0c0, w); break;

@@ -7,6 +7,7 @@ import { box, type Painted } from './shapes';
 /** Invented, generic words only. */
 export const WORDS = [
   'NOODLES', 'PIZZA', 'TYRES', 'DINER', 'ARCADE', 'BAKERY', 'OPEN', 'MOTEL', 'JAZZ', '24H', 'HOTEL', 'GARAGE', 'MARKET', 'BOOKS', 'CAFE', 'MUSIC', 'CINEMA', 'TOWN HALL', 'LODGE', 'GAS', 'SALOON', 'STORE', 'SKI RENT', 'FLOWERS', 'FISH', 'SAWMILL', 'RADIO', 'BARBER',
+  'BANK', 'SHERIFF', 'STATION', 'GOLD MINE', 'SUSHI', 'TAXI', 'CLUB', 'SURF', 'BAR', 'DOCKS', 'LAB', 'ICE CREAM', 'SEAFOOD', 'BOATS', 'RAMEN', 'KARAOKE', 'TOWER', 'PARKING', 'METRO', 'EXIT', 'BUNKER 09', 'DANGER', 'RESORT', 'BEACH CLUB',
 ] as const;
 export type Word = (typeof WORDS)[number];
 const TONES: readonly string[] = ['#2de2e6', '#ff4a5a', '#ffd166', '#ff8a3d', '#ff5ad0', '#ffe6a0', '#5affa0', '#7ab8ff', '#c88aff', '#ff5a5a'];

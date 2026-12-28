@@ -5,8 +5,11 @@ import { CONFIG } from '../config';
 import { Rng, hashString, utcDateString, utcDayIndex } from '../core/rng';
 import { CAR_IDS, DAMAGE_PARTS, type Biome, type CarId, type DamagePart, type PartState, type Surface, type TyreType } from '../types';
 import { randomCourse } from '../stage/randomCourse';
-import { BIOMES, rally, type StageParams } from '../stage/stages';
+import { rally, type StageParams } from '../stage/stages';
 import { WEATHER_OF } from '../stage/weather';
+
+/** Lands the daily stages are written for. */
+const DAILY_LANDS: readonly Biome[] = ['forest', 'desert', 'snow'];
 
 const D = CONFIG.daily;
 
@@ -44,7 +47,7 @@ export function dailyCar(day: string): CarId {
 }
 
 function biomeFor(seed: number): Biome {
-  return BIOMES[seed % BIOMES.length] ?? 'forest';
+  return DAILY_LANDS[seed % DAILY_LANDS.length] ?? 'forest';
 }
 
 function mainSurface(b: Biome): Surface {
@@ -88,7 +91,7 @@ export function dailyRecordParams(day: string): StageParams {
 
 export function dailyRallyParams(day: string, k: number): StageParams {
   const seed = hashString(`daily-${compactDay(day)}-rally-${k}`);
-  return seededParams(dailyRallyId(day, k), seed, BIOMES[k % BIOMES.length] ?? 'forest', D.rallyLengthM, `Daily Rally ${k + 1}/${D.rallyStages}`);
+  return seededParams(dailyRallyId(day, k), seed, DAILY_LANDS[k % DAILY_LANDS.length] ?? 'forest', D.rallyLengthM, `Daily Rally ${k + 1}/${D.rallyStages}`);
 }
 
 /** Parse any daily id back into parameters (null for non-daily ids). */

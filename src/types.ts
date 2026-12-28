@@ -6,7 +6,9 @@ export type Surface = 'gravel' | 'tarmac' | 'snow';
 export type TyreType = Surface;
 /** What the wheels are really on. Tyres only know the three kinds in Surface; each of these belongs to one. */
 export type Ground = 'tarmac' | 'gravel' | 'loose' | 'dirt' | 'sand' | 'mud' | 'snow' | 'ice';
-export type Biome = 'forest' | 'desert' | 'snow';
+/** The first three lands. Small things (dust, verges, sounds, bridges) of the other lands follow one of them. */
+export type OldLand = 'forest' | 'desert' | 'snow';
+export type Biome = OldLand | 'city' | 'tunnel' | 'coast' | 'volcano' | 'savanna';
 /** How strong the Career rivals' cars are against the player's own. */
 export type Difficulty = 'easy' | 'normal' | 'hard';
 export type Medal = 'none' | 'bronze' | 'silver' | 'gold' | 'author';

@@ -1,5 +1,6 @@
 // Loading screen between races: a drawn dusk scene with your own car, the stage's name, who is racing and a
 // tip. It stays as the frame of the opening shots (camera/flyby.ts); any key, tap or pad button skips those.
+import type { SkyColors } from '../stage/scenery';
 import './loading.css';
 import { h } from './dom';
 import { strips } from './loadingArt';
@@ -16,6 +17,8 @@ export interface LoadingRival {
 
 export interface LoadingInfo {
   biome: Biome;
+  /** Sky colours of the map, where they differ from its land's. */
+  sky?: Partial<SkyColors> | undefined;
   seed: number;
   kicker: string;
   name: string;
@@ -60,7 +63,7 @@ export class LoadingScreen {
     for (const [k, v] of Object.entries(o.colors)) root.style.setProperty(`--${k}`, v);
     const art = h('div', 'art', '', root);
     h('div', 'sun', '', art);
-    const layers = strips(o.biome, o.seed);
+    const layers = strips(o.biome, o.seed, o.sky);
     for (const s of layers) {
       if (s.cls === 'near') this.addCar(art, o.car);
       const el = h('div', `strip ${s.cls}`, '', art);

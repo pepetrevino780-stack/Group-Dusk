@@ -7,6 +7,7 @@ import { Flyby } from '../camera/flyby';
 import { hashString } from '../core/rng';
 import { carShot } from '../render/carShot';
 import { EGGS } from '../stage/eggs';
+import { skyOf } from '../stage/scenery';
 import { terrainHeightAt } from '../stage/terrain';
 import { LoadingScreen, type LoadingRival } from '../ui/loadingScreen';
 import type { Ground, Surface } from '../types';
@@ -41,7 +42,7 @@ export class RaceIntro {
     const s = app.save.data;
     const st = app.settings;
     const biome = p.def.biome;
-    const sky = CONFIG.sky[biome];
+    const sky = { ...CONFIG.sky[biome], ...skyOf(p.def.id) };
     this.wantShots = st.intro && !plan.tutorial && !plan.testDrive;
     const ids: readonly RivalId[] = plan.duel ? [plan.duel] : plan.mode === 'career' && !plan.tutorial && st.rivals ? app.rivalsHere() : [];
     const cr = plan.challenge ? challengeRace(plan.challenge.tier, plan.challenge.race) : null;
@@ -60,6 +61,7 @@ export class RaceIntro {
     );
     this.screen = new LoadingScreen(document.body, {
       biome,
+      sky: skyOf(p.def.id),
       seed: hashString(p.def.id),
       kicker: plan.duel ? `DUEL WITH ${RIVALS[plan.duel].name.toUpperCase()}` : plan.testDrive ? `TEST DRIVE: ${app.carName(plan.setup.carId).toUpperCase()}` : `${KICKER[plan.mode]}${plan.difficulty ? ` · ${DIFFICULTY_LABEL[plan.difficulty]}` : ''}`,
       name: p.name,

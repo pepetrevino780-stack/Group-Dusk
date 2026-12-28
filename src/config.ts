@@ -920,7 +920,7 @@ export const CONFIG = {
     outerRingsM: [-14, 0, 13, 30, 52, 80, 116, 162, 220, 292, 380, 490, 630],
   },
   trees: {
-    poissonR: { forest: 7.5, desert: 22, snow: 9 },
+    poissonR: { forest: 7.5, desert: 22, snow: 9, city: 26, tunnel: 60, coast: 11, volcano: 30, savanna: 24 },
     clearRoadM: 8, // reject within road half-width + this
     corridorM: 98, // only scatter this far from the road (fog hides the rest)
     colliderFromEdgeM: 14, // trees nearer than this to the road edge get cylinder colliders
@@ -938,13 +938,13 @@ export const CONFIG = {
     reachM: 58, // understory up to here
     everySamples: 6, // a pair of clump sites every 9 m
     clumps: [1, 3],
-    farStepM: { forest: 10.5, desert: 26, snow: 12 },
-    farAreaM2: { forest: 190, desert: 1500, snow: 260 }, // one far tree per this much ground
+    farStepM: { forest: 10.5, desert: 26, snow: 12, city: 24, tunnel: 30, coast: 13, volcano: 30, savanna: 24 },
+    farAreaM2: { forest: 190, desert: 1500, snow: 260, city: 1500, tunnel: 9000, coast: 420, volcano: 2600, savanna: 1100 }, // one far tree per this much ground
     farRings: 8,
     /** The strip between the road and the tape. */
-    near: { everySamples: 2, fromM: 2.4, toM: 13.5, share: { forest: 0.85, desert: 0.36, snow: 0.2 } },
+    near: { everySamples: 2, fromM: 2.4, toM: 13.5, share: { forest: 0.85, desert: 0.36, snow: 0.2, city: 0.2, tunnel: 0.16, coast: 0.6, volcano: 0.16, savanna: 0.95 } },
     /** Rock formations (scale 1 = about 8 m across). */
-    crag: { stepM: { forest: 58, desert: 44, snow: 54 }, share: { forest: 0.32, desert: 0.5, snow: 0.34 }, scale: [0.7, 1.7] },
+    crag: { stepM: { forest: 58, desert: 44, snow: 54, city: 200, tunnel: 34, coast: 52, volcano: 38, savanna: 62 }, share: { forest: 0.32, desert: 0.5, snow: 0.34, city: 0, tunnel: 0.55, coast: 0.42, volcano: 0.62, savanna: 0.42 }, scale: [0.7, 1.7] },
     chunkM: 270,
     nearM: 125, // full models up to here from the camera, simple ones beyond
     lowM: 105, // understory is drawn up to here
@@ -1565,6 +1565,11 @@ export const CONFIG = {
     forest: { top: 0x24104f, mid: 0x7b2869, horizon: 0xff8a3d, ground: 0x2a1640, sun: 0xffd27a, sunLight: 0xffb070, hemiSky: 0xffc89a, hemiGround: 0x3a1d5c, fog: 0xc0566a, sunIntensity: 2.6, hemiIntensity: 1.35, exposure: 1.0 },
     desert: { top: 0x3a0a2a, mid: 0xa4204d, horizon: 0xff8aa2, ground: 0x3a1430, sun: 0xffe08a, sunLight: 0xffa080, hemiSky: 0xffb0a0, hemiGround: 0x4a1a3a, fog: 0xd0607a, sunIntensity: 2.7, hemiIntensity: 1.1, exposure: 1.0 },
     snow: { top: 0x070a2a, mid: 0x2a2470, horizon: 0xb04cc0, ground: 0x1a1640, sun: 0xffc0e0, sunLight: 0xd8a0ff, hemiSky: 0xa0a8ff, hemiGround: 0x2a2050, fog: 0x6a3a90, sunIntensity: 1.9, hemiIntensity: 1.1, exposure: 0.95 },
+    city: { top: 0x0e0a30, mid: 0x43207c, horizon: 0xff5a9a, ground: 0x1a1030, sun: 0xffb0d0, sunLight: 0xff9ac0, hemiSky: 0xb0a0ff, hemiGround: 0x2a1a4a, fog: 0x7a3a8a, sunIntensity: 1.7, hemiIntensity: 1.35, exposure: 1.0 },
+    tunnel: { top: 0x07060e, mid: 0x0c0a1a, horizon: 0x1a1430, ground: 0x07060e, sun: 0x1a1430, sunLight: 0xb0a8ff, hemiSky: 0x9a90c8, hemiGround: 0x3a2a3a, fog: 0x171226, sunIntensity: 0.55, hemiIntensity: 1.25, exposure: 1.1 },
+    coast: { top: 0x123a8a, mid: 0x3a9ad0, horizon: 0xffd09a, ground: 0x1a4a6a, sun: 0xfff0c0, sunLight: 0xffdcae, hemiSky: 0xd0ecff, hemiGround: 0x4a5a5a, fog: 0xa8cce0, sunIntensity: 2.9, hemiIntensity: 1.35, exposure: 1.0 },
+    volcano: { top: 0x140810, mid: 0x4a141c, horizon: 0xff6428, ground: 0x1a0a0e, sun: 0xffc070, sunLight: 0xff9a68, hemiSky: 0xe0a0a0, hemiGround: 0x5a1a14, fog: 0x8a3428, sunIntensity: 2.1, hemiIntensity: 1.15, exposure: 1.0 },
+    savanna: { top: 0x2a3a8a, mid: 0xd0783a, horizon: 0xffdc7a, ground: 0x5a3418, sun: 0xfff0b0, sunLight: 0xffcf8a, hemiSky: 0xffe0b0, hemiGround: 0x5a3a24, fog: 0xe0a060, sunIntensity: 2.8, hemiIntensity: 1.25, exposure: 1.0 },
     night: { skyDark: 0.55, horizonDark: 0.4, lightDark: 0.35, exposureDark: 0.15 }, // x StageParams.night
     sunElevationDeg: 7, // the disc in the sky
     lightElevationDeg: 21, // the light on the ground comes from higher up: low hills would swallow it

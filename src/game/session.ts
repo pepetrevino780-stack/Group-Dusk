@@ -40,6 +40,7 @@ import { TutorialOverlay } from '../ui/tutorialOverlay';
 import type { StagePhysics } from '../stage/stagePhysics';
 import type { StageVisual } from '../stage/stageVisual';
 import type { StageParams } from '../stage/stages';
+import { skyOf } from '../stage/scenery';
 import { makePose } from '../stage/stagePhysics';
 import { poseAtSample, type StageData } from '../stage/stageGen';
 import { forceBucket, track } from './analytics';
@@ -377,7 +378,7 @@ export class RaceSession {
     deps.rig.setWorld(pw.world);
     deps.rig.mode = deps.settings.camera;
     this.applySettings(deps.settings);
-    rc.setBiome(stage.params.def.biome, stage.params.night ?? 0, sky);
+    rc.setBiome(stage.params.def.biome, stage.params.night ?? 0, sky, skyOf(stage.params.def.id));
     for (let i = 0; i <= this.opponents.length; i++) this.litCars.push({ x: 0, y: -99, z: 0, fx: 1, fz: 0, slope: 0, speed: 0, brake: false, visible: false });
     this.weather = new WeatherFx(rc, stage.params.def.biome, sky, stage.params.night ?? 0, density, stage.visual.roadMats.values(), stage.visual.features.glows, stage.visual.features.roadLights, stage.physics.features.waters, this.litCars.length, deps.settings.reduceMotion);
     this.dust.wet = this.driftFx.wet = this.rivalFx.wet = this.weather.wet > 0.5;

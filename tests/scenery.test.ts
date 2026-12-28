@@ -1,5 +1,6 @@
 // The land, woods, landmarks and rally dressing beyond the track limit: always the same, never where a car
 // can be, and really in view.
+import type { Biome } from '../src/types';
 import { describe, expect, it } from 'vitest';
 import { CONFIG } from '../src/config';
 import { hashArrays } from '../src/core/rng';
@@ -8,11 +9,12 @@ import { carveZones } from '../src/stage/features';
 import { LOW, TALL } from '../src/stage/flora';
 import { freeFrom, LandBase } from '../src/stage/land';
 import { makeRoadHit } from '../src/stage/roadIndex';
-import { MARKS, SCENES } from '../src/stage/scenery';
+import { ALL_MAPS, findMap } from '../src/stage/maps';
+import { MARKS } from '../src/stage/scenery';
 import { sideEdge, stampSideRoads } from '../src/stage/sideRoads';
 import { sightM } from '../src/stage/sight';
 import { generateStageGeometry } from '../src/stage/stagePhysics';
-import { STAGES } from '../src/stage/stages';
+import { BIOMES, STAGES } from '../src/stage/stages';
 import { blendEdges, buildTerrain, terrainHeightAt } from '../src/stage/terrain';
 
 type Geo = ReturnType<typeof generateStageGeometry>;
@@ -23,12 +25,14 @@ const geo = (id: string): Geo => {
   return g;
 };
 const ids = STAGES.map((s) => s.def.id);
+/** Share of the road that may have something built beside it. */
+const BUILT_MOST: Readonly<Record<Biome, number>> = { forest: 0.7, desert: 0.7, snow: 0.75, city: 1.01, tunnel: 1.01, coast: 0.8, volcano: 0.7, savanna: 0.7 };
 const hit = makeRoadHit();
 const edgeOf = (g: Geo, x: number, z: number): number => Math.min(g.index.nearest(x, z, 90, hit) ? hit.dist - hit.width / 2 : 90, sideEdge(g.sides, x, z, 60));
 
 describe('scenery', () => {
-  it('has a written scene for every stage and no other', () => {
-    expect(Object.keys(SCENES).sort()).toEqual([...ids].sort());
+  it('has a map file entry for every stage and no other', () => {
+    expect(ALL_MAPS.map((m) => m.id).sort()).toEqual([...ids].sort());
   });
 
   it.each(ids)('%s: leaves the ground inside the limit exactly as it was', (id) => {
@@ -64,7 +68,7 @@ describe('scenery', () => {
     }
     for (const r of g.events.rows) for (const p of r.pts) expect(edgeOf(g, p[0], p[2]), r.kind).toBeGreaterThan(limit);
     const low = LOW[g.data.params.def.biome];
-    const soft = new Set(['bush', 'fern', 'reeds', 'flowers', 'grass', 'dryGrass', 'scrub', 'agave', 'pear', 'cactusRound', 'snowBush', 'drift']);
+    const soft = new Set(['bigLeaf', 'redGinger', 'mushBit', 'duneGrass', 'ashBush', 'ember', 'goldGrass', 'aloe', 'bush', 'fern', 'reeds', 'flowers', 'grass', 'dryGrass', 'scrub', 'agave', 'pear', 'cactusRound', 'snowBush', 'drift']);
     const P = g.lowPlants;
     for (let i = 0; i < P.count; i++) {
       const e = edgeOf(g, P.pos[i * 3] ?? 0, P.pos[i * 3 + 2] ?? 0);
@@ -85,8 +89,9 @@ describe('scenery', () => {
   });
 
   it('gives every stage of a land another first landmark', () => {
-    for (const biome of ['forest', 'desert', 'snow'] as const) {
-      const first = STAGES.filter((s) => s.def.biome === biome && !s.def.id.startsWith('loop')).map((s) => SCENES[s.def.id]?.marks[0]);
+    for (const biome of BIOMES) {
+      // First and second together: no two maps of a land are known by the same pair
+      const first = STAGES.filter((s) => s.def.biome === biome).map((s) => findMap(s.def.id)?.scene.marks.slice(0, 2).join('+'));
       expect(new Set(first).size).toBe(first.length);
     }
   });
@@ -98,6 +103,21 @@ describe('scenery', () => {
       const print = (g: Geo): number => hashArrays(g.terrain.heights, g.lowPlants.pos, g.farPlants.pos, g.trees.pos, g.scenery.outer.positions, Float32Array.from(g.scenery.marks.flatMap((m) => [m.x, m.y, m.z, m.yaw])), Float32Array.from(g.events.props.flatMap((e) => [e.x, e.y, e.z, e.yaw])));
       expect(print(b)).toBe(print(a));
     }
+  });
+
+  it.each(ids)('%s: groups and arches stand past the limit, and there is wild land between them', (id) => {
+    const g = geo(id);
+    const limit = CONFIG.boundary.resetM;
+    for (const q of g.scenery.props) expect(edgeOf(g, q.x, q.z) - q.r, q.kind).toBeGreaterThan(limit);
+    for (const o of g.scenery.overs) {
+      expect(o.half, o.kind).toBeGreaterThan(limit + (g.data.params.widthM * 0.7) / 2);
+      // Local +X is the left foot
+      for (const s of [-1, 1]) expect(edgeOf(g, o.x + Math.cos(o.yaw) * o.half * s, o.z - Math.sin(o.yaw) * o.half * s), o.kind).toBeGreaterThan(limit);
+    }
+    const scene = findMap(id)?.scene;
+    const built = (scene?.along ?? []).reduce((a, s) => a + s.to - s.from, 0);
+    expect(built).toBeLessThan(BUILT_MOST[g.data.params.def.biome]);
+    if (scene?.over?.length) expect(g.scenery.overs.length, 'arches found a place').toBeGreaterThanOrEqual(Math.ceil(scene.over.length / 2));
   });
 
   it('dresses the daily stages too', () => {

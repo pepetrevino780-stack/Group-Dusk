@@ -12,21 +12,39 @@ import { hIndex, terrainHeightAt, type TerrainData } from './terrain';
 
 export type PlantKind =
   | 'pine' | 'pineTall' | 'pineYoung' | 'pineWide' | 'oak' | 'birch' | 'maple' | 'deadPine' | 'bush' | 'fern' | 'reeds' | 'stone' | 'mossStone' | 'stump' | 'log' | 'flowers' | 'grass' | 'crag'
+  | 'junglePalm' | 'umbrella' | 'bigLeaf' | 'redGinger'
   | 'saguaro' | 'saguaroTall' | 'cactusRound' | 'pear' | 'agave' | 'scrub' | 'deadTree' | 'sandstone' | 'slab' | 'dryGrass' | 'palm' | 'mesaRock' | 'spire'
+  | 'streetTree' | 'goldTree'
+  | 'stalagmite' | 'crystal' | 'crystalPink' | 'mushroom' | 'caveRock' | 'crystalBit' | 'mushBit' | 'caveStone'
+  | 'coco' | 'umbrellaPine' | 'cliffRock' | 'duneGrass' | 'shellStone'
+  | 'charTree' | 'obsidian' | 'basalt' | 'lavaRock' | 'blackStone' | 'ashBush' | 'ember'
+  | 'acacia' | 'acaciaTall' | 'baobab' | 'termite' | 'kopje' | 'goldGrass' | 'redStone' | 'aloe'
   | 'snowPine' | 'snowPineTall' | 'snowPineYoung' | 'snowPineWide' | 'snowBirch' | 'snowBush' | 'snowStone' | 'drift' | 'iceRock' | 'snowCrag';
 
 /** Tall kinds per land; index = TreeSet.kind. The first ones may stand beside the road (they have trunks). */
 export const TALL: Readonly<Record<Biome, readonly PlantKind[]>> = {
-  forest: ['pine', 'pineTall', 'pineYoung', 'pineWide', 'oak', 'birch', 'maple', 'deadPine', 'crag'],
+  forest: ['pine', 'pineTall', 'pineYoung', 'pineWide', 'oak', 'birch', 'maple', 'deadPine', 'crag', 'junglePalm', 'umbrella'],
   desert: ['saguaro', 'saguaroTall', 'deadTree', 'sandstone', 'palm', 'mesaRock', 'spire'],
   snow: ['snowPine', 'snowPineTall', 'snowPineYoung', 'snowPineWide', 'snowBirch', 'snowStone', 'snowCrag'],
+  city: ['streetTree', 'goldTree', 'oak'],
+  tunnel: ['stalagmite', 'caveRock', 'crystal', 'crystalPink', 'mushroom'],
+  coast: ['coco', 'palm', 'umbrellaPine', 'oak', 'cliffRock', 'junglePalm'],
+  volcano: ['charTree', 'obsidian', 'basalt', 'lavaRock'],
+  savanna: ['acacia', 'acaciaTall', 'baobab', 'deadTree', 'termite', 'kopje'],
 };
 
 export const LOW: Readonly<Record<Biome, readonly PlantKind[]>> = {
-  forest: ['bush', 'fern', 'reeds', 'stone', 'mossStone', 'stump', 'log', 'flowers', 'grass'],
+  forest: ['bush', 'fern', 'reeds', 'stone', 'mossStone', 'stump', 'log', 'flowers', 'grass', 'bigLeaf', 'redGinger'],
   desert: ['cactusRound', 'pear', 'agave', 'scrub', 'sandstone', 'slab', 'dryGrass', 'deadTree'],
   snow: ['snowBush', 'snowStone', 'drift', 'iceRock', 'stump', 'log'],
+  city: ['bush', 'flowers', 'grass', 'stone'],
+  tunnel: ['caveStone', 'crystalBit', 'mushBit'],
+  coast: ['duneGrass', 'bush', 'flowers', 'bigLeaf', 'redGinger', 'shellStone', 'stone', 'agave', 'grass'],
+  volcano: ['blackStone', 'ashBush', 'ember', 'lavaRock'],
+  savanna: ['goldGrass', 'scrub', 'redStone', 'aloe', 'bush', 'deadTree'],
 };
+/** They shine by themselves. */
+export const SHINES: ReadonlySet<PlantKind> = new Set<PlantKind>(['crystal', 'crystalPink', 'mushroom', 'crystalBit', 'mushBit', 'lavaRock', 'ember']);
 
 /** Steepness (rise per metre) of the fine ground at a point. */
 export function slopeAt(t: TerrainData, x: number, z: number): number {
@@ -54,21 +72,28 @@ const pick = (rng: number, table: ReadonlyArray<readonly [number, number]>): num
 };
 
 /** Which tree stands here (index into TALL): stands of one kind, mixed at their borders. */
-export function treeKindAt(biome: Biome, leaf: number, seed: number, x: number, z: number, slope: number, wet: number, near: boolean, rand: number): number {
+export function treeKindAt(biome: Biome, leaf: number, seed: number, x: number, z: number, slope: number, wet: number, near: boolean, rand: number, jungle = 0): number {
   const stand = 0.5 + 0.5 * fbm2(x / 95, z / 95, seed + 201, 2, 0.5);
   const other = 0.5 + 0.5 * valueNoise2(x / 42, z / 42, seed + 203);
   if (biome === 'forest') {
+    // Jungle grows in patches of its own, more and more of them
+    if (jungle > 0 && 0.5 + 0.5 * valueNoise2(x / 58, z / 58, seed + 207) < jungle * 1.1) return pick(rand, [[9, 3 + wet * 3], [10, 3.4 - Math.min(2, slope * 3)], [4, 0.5]]);
     const broad = smoothstep(0.62 - leaf * 0.5, 0.78 - leaf * 0.5, stand + wet * 0.4 - slope * 0.35);
     return pick(rand, [[0, (1 - broad) * 3], [1, (1 - broad) * (other > 0.5 ? 3.2 : 0.6)], [2, 0.7 + (1 - broad) * 0.8], [3, (1 - broad) * (other < 0.5 ? 2 : 0.3)], [4, broad * (other < 0.55 ? 3 : 0.6)], [5, broad * (other > 0.5 ? 2.6 : 0.4) + wet * 2], [6, broad * (stand > 0.66 ? 2.2 : 0.5)], [7, near ? 0.08 : 0.2]]);
   }
   if (biome === 'desert') return pick(rand, wet > 0.25 ? [[4, 5], [0, 0.4], [2, 0.5]] : [[0, 3], [1, other > 0.45 ? 2.6 : 0.5], [2, stand > 0.55 ? 1.3 : 0.4], [3, near ? 0.9 : 1.6]]);
+  if (biome === 'city') return pick(rand, [[0, other < 0.6 ? 3 : 1], [1, other > 0.45 ? 3 : 0.6], [2, 0.8]]);
+  if (biome === 'tunnel') return pick(rand, [[0, 3], [1, near ? 0.4 : 1.6], [2, stand > 0.56 ? 2.6 * leaf * 3 : 0.3 * leaf * 3], [3, stand > 0.56 && other > 0.5 ? 2 * leaf * 3 : 0.1], [4, stand < 0.44 ? 6 * jungle : 0.8 * jungle]]);
+  if (biome === 'coast') return pick(rand, [[0, 3 * (1 - leaf)], [1, 2 * (1 - leaf)], [2, 3.4 * leaf + slope], [3, 1.6 * leaf], [4, near ? 0.05 : 0.5], [5, (1 - leaf) * (other > 0.5 ? 2.4 : 0.5)]]);
+  if (biome === 'volcano') return pick(rand, [[0, slope < 0.4 ? 2.2 : 0.3], [1, other > 0.5 ? 2.4 : 0.5], [2, stand > 0.5 ? 2.2 : 0.5], [3, near ? 0.15 : other < 0.42 ? 1.3 : 0.2]]);
+  if (biome === 'savanna') return pick(rand, [[0, 3.6], [1, stand > 0.5 ? 1.8 : 0.5], [2, near ? 0.12 : 0.4 + leaf * 2.4], [3, 0.5], [4, 0.7], [5, near ? 0 : 0.25]]);
   const birch = smoothstep(0.55, 0.72, other) * (slope < 0.35 ? 1 : 0.2);
   return pick(rand, [[0, 3], [1, stand > 0.5 ? 3 : 0.7], [2, 1.5], [3, stand < 0.5 ? 2 : 0.5], [4, birch * 1.8], [5, near ? 0.35 : 0.8]]);
 }
 
 /** How thick the woods are at a point: 0 clearing .. 1 dense. */
 export function woodsAt(biome: Biome, meadow: number, seed: number, x: number, z: number, slope: number): number {
-  if (biome === 'desert') return 0.35 + 0.65 * smoothstep(-0.1, 0.4, fbm2(x / 70, z / 70, seed + 211, 2, 0.5));
+  if (biome !== 'forest' && biome !== 'snow' && biome !== 'coast') return 0.35 + 0.65 * smoothstep(-0.1, 0.4, fbm2(x / 70, z / 70, seed + 211, 2, 0.5));
   const n = 0.5 + 0.5 * fbm2(x / 78, z / 78, seed + 211, 3, 0.55);
   const w = smoothstep(meadow * 0.72 + 0.02, meadow * 0.72 + 0.24, n);
   return w * (1 - 0.92 * smoothstep(0.75, 1.15, slope));
@@ -117,6 +142,18 @@ class Build {
 
 const F = CONFIG.flora;
 
+/** Soft little things in the strip between road and tape, by a roll of the dice. */
+const NEAR_KIND: Readonly<Record<Biome, (roll: number) => PlantKind>> = {
+  forest: (r) => (r < 0.12 ? 'flowers' : r < 0.17 ? 'bush' : r < 0.24 ? 'fern' : 'grass'),
+  desert: (r) => (r < 0.09 ? 'scrub' : 'dryGrass'),
+  snow: (r) => (r < 0.1 ? 'snowBush' : 'drift'),
+  city: (r) => (r < 0.05 ? 'flowers' : 'grass'),
+  tunnel: () => 'mushBit',
+  coast: (r) => (r < 0.12 ? 'flowers' : r < 0.2 ? 'redGinger' : r < 0.4 ? 'duneGrass' : 'grass'),
+  volcano: (r) => (r < 0.05 ? 'ember' : 'ashBush'),
+  savanna: (r) => (r < 0.06 ? 'aloe' : 'goldGrass'),
+};
+
 /** Bushes, ferns, stones, logs: in clumps, soft ones up to the road, hard ones only past the limit. */
 export function placeLow(t: TerrainData, d: StageData, scenery: Scenery, blocked: (x: number, z: number) => boolean, clearOf: (x: number, z: number, m: number) => boolean): Plants {
   const biome = d.params.def.biome;
@@ -124,8 +161,10 @@ export function placeLow(t: TerrainData, d: StageData, scenery: Scenery, blocked
   const rng = new Rng((seed ^ 0x10a7) >>> 0);
   const out = new Build(rng);
   const kinds = LOW[biome];
+  const jungle = scenery.scene.jungle ?? 0;
+  const leaf = scenery.scene.leaf ?? 0.3;
   const at = (k: PlantKind): number => kinds.indexOf(k);
-  const hard = new Set<PlantKind>(['stone', 'mossStone', 'stump', 'log', 'sandstone', 'slab', 'deadTree', 'snowStone', 'iceRock']);
+  const hard = new Set<PlantKind>(['caveStone', 'crystalBit', 'shellStone', 'blackStone', 'lavaRock', 'redStone', 'stone', 'mossStone', 'stump', 'log', 'sandstone', 'slab', 'deadTree', 'snowStone', 'iceRock']);
   const limit = CONFIG.boundary.resetM + 1.6;
   const put = (x: number, z: number, kind: PlantKind, scale: number): void => {
     const c = Math.round((x - t.minX) / t.cell);
@@ -161,7 +200,8 @@ export function placeLow(t: TerrainData, d: StageData, scenery: Scenery, blocked
           if (slope > 0.5) some(roll < 0.6 ? 'stone' : 'mossStone', rng.int(1, 3), 4, 0.6, 2.2);
           else if (wet > 0.35) some(roll < 0.6 ? 'reeds' : roll < 0.8 ? 'mossStone' : 'bush', rng.int(3, 6), 3, 0.7, 1.4);
           else if (woods > 0.5) {
-            if (roll < 0.42) some('fern', rng.int(3, 7), 2.8, 0.7, 1.5);
+            if (rng.float() < jungle) some(roll < 0.62 ? 'bigLeaf' : roll < 0.82 ? 'redGinger' : 'fern', rng.int(2, 5), 2.8, 0.8, 1.7);
+            else if (roll < 0.42) some('fern', rng.int(3, 7), 2.8, 0.7, 1.5);
             else if (roll < 0.7) some('bush', rng.int(1, 3), 2.4, 0.6, 1.3);
             else if (roll < 0.8) some('stump', 1, 1, 0.7, 1.2);
             else if (roll < 0.88) some('log', 1, 1, 0.8, 1.4);
@@ -181,6 +221,34 @@ export function placeLow(t: TerrainData, d: StageData, scenery: Scenery, blocked
           else if (roll < 0.62) some('dryGrass', rng.int(2, 6), 3, 0.6, 1.2);
           else if (roll < 0.86) some('sandstone', rng.int(2, 5), 3, 0.25, 1.3);
           else some('deadTree', 1, 1, 0.5, 0.9);
+        } else if (biome === 'city') {
+          if (roll < 0.3) some('bush', rng.int(1, 3), 2.2, 0.6, 1.1);
+          else if (roll < 0.5) some('flowers', rng.int(3, 6), 2.4, 0.7, 1.2);
+        } else if (biome === 'tunnel') {
+          if (roll < 0.62) some('caveStone', rng.int(2, 6), 3.4, 0.3, 1.7);
+          else if (roll < 0.62 + leaf * 0.8) some('crystalBit', rng.int(2, 6), 2.4, 0.5, 1.8);
+          else if (rng.float() < jungle * 1.6) some('mushBit', rng.int(3, 7), 2.6, 0.5, 1.8);
+        } else if (biome === 'coast') {
+          if (slope > 0.5) some('shellStone', rng.int(1, 4), 4, 0.6, 2.2);
+          else if (wet > 0.3) some(roll < 0.7 ? 'duneGrass' : 'shellStone', rng.int(2, 5), 3, 0.5, 1.4);
+          else if (roll < 0.3) some('duneGrass', rng.int(4, 8), 3.2, 0.8, 1.5);
+          else if (roll < 0.5) some('bush', rng.int(1, 4), 3, 0.6, 1.4);
+          else if (roll < 0.66) some(rng.float() < leaf ? 'flowers' : 'bigLeaf', rng.int(2, 5), 3, 0.8, 1.6);
+          else if (roll < 0.78) some('redGinger', rng.int(2, 4), 2.6, 0.8, 1.4);
+          else if (roll < 0.88) some('agave', rng.int(1, 3), 2.6, 0.8, 1.5);
+          else some('stone', rng.int(1, 3), 3, 0.4, 1.4);
+        } else if (biome === 'volcano') {
+          if (slope > 0.42 || roll < 0.5) some('blackStone', rng.int(2, 6), 3.8, 0.4, 2.2);
+          else if (roll < 0.68) some('ashBush', rng.int(1, 4), 3, 0.6, 1.3);
+          else if (roll < 0.8) some('ember', rng.int(1, 3), 2.6, 0.6, 1.3);
+          else if (roll < 0.88) some('lavaRock', 1, 2, 0.24, 0.4);
+        } else if (biome === 'savanna') {
+          if (slope > 0.45) some('redStone', rng.int(1, 4), 4, 0.6, 2.2);
+          else if (roll < 0.7) some('goldGrass', rng.int(6, 13), 4.6, 0.8, 1.7);
+          else if (roll < 0.8) some('scrub', rng.int(1, 3), 3, 0.7, 1.4);
+          else if (roll < 0.87) some('aloe', rng.int(1, 4), 2.4, 0.7, 1.4);
+          else if (roll < 0.95) some('redStone', rng.int(2, 5), 3, 0.3, 1.3);
+          else some('bush', rng.int(1, 3), 2.8, 0.6, 1.2);
         } else {
           if (slope > 0.5) some('snowStone', rng.int(1, 3), 4, 0.8, 2.4);
           else if (wet > 0.35) some('iceRock', rng.int(1, 3), 3, 0.6, 1.4);
@@ -203,9 +271,9 @@ export function placeLow(t: TerrainData, d: StageData, scenery: Scenery, blocked
     const patch = 0.5 + 0.5 * valueNoise2(x / 17, z / 17, seed + 231);
     if (roll > near.share[biome] * (0.35 + patch)) continue;
     if (!clearOf(x, z, near.fromM - 0.3) || blocked(x, z)) continue;
-    const kind: PlantKind = biome === 'forest' ? (roll < 0.12 ? 'flowers' : roll < 0.17 ? 'bush' : roll < 0.24 ? 'fern' : 'grass') : biome === 'desert' ? (roll < 0.09 ? 'scrub' : 'dryGrass') : roll < 0.1 ? 'snowBush' : 'drift';
+    const kind: PlantKind = NEAR_KIND[biome](roll);
     const s = kind === 'drift' ? rng.range(0.3, 0.62) : kind === 'bush' || kind === 'snowBush' || kind === 'scrub' ? rng.range(0.4, 0.75) : rng.range(0.7, 1.35);
-    for (let m = kind === 'grass' || kind === 'dryGrass' || kind === 'flowers' ? rng.int(1, 3) : 1; m > 0; m--) {
+    for (let m = kind === 'grass' || kind === 'dryGrass' || kind === 'flowers' || kind === 'goldGrass' || kind === 'duneGrass' ? rng.int(1, 3) : 1; m > 0; m--) {
       const [px, pz] = [x + rng.signed() * 0.7 * (m - 1), z + rng.signed() * 0.7 * (m - 1)];
       out.add(px, terrainHeightAt(t, px, pz) - 0.05, pz, s, at(kind));
     }
@@ -233,12 +301,17 @@ export function placeFar(t: TerrainData, d: StageData, scenery: Scenery, blocked
     if ((t.edge[i] ?? 0) < from) continue;
     const slope = slopeAt(t, px, pz);
     if (r1 > woodsAt(biome, meadow, seed, px, pz, slope) || blocked(px, pz) || inLake(scenery.lakes, px, pz, 3)) continue;
-    out.add(px, terrainHeightAt(t, px, pz) - 0.25, pz, s, treeKindAt(biome, leaf, seed, px, pz, slope, t.wet[i] ?? 0, false, r2));
+    out.add(px, terrainHeightAt(t, px, pz) - 0.25, pz, s, treeKindAt(biome, leaf, seed, px, pz, slope, t.wet[i] ?? 0, false, r2, scenery.scene.jungle));
   }
   crags(out, rng, t, biome, blocked);
-  outerWoods(out, rng, scenery.outer, biome, leaf, meadow, seed);
+  outerWoods(out, rng, scenery.outer, biome, leaf, meadow, seed, scenery.scene.jungle ?? 0);
   return out.done();
 }
+
+const CRAG: Readonly<Record<Biome, (usual: boolean) => PlantKind>> = {
+  forest: () => 'crag', snow: () => 'snowCrag', desert: (u) => (u ? 'mesaRock' : 'spire'), city: () => 'oak',
+  tunnel: () => 'caveRock', coast: () => 'cliffRock', volcano: (u) => (u ? 'basalt' : 'obsidian'), savanna: () => 'kopje',
+};
 
 /** Rock formations between the road and the hills: big enough to steer by, always past the limit. */
 function crags(out: Build, rng: Rng, t: TerrainData, biome: Biome, blocked: (x: number, z: number) => boolean): void {
@@ -261,7 +334,7 @@ function crags(out: Build, rng: Rng, t: TerrainData, biome: Biome, blocked: (x: 
       const r = Math.round((cz - t.minZ) / t.cell);
       if (c < 1 || r < 1 || c >= t.ncols || r >= t.nrows) continue;
       if ((t.edge[hIndex(t, r, c)] ?? 0) < CONFIG.boundary.resetM + t.cell + 5 + k * 6 || [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]].some(([a = 0, b = 0]) => blocked(cx + a * k * 5, cz + b * k * 5)) || done.some((o) => Math.hypot(o[0] - cx, o[1] - cz) < o[2] + k * 4)) continue;
-      const kind: PlantKind = biome === 'forest' ? 'crag' : biome === 'snow' ? 'snowCrag' : rng.chance(0.62) ? 'mesaRock' : 'spire';
+      const kind: PlantKind = CRAG[biome](rng.chance(0.62));
       out.add(cx, terrainHeightAt(t, cx, cz) - 0.8 * k, cz, k, kinds.indexOf(kind));
       done.push([cx, cz, k * 4]);
     }
@@ -269,7 +342,7 @@ function crags(out: Build, rng: Rng, t: TerrainData, biome: Biome, blocked: (x: 
 }
 
 /** Scattered over the big triangles of the outer land, by area, thinner with distance. */
-function outerWoods(out: Build, rng: Rng, o: OuterLand, biome: Biome, leaf: number, meadow: number, seed: number): void {
+function outerWoods(out: Build, rng: Rng, o: OuterLand, biome: Biome, leaf: number, meadow: number, seed: number, jungle: number): void {
   const p = o.positions;
   for (let k = o.around * 6; k + 2 < o.indices.length; k += 3) {
     const [a, b, c] = [o.indices[k] ?? 0, o.indices[k + 1] ?? 0, o.indices[k + 2] ?? 0];
@@ -298,7 +371,7 @@ function outerWoods(out: Build, rng: Rng, o: OuterLand, biome: Biome, leaf: numb
       if (roll > woodsAt(biome, meadow, seed, x, z, slope)) continue;
       const y = (p[a * 3 + 1] ?? 0) + uy * s + vy * w;
       // Further out one stands for a few: bigger
-      out.add(x, y - 0.4, z, rng.range(1.2, 2) * (1 + ring * 0.09), treeKindAt(biome, leaf, seed, x, z, slope, 0, false, rng.float()));
+      out.add(x, y - 0.4, z, rng.range(1.2, 2) * (1 + ring * 0.09), treeKindAt(biome, leaf, seed, x, z, slope, 0, false, rng.float(), jungle));
     }
   }
 }

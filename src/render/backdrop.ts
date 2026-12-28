@@ -48,6 +48,11 @@ const LOOKS: Readonly<Record<Biome, Look>> = {
   forest: { low: 0x3f6a4a, high: 0x7a6a8a, cap: 0xf4ecff, capAt: 0.165 },
   desert: { low: 0xc06a48, high: 0xb0503c, cap: 0xe89a60, capAt: 9 },
   snow: { low: 0x7f8cc4, high: 0x8a90c8, cap: 0xf6f8ff, capAt: 0.05 },
+  city: { low: 0x3a3a5a, high: 0x5a4a7a, cap: 0x9a8ab8, capAt: 9 },
+  tunnel: { low: 0x2a2238, high: 0x3a3048, cap: 0x4a4058, capAt: 9 },
+  coast: { low: 0x3f7a5a, high: 0x7a8a9a, cap: 0xd8e4ea, capAt: 0.2 },
+  volcano: { low: 0x2c2028, high: 0x4a3238, cap: 0x7a4a3c, capAt: 0.17 },
+  savanna: { low: 0xb08040, high: 0xa06a4a, cap: 0xe0b070, capAt: 9 },
 };
 
 class Mesher {

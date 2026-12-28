@@ -11,6 +11,7 @@ import { doubleCoins } from '../game/results';
 import { MEDAL_RANK, formatDelta, formatTime, nextMedal } from '../game/medals';
 import { challengeRace, TIERS } from '../game/challenge';
 import { dailyRallyBestKey, isDamaged, repair, repairAvailable } from '../game/daily';
+import { BIOME_INFO } from '../stage/biomes';
 import { CAREER_IDS, careerStages, getStage } from '../stage/stages';
 import { carPrice, nextCar, raceDone } from '../game/progression';
 import { progressView } from '../game/results';
@@ -66,7 +67,7 @@ export function preStage(app: App, plan: DrivePlan): Screen {
       const daily = plan.mode === 'dailyRally' || plan.mode === 'dailyRecord';
       const panel = menus.page(root, app, daily ? p.name.toUpperCase() : `${plan.duel ? 'DUEL' : MODE_LABEL[plan.mode]} — ${p.name.toUpperCase()}`, () => this.back());
       const info = h('div', 'gd-row info', '', panel);
-      h('span', 'chip', `${p.def.biome.toUpperCase()}`, info);
+      h('span', 'chip', BIOME_INFO[p.def.biome].name, info);
       h('span', 'chip', p.surfaceLabel.toUpperCase(), info);
       h('span', 'chip', WEATHER_LABEL[p.weather ?? 'clear'].toUpperCase(), info);
       h('span', 'chip', `${(p.def.lengthM / 1000).toFixed(1)} KM${p.def.laps > 1 ? ` × ${p.def.laps} LAPS` : ''}`, info);
@@ -460,7 +461,7 @@ function progress(app: App, plan: DrivePlan, r: RaceResult, a: AppliedResult, p:
   const side = h('div', 'fland', '', row);
   const list = careerStages(land);
   const got = list.filter((x) => raceDone(x.def.id, pv)).length;
-  h('small', '', got === list.length ? `EVERY ${land.toUpperCase()} RACE FINISHED` : `${land.toUpperCase()}: ${got}/${list.length} FINISHED`, side);
+  h('small', '', got === list.length ? `EVERY ${BIOME_INFO[land].name} RACE FINISHED` : `${BIOME_INFO[land].name}: ${got}/${list.length} FINISHED`, side);
   raceStrip(side, land, s, { ...(fresh && first ? { just: id } : {}), next: app.nextCareer(id), medals: true });
 }
 
@@ -493,7 +494,7 @@ function careerResult(app: App, plan: DrivePlan, a: AppliedResult, p: HTMLElemen
 function rewardText(w: CareerReward): string[] {
   const coins = `+◆ ${w.coins.toLocaleString('en-US')}`;
   const name = (w.item ? (liveryArt(w.item)?.name ?? shopItem(w.item)?.name ?? '') : '').toUpperCase();
-  const land = (w.land ?? '').toUpperCase();
+  const land = w.land ? BIOME_INFO[w.land].name : '';
   switch (w.kind) {
     case 'hardWin':
       return [`★ FIRST WIN ON HARD HERE  ${coins}`];

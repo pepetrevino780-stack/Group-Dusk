@@ -6,6 +6,7 @@ import type { Biome } from '../types';
 import { block } from './buildings';
 import { Kit, signAtlas, signGeometry } from './kit';
 import { buildMark, villageHouse } from './marks';
+import { buildOver, buildProp } from './models/wayside';
 import { paint, type Painted } from './shapes';
 import type { StagePhysics } from './stagePhysics';
 import { terrainHeightAt } from './terrain';
@@ -209,6 +210,26 @@ export function buildSceneryVisual(parent: THREE.Object3D, st: StagePhysics, sha
     const gy = (x: number, z: number): number => terrainHeightAt(st.terrain, m.x + x * c + z * s, m.z - x * s + z * c) - m.y;
     k.at(m.x, m.y, m.z, m.yaw, () => buildMark(k, m.kind, def.biome, m.r, gy));
     v.put(k, def.biome, `mark_${m.kind}`);
+  }
+  // Groups beside the road: one mesh per stretch, so what is far behind is not drawn
+  const bins = new Map<number, Kit>();
+  for (const q of st.scenery.props) {
+    const key = Math.floor(q.s / 180);
+    let k = bins.get(key);
+    if (!k) {
+      bins.set(key, (k = new Kit(new Rng(q.seed))));
+      k.snow = def.biome === 'snow';
+    }
+    const kit = k;
+    const [c, s] = [Math.cos(q.yaw), Math.sin(q.yaw)];
+    kit.at(q.x, q.y, q.z, q.yaw, () => buildProp(kit, q.kind, q.r, def.biome, (x, z) => terrainHeightAt(st.terrain, q.x + x * c + z * s, q.z - x * s + z * c) - q.y));
+  }
+  for (const [key, k] of bins) v.put(k, def.biome, `wayside_${key}`);
+  for (const o of st.scenery.overs) {
+    const k = new Kit(new Rng(o.seed));
+    k.snow = def.biome === 'snow';
+    k.at(o.x, o.y, o.z, o.yaw, () => buildOver(k, o.kind, o.half, o.feet, def.biome));
+    v.put(k, def.biome, `over_${o.kind}`);
   }
   // Streets behind the village's front row
   const back = new Kit(new Rng((def.seed ^ 0xbac4) >>> 0));

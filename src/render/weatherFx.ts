@@ -1,6 +1,7 @@
 // The weather of a stage, drawn: rain, snow and sand round the camera, low-poly clouds, stars and northern
 // lights, lightning, headlight beams, lamp glow, the wet road and its streaks of tail light. Also the dark
 // inside tunnels and the thick air in dust sections. Everything it makes it also removes.
+import { baseOf } from '../stage/biomes';
 import * as THREE from 'three';
 import { CONFIG } from '../config';
 import { mulberry32 } from '../core/rng';
@@ -442,7 +443,7 @@ export class WeatherFx {
       }
     }
     rc.shade(1 - (1 - X.tunnelLight) * this.tunnel, this.flash * X.flash * (1 - this.tunnel));
-    rc.dust(this.dust, X.dustColor[this.biome]);
+    rc.dust(this.dust, X.dustColor[baseOf(this.biome)]);
     // What falls: its own speed plus wind; rain leans with the speed of the car
     const F = this.look.fall;
     if (F) {

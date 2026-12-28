@@ -9,7 +9,7 @@ import { makeRoadHit } from './roadIndex';
 import { hIndex, type TerrainData } from './terrain';
 import { lightWater, openWater, waterMaterial } from './waterVisual';
 
-const PAVING = { forest: 0x8a7e94, desert: 0xd8b494, snow: 0xc4c8e4 } as const;
+const PAVING = { forest: 0x8a7e94, desert: 0xd8b494, snow: 0xc4c8e4, city: 0x7e7a8e, tunnel: 0x5a5262, coast: 0xd8c8ae, volcano: 0x4a424a, savanna: 0xc8885a } as const;
 
 export class LandVisual {
   private readonly own: Array<{ dispose(): void }> = [];
@@ -20,7 +20,7 @@ export class LandVisual {
   constructor(parent: THREE.Object3D, st: StagePhysics) {
     this.group.name = 'land';
     const def = st.data.params.def;
-    const paint = new GroundPaint(def.biome, def.seed, st.scenery.scene.meadow ?? 0.3);
+    const paint = new GroundPaint(def.biome, def.seed, st.scenery.scene.meadow ?? 0.3, st.scenery.scene.jungle);
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 1, metalness: 0 });
     this.own.push(mat);
     this.fine(st, paint, def.seed, mat);

@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { CONFIG } from '../config';
 import type { Biome } from '../types';
 import { treeVisible } from './decoration';
-import { LOW, TALL, type PlantKind } from './flora';
+import { LOW, SHINES, TALL, type PlantKind } from './flora';
 import { FAR_OF, farModel, plantModel, type FarShape } from './plantModels';
 import type { StagePhysics } from './stagePhysics';
 
@@ -18,8 +18,8 @@ interface Uniforms {
 }
 
 /** Standard material + wind + a distance band: drawn from `near` to `far` metres from the camera. */
-function plantMaterial(u: Uniforms, near: number, far: number, fade: number, sway: number): THREE.MeshStandardMaterial {
-  const m = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.95, metalness: 0 });
+function plantMaterial(u: Uniforms, near: number, far: number, fade: number, sway: number, shine = 0): THREE.MeshStandardMaterial {
+  const m = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: shine ? 0.4 : 0.95, metalness: 0 });
   m.onBeforeCompile = (s) => {
     s.uniforms['uEye'] = u.uEye;
     s.uniforms['uTime'] = u.uTime;
@@ -38,8 +38,10 @@ function plantMaterial(u: Uniforms, near: number, far: number, fade: number, swa
         transformed.x += bend * (sin(gust) + 0.4 * sin(gust * 2.7 + transformed.x));
         transformed.z += bend * 0.7 * cos(gust * 0.8);` : ''}`,
       );
+    // Bright colours of a shining plant give light of their own
+    if (shine > 0) s.fragmentShader = s.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n  { float hot = max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b)); totalEmissiveRadiance += diffuseColor.rgb * smoothstep(0.16, 0.6, hot) * ${shine.toFixed(2)}; }`);
   };
-  m.customProgramCacheKey = () => `plant${near}_${far}_${fade}_${sway}`;
+  m.customProgramCacheKey = () => `plant${near}_${far}_${fade}_${sway}_${shine}`;
   return m;
 }
 
@@ -99,8 +101,8 @@ export class FloraVisual {
       tall.kind[k] = S.kind[i] ?? 0;
       tall.tint[k] = ((S.keep[i] ?? 0) * 13.7) % 1;
     });
-    this.fill(tall, TALL[this.biome], plantMaterial(this.u, 0, near, 0, F.sway), shadows);
-    this.far(tall, plantMaterial(this.u, near, Infinity, 0, 0), high ? 1 : 0.62);
+    this.fill(tall, TALL[this.biome], plantMaterial(this.u, 0, near, 0, F.sway), shadows, () => plantMaterial(this.u, 0, near, 0, 0, 0.9));
+    this.far(tall, plantMaterial(this.u, near, Infinity, 0, 0), high ? 1 : 0.62, () => plantMaterial(this.u, near, Infinity, 0, 0, 0.8));
     const L = st.lowPlants;
     const keep: number[] = [];
     for (let i = 0; i < L.count; i++) if ((L.keep[i] ?? 0) < (high ? 1 : 0.42)) keep.push(i);
@@ -112,7 +114,7 @@ export class FloraVisual {
       lowL.kind[k] = L.kind[i] ?? 0;
       lowL.tint[k] = L.tint[i] ?? 0;
     });
-    this.fill(lowL, LOW[this.biome], plantMaterial(this.u, 0, low, 18, F.sway * 5), false);
+    this.fill(lowL, LOW[this.biome], plantMaterial(this.u, 0, low, 18, F.sway * 5), false, () => plantMaterial(this.u, 0, low, 18, 0, 0.9));
     parent.add(this.group);
   }
 
@@ -122,8 +124,13 @@ export class FloraVisual {
     return l;
   }
 
-  private fill(l: Layer, kinds: readonly PlantKind[], mat: THREE.Material, shadows: boolean): void {
+  private fill(l: Layer, kinds: readonly PlantKind[], mat: THREE.Material, shadows: boolean, shiny: () => THREE.Material): void {
     this.own.push(mat);
+    let glow: THREE.Material | null = null;
+    const shine = (): THREE.Material => {
+      if (!glow) this.own.push((glow = shiny()));
+      return glow;
+    };
     for (let i = 0; i < l.scale.length; i++) {
       const x = Math.floor((l.pos[i * 3] ?? 0) / CELL);
       const z = Math.floor((l.pos[i * 3 + 2] ?? 0) / CELL);
@@ -147,7 +154,7 @@ export class FloraVisual {
     }
     kinds.forEach((k, i) => {
       const g = plantModel(k);
-      const im = new THREE.InstancedMesh(g, mat, Math.max(1, most[i] ?? 0));
+      const im = new THREE.InstancedMesh(g, SHINES.has(k) ? shine() : mat, Math.max(1, most[i] ?? 0));
       im.count = 0;
       im.frustumCulled = false; // refilled with what is in view
       im.castShadow = shadows;
@@ -169,8 +176,9 @@ export class FloraVisual {
     return this.biome === 'snow' ? _c.setRGB(k, k, k + 0.02) : _c.setRGB(k * (1 + warm * 0.24), k, k * (1 - warm * 0.16));
   }
 
-  private far(l: Layer, mat: THREE.Material, share: number): void {
+  private far(l: Layer, mat: THREE.Material, share: number, shiny: () => THREE.Material): void {
     this.own.push(mat);
+    let glow: THREE.Material | null = null;
     const kinds = TALL[this.biome];
     const shapes = new Map<FarShape, THREE.BufferGeometry>();
     const buckets = new Map<string, number[]>();
@@ -189,7 +197,9 @@ export class FloraVisual {
         shapes.set(shape, (g = farModel(shape)));
         this.own.push(g);
       }
-      const im = new THREE.InstancedMesh(g, mat, list.length);
+      const lit = shape === 'glowSpike' || shape === 'shroom';
+      if (lit && !glow) this.own.push((glow = shiny()));
+      const im = new THREE.InstancedMesh(g, lit && glow ? glow : mat, list.length);
       list.forEach((i, j) => {
         const spec = FAR_OF[kinds[l.kind[i] ?? 0] ?? 'pine'];
         if (!spec) return;

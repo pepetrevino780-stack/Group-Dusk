@@ -17,6 +17,7 @@ import { AirVisual } from './airVisual';
 import { EventsVisual } from './eventsVisual';
 import { FeaturesVisual } from './featuresVisual';
 import { buildSceneryVisual } from './sceneryVisual';
+import { TowersVisual } from './towersVisual';
 
 const L = CONFIG.stageLook;
 
@@ -129,6 +130,7 @@ export function buildStageVisual(scene: THREE.Scene, st: StagePhysics, treeDensi
   const land = new LandVisual(group, st);
   const flora = new FloraVisual(group, st, treeDensity, treeShadows);
   const scenery = buildSceneryVisual(group, st, treeShadows);
+  const towers = new TowersVisual(group, st.scenery.towers, Math.max(st.data.params.night ?? 0, 0.25), treeShadows);
   const air = new AirVisual(group, st);
   const events = new EventsVisual(group, st.events, biome, d.params.def.seed, treeShadows, treeDensity > 0.6);
   const mtx = new THREE.Matrix4();
@@ -180,6 +182,7 @@ export function buildStageVisual(scene: THREE.Scene, st: StagePhysics, treeDensi
     update(dt, camera) {
       land.update(dt);
       scenery.update(dt);
+      towers.update(dt);
       events.update(dt);
       air.update(dt);
       flora.update(dt, camera);
@@ -187,6 +190,7 @@ export function buildStageVisual(scene: THREE.Scene, st: StagePhysics, treeDensi
     dispose() {
       land.dispose();
       scenery.dispose();
+      towers.dispose();
       events.dispose();
       air.dispose();
       flora.dispose();
