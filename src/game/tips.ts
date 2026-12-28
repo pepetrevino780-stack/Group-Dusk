@@ -108,7 +108,8 @@ export const TIPS: readonly Tip[] = [
   // The car
   { id: 'fwd', tag: 'FRONT-WHEEL DRIVE', when: (c) => c.drive === 'FWD', text: 'The front wheels pull you out of trouble. Slides stay small, so throw it in early.' },
   { id: 'rwd', tag: 'REAR-WHEEL DRIVE', when: (c) => c.drive === 'RWD', text: 'In a slide your right foot steers: more gas for a bigger angle, less to tuck in.', touch: 'In a slide the gas steers too: more for a bigger angle, less to tuck in.' },
-  { id: 'awd', tag: 'FOUR-WHEEL DRIVE', when: (c) => c.drive === 'AWD', text: 'All four wheels pull. Your drifts keep the most speed of anyone out there.' },
+  { id: 'awd', tag: 'ALL-WHEEL DRIVE', when: (c) => c.drive === 'AWD', text: 'All four wheels pull. Your drifts keep the most speed of anyone out there.' },
+  { id: '4wd', tag: 'FOUR-WHEEL DRIVE', when: (c) => c.drive === '4WD', text: 'A heavy car turns late and keeps turning, so steer early and let go early. Sand and mud hardly slow it down.' },
   { id: 'sport', tag: 'SPORT HANDLING', when: (c) => !c.easy, text: 'Sport handling has less grip and no safety net. Brake before everybody else does.' },
   // Rivals
   { id: 'roxy', tag: 'ROXY VANCE', when: meets('roxy'), text: 'Hit Roxy and she hits back, next race too. Leave her room and she calms down.' },

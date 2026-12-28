@@ -6,7 +6,7 @@ import { BodyMotion, type MotionInput } from '../src/car/bodyMotion';
 import { buildCarModel } from '../src/car/carModel';
 import { archTop, deckY } from '../src/car/bodyShape';
 import { CarVisual } from '../src/car/carVisual';
-import { getCarDef } from '../src/car/carDefs';
+import { getCarDef, wheelRoom } from '../src/car/carDefs';
 import { defaultSetup } from '../src/car/setup';
 import { CAR_IDS } from '../src/types';
 import { packMove, rubberBand, type PackMove } from '../src/game/ai/pack';
@@ -61,12 +61,12 @@ describe('visible suspension', () => {
 
 describe('car bodies', () => {
   it('every wheel clears the bodywork at rest and every car builds without bad numbers', () => {
-    const M = CONFIG.carModel;
     for (const id of CAR_IDS) {
       const def = getCarDef(id);
+      const hub = wheelRoom(id).y;
       const r = def.wheels[0].radius;
-      expect(archTop(id, def.cfg.wheelX)).toBeGreaterThan(M.archY + r);
-      expect(deckY(id, def.cfg.wheelX)).toBeGreaterThan(M.archY + r);
+      expect(archTop(id, def.cfg.wheelX)).toBeGreaterThan(hub + r);
+      expect(deckY(id, def.cfg.wheelX)).toBeGreaterThan(hub + r);
       const b = buildCarModel(id, 'rim-star', 1);
       for (const g of b.geometries) {
         const p = g.getAttribute('position');
@@ -166,7 +166,7 @@ describe('easy handling, nitro, reverse', () => {
         sim.tick(sim.input.set(t < 60 ? 1 : 0, 1));
         peak = Math.max(peak, slide(sim));
       }
-      expect(peak, id).toBeLessThan(12);
+      expect(peak, id).toBeLessThan(12 + getCarDef(id).tune.hang * 0.5); // (rear-wheel drive may hang its tail out)
       for (let t = 0; t < 180; t++) sim.tick(sim.input.set(t < 45 ? 1 : 0, 1, 0, t < 25));
       expect(slide(sim), id).toBeLessThan(3);
       expect(sim.car.speed, id).toBeGreaterThan(12);

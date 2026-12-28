@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import { CONFIG } from '../config';
 import type { CarId, CarLook } from '../types';
-import { getCarDef } from './carDefs';
+import { getCarDef, wheelRoom } from './carDefs';
 import { archTop, deckY, folds, halfAt, hoodY, shellColumns, sideZ, warpX } from './bodyShape';
 import { BODY } from './bodySpec';
 import { kitSilhouette } from './kit';
@@ -41,7 +41,7 @@ const ROWS = 4;
  *  cell. off = distance out from the body; ox, oy, oz: where the parent node sits. */
 function sidePanel(carId: CarId, x0: number, x1: number, y0: number, y1: number, off: number, side: number, c: Cell, ox = 0, oy = 0, oz = 0): THREE.BufferGeometry {
   const xs = shellColumns(carId, x0, x1);
-  const wx = getCarDef(carId).cfg.wheelX;
+  const room = wheelRoom(carId);
   const pos: number[] = [];
   const uv: number[] = [];
   const col: number[] = [];
@@ -58,7 +58,7 @@ function sidePanel(carId: CarId, x0: number, x1: number, y0: number, y1: number,
       const z = side * (sideZ(carId, x, y) + off);
       pos.push(warpX(carId, x, y, z) - ox, y - oy, z - oz);
       uv.push(u, 1 - (c.py + ((c.y1 - y) / (c.y1 - c.y0)) * c.ph) / SIZE);
-      const k = paintShade(x, y, wx);
+      const k = paintShade(x, y, room);
       col.push(k, k, k);
     }
     if (i === 0) return;
@@ -266,7 +266,15 @@ function ribbon(ctx: Ctx, m: Map2, x0: number, y0: number, x1: number, y1: numbe
 }
 
 /** Works colours: each car wears its own graphic until another livery is bought. */
-const WORKS: Record<CarId, 'ribbons' | 'slash' | 'rays' | 'steps' | 'dusk'> = { comet: 'steps', vagn: 'steps', lucciola: 'rays', mule: 'slash', ferro: 'slash', blitz: 'slash', zero: 'ribbons', kaze: 'ribbons', leggenda: 'dusk' };
+const WORKS: Record<CarId, 'ribbons' | 'slash' | 'rays' | 'steps' | 'dusk' | 'blocks' | 'wave' | 'rings' | 'dunes'> = { comet: 'steps', vagn: 'steps', lucciola: 'rays', mule: 'slash', spectra: 'rings', ferro: 'slash', titan: 'dunes', blitz: 'slash', sturm: 'blocks', zero: 'ribbons', tempest: 'wave', kaze: 'ribbons', leggenda: 'dusk' };
+
+/** Points of an arc (rad, 0 = toward the nose, up = positive), for rings: out along r1, back along r0. */
+function arc(x: number, y: number, r0: number, r1: number, a0: number, a1: number, squash = 1): Array<readonly [number, number]> {
+  const out: Array<readonly [number, number]> = [];
+  for (let k = 0; k <= 24; k++) out.push([x + Math.cos(a0 + ((a1 - a0) * k) / 24) * r1 * squash, y + Math.sin(a0 + ((a1 - a0) * k) / 24) * r1]);
+  for (let k = 24; k >= 0; k--) out.push([x + Math.cos(a0 + ((a1 - a0) * k) / 24) * r0 * squash, y + Math.sin(a0 + ((a1 - a0) * k) / 24) * r0]);
+  return out;
+}
 
 /** Three lines of evening light, from high to low: the colours of the Vesper works team. */
 const DUSK_LINES = ['#ffb04a', '#e8604c', '#5a2a8a'] as const;
@@ -425,6 +433,43 @@ function drawSide(ctx: Ctx, c: Cell, look: CarLook, carId: CarId, L: number, yb:
             shape(ctx, m, [[3, y], [-0.52 - k, y], [-0.86 - k, y + 0.3], [-3, y + 0.3], [-3, y + 0.256], [-0.835 - k, y + 0.256], [-0.5 - k, y - 0.044], [3, y - 0.044]], col);
           });
           break;
+        case 'blocks': {
+          // White from the front wheel back, edged in the second colour, a dark line above
+          const navy = mix(look.primary, INK, 0.6);
+          shape(ctx, m, [[-3, -1], [0.28, -1], [0.74, 0.045], [-3, 0.045]], '#fbf7ee');
+          shape(ctx, m, [[0.36, -1], [0.56, -1], [1.06, 0.135], [-3, 0.135], [-3, 0.045], [0.84, 0.045]], sec);
+          shape(ctx, m, [[0.62, -1], [0.7, -1], [1.23, 0.19], [-3, 0.19], [-3, 0.158], [1.13, 0.158]], navy);
+          shape(ctx, m, [[-3, -0.36], [0.5, -0.36], [0.54, -0.27], [-3, -0.27]], navy);
+          break;
+        }
+        case 'wave': {
+          // A swell that rises from the front wheel to the tail, a deeper one inside it, a warm line on its crest
+          const crest = (o: number): Array<readonly [number, number]> => Array.from({ length: 25 }, (_v, k) => { const x = 2.2 - k * 0.2; const t = Math.max(0, Math.min(1, (1.5 - x) / 3)); return [x, -0.33 + 0.5 * t * t * (3 - 2 * t) + o] as const; });
+          shape(ctx, m, [...crest(0.045), ...crest(0.012).reverse()], '#ff8a3a');
+          shape(ctx, m, [...crest(0), [-3, -1], [3, -1]], sec);
+          shape(ctx, m, [...crest(-0.13), [-3, -1], [3, -1]], mix(sec, '#0b2f45', 0.55));
+          break;
+        }
+        case 'rings': {
+          // Rings of light round the rear wheel, running out along the sill
+          const [x, y] = [-1.12, -0.3];
+          [['#ffb04a', 0.44], [CREAM, 0.56], [sec, 0.68]].forEach(([col, r]) => {
+            const w = 0.1;
+            shape(ctx, m, arc(x, y, Number(r), Number(r) + w, -0.2, Math.PI + 0.2), String(col));
+          });
+          shape(ctx, m, [[-0.36, -0.36], [0.62, -0.36], [0.7, -0.3], [-0.36, -0.3]], '#ffb04a');
+          shape(ctx, m, [[-0.36, -0.28], [0.72, -0.28], [0.8, -0.22], [-0.36, -0.22]], CREAM);
+          shape(ctx, m, [[-0.36, -0.2], [0.82, -0.2], [0.9, -0.14], [-0.36, -0.14]], sec);
+          break;
+        }
+        case 'dunes': {
+          // Dunes along the flank, the sun going down behind them over the rear wheel
+          shape(ctx, m, arc(-1.5, 0.12, 0, 0.2, 0, Math.PI * 2), '#e8604c');
+          const dune = (h: number, p: number, a: number): Array<readonly [number, number]> => Array.from({ length: 49 }, (_v, k) => { const x = 2.4 - k * 0.1; const u = ((x * 0.62 + p) % 1 + 1) % 1; return [x, h + a * (u < 0.7 ? u / 0.7 : (1 - u) / 0.3)] as const; });
+          shape(ctx, m, [...dune(0.02, 0.35, 0.17), [-3, -1], [3, -1]], mix(sec, look.primary, 0.5));
+          shape(ctx, m, [...dune(-0.08, 0, 0.18), [-3, -1], [3, -1]], sec);
+          break;
+        }
         case 'steps':
           [sec, mix(sec, '#ffb04a', 0.55), deep].forEach((col, i) => {
             const y = -0.13 - i * 0.068;
@@ -631,6 +676,23 @@ export class CarDecor {
         } else if (w === 'dusk') {
           // From the nose they open toward the windscreen
           for (const s of [-1, 1]) DUSK_LINES.forEach((col, i) => shape(ctx, m, [[1.05, 0.5 + s * (0.05 + i * 0.042)], [1.05, 0.5 + s * (0.085 + i * 0.042)], [-0.05, 0.5 + s * (0.165 + i * 0.085)], [-0.05, 0.5 + s * (0.095 + i * 0.085)]], col));
+        } else if (w === 'blocks') {
+          shape(ctx, m, [[-0.05, 0.24], [1.05, 0.32], [1.05, 0.68], [-0.05, 0.76]], look.secondary);
+          shape(ctx, m, [[-0.05, 0.3], [1.05, 0.37], [1.05, 0.63], [-0.05, 0.7]], '#fbf7ee');
+        } else if (w === 'wave') {
+          for (const s of [-1, 1]) {
+            const e = (o: number): Array<readonly [number, number]> => Array.from({ length: 13 }, (_v, k) => { const t = k / 12; return [1.05 - t * 1.1, 0.5 + s * (0.5 - (0.05 + 0.25 * t * t) + o)] as const; });
+            shape(ctx, m, [...e(-0.05), ...e(-0.025).reverse()], '#ff8a3a');
+            shape(ctx, m, [...e(0), [-0.05, 0.5 + s * 0.6], [1.05, 0.5 + s * 0.6]], look.secondary);
+          }
+        } else if (w === 'rings') {
+          // The same rings, let down onto the hood from the windscreen
+          [[look.secondary, 0.5], [CREAM, 0.38], ['#ffb04a', 0.26]].forEach(([col, r]) => shape(ctx, m, arc(hood ? -0.12 : 1.12, 0.5, Number(r) - 0.085, Number(r), 0, Math.PI * 2, 1.35), String(col)));
+        } else if (w === 'dunes') {
+          for (const s of [-1, 1]) {
+            shape(ctx, m, [[-0.05, 0.5 + s * 0.24], [1.05, 0.5 + s * 0.24], [1.05, 0.5 + s * 0.3], [-0.05, 0.5 + s * 0.3]], mix(look.secondary, look.primary, 0.5));
+            shape(ctx, m, [[-0.05, 0.5 + s * 0.32], [1.05, 0.5 + s * 0.32], [1.05, 0.5 + s * 0.6], [-0.05, 0.5 + s * 0.6]], look.secondary);
+          }
         } else [look.secondary, mix(look.secondary, '#ffb04a', 0.55), deep].forEach((col, i) => shape(ctx, m, [[-0.1, 0.1 + i * 0.085], [1.1, 0.1 + i * 0.085], [1.1, 0.17 + i * 0.085], [-0.1, 0.17 + i * 0.085]], col));
       }
       // Reads from the front on the hood, from behind on the roof

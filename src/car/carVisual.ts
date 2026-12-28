@@ -6,7 +6,7 @@ import { BodyMotion, type MotionInput } from './bodyMotion';
 import { Dents } from './dents';
 import { LampGlow } from './lampGlow';
 import type { CarId, CarLook } from '../types';
-import { getCarDef } from './carDefs';
+import { getCarDef, wheelRoom, type WheelRoom } from './carDefs';
 import { buildCarModel, buildRim, carHasCoat, mergeStaticCar, placeRim, type BuiltCar, type CarNodeName } from './carModel';
 import { CarDecor } from './carDecor';
 import type { Vehicle } from './vehicle';
@@ -41,6 +41,7 @@ export class CarVisual {
   private readonly glow: LampGlow;
   readonly motion: BodyMotion;
   private dentField: Dents | null = null;
+  private readonly room: WheelRoom;
   private readonly motionIn: MotionInput = { fwd: 0, up: 0, right: 0, yawRate: 0, wheelX: 1.3, contact: [], surface: [], offroad: [] };
   /** Kinematic poses: distance rolled so far, for the wheel spin. */
   private rolled = 0;
@@ -53,6 +54,7 @@ export class CarVisual {
     this.root = this.built.root;
     const n = this.built.nodes;
     this.wheelNodes = [n.wheel_FL, n.wheel_FR, n.wheel_RL, n.wheel_RR];
+    this.room = wheelRoom(carId);
     const def = getCarDef(carId);
     this.wheelBaseY = def.wheels.map((w) => w.pos.y);
     this.wheelRadius = def.wheels.map((w) => w.radius);
@@ -106,7 +108,7 @@ export class CarVisual {
       }
       const w = def.wheels[i];
       if (!w) return;
-      const rim = placeRim(buildRim(rimId, this.built.materials.rim, w.radius, scale), Math.sign(w.pos.z) || 1);
+      const rim = placeRim(buildRim(rimId, this.built.materials.rim, w.radius, scale * this.room.rim), Math.sign(w.pos.z) || 1, this.room.w);
       rim.traverse((o) => {
         if (o instanceof THREE.Mesh) this.extraGeometries.push(o.geometry);
       });
@@ -213,14 +215,14 @@ export class CarVisual {
     const spring = this.built.springs[i];
     const arm = this.built.arms[i];
     if (!node || !spring || !arm) return;
-    const hub = Math.min(y, M.wheelTopMaxY);
+    const hub = Math.min(y, this.room.top);
     node.position.y = hub;
     spring.position.y = hub;
     const side = Math.sign(node.position.z) || 1;
     const sprung = this.built.sprung;
     const top = M.springTopY + sprung.position.y - sprung.rotation.x * side * (Math.abs(node.position.z) - M.springInM) + sprung.rotation.z * node.position.x;
     spring.scale.y = Math.max(0.1, top - hub);
-    arm.rotation.x = -side * Math.atan2(hub - M.archY, Math.abs(node.position.z) - M.armInZ);
+    arm.rotation.x = -side * Math.atan2(hub - this.room.y, Math.abs(node.position.z) - M.armInZ);
   }
 
   /** Static pose (garage / ghosts): wheels at rest. */
@@ -236,7 +238,7 @@ export class CarVisual {
     this.setPose(pos, quat);
     this.motion.reset();
     this.applyMotion(1);
-    for (let i = 0; i < 4; i++) this.setHub(i, M.archY);
+    for (let i = 0; i < 4; i++) this.setHub(i, this.room.y);
     this.setWheelPose(-steer * CONFIG.handling.showSteer, this.rolled);
   }
 

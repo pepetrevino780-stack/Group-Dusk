@@ -1,6 +1,6 @@
 // Shared types (CLAUDE.md section 5). Keep this file free of runtime imports.
 
-export type CarId = 'comet' | 'vagn' | 'lucciola' | 'mule' | 'ferro' | 'blitz' | 'zero' | 'kaze' | 'leggenda';
+export type CarId = 'comet' | 'vagn' | 'lucciola' | 'mule' | 'spectra' | 'ferro' | 'titan' | 'blitz' | 'sturm' | 'zero' | 'tempest' | 'kaze' | 'leggenda';
 export type PartId = 'engine' | 'turbo' | 'suspension' | 'tyres' | 'brakes' | 'chassis';
 export type Surface = 'gravel' | 'tarmac' | 'snow';
 export type TyreType = Surface;
@@ -94,8 +94,8 @@ export interface PaceNote {
   extras: PaceExtra[];
 }
 
-/** The cars on sale, which rivals drive too. */
-export const CAR_IDS: readonly CarId[] = ['comet', 'vagn', 'lucciola', 'mule', 'ferro', 'blitz', 'zero', 'kaze'];
+/** The cars on sale, cheapest first. Rivals drive them too. */
+export const CAR_IDS: readonly CarId[] = ['comet', 'vagn', 'lucciola', 'mule', 'spectra', 'ferro', 'titan', 'blitz', 'sturm', 'zero', 'tempest', 'kaze'];
 /** Never sold: the reward for winning the whole Career on Hard. */
 export const SECRET_CAR: CarId = 'leggenda';
 export const ALL_CARS: readonly CarId[] = [...CAR_IDS, SECRET_CAR];

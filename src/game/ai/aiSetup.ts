@@ -3,7 +3,7 @@
 // speed profile (with "brake 15 m late" mistakes). Node-safe: no Rapier, no DOM.
 import { CONFIG } from '../../config';
 import { Rng } from '../../core/rng';
-import { defFor, mulFor } from '../../car/carDefs';
+import { capHold, defFor, groundHold, mulFor } from '../../car/carDefs';
 import { maxG, speedGrip, steerLimit, yawLimit } from '../../car/vehicle';
 import { chunkAt, type StageData } from '../../stage/stageGen';
 import type { CarSetup, Ground, Surface, TyreType } from '../../types';
@@ -40,24 +40,33 @@ export function bestTyre(d: StageData): TyreType {
 export function gripScale(d: StageData, setup: CarSetup): Float32Array {
   const ref = CONFIG.cars.comet;
   const refGrip = ref.baseGrip * CONFIG.tyreGrip.gravel.gravel * CONFIG.surfaceGrip.gravel * ref.gravelMul;
-  const c = defFor(setup).cfg;
+  const def = defFor(setup);
+  const c = def.cfg;
   const mul = mulFor(setup);
-  const stage = d.params.gripMul ?? 1;
+  // On the gas some of the front tyres' hold sits on the rear axle: he counts on what is left to steer with
+  const stage = (d.params.gripMul ?? 1) * (1 - def.tune.transfer * A.transferUse);
   const out = new Float32Array(d.count);
   for (let i = 0; i < d.count; i++) {
     const s = surfaceAt(d, i);
-    const g = c.baseGrip * mul.grip * CONFIG.tyreGrip[setup.tyre][s] * CONFIG.surfaceGrip[s] * CONFIG.grounds[groundAt(d, i)].grip * (s === 'gravel' ? c.gravelMul : 1) * stage;
+    const g = c.baseGrip * mul.grip * CONFIG.tyreGrip[setup.tyre][s] * CONFIG.surfaceGrip[s] * CONFIG.grounds[groundAt(d, i)].grip * (s === 'gravel' ? c.gravelMul : 1) * stage * groundHold(def, groundAt(d, i));
     out[i] = g / refGrip;
   }
   return out;
 }
 
-/** What the brakes really do on each sample (m/s^2), with a little in hand. */
+/** x the hardest cornering, sample by sample: what this car's drivetrain is worth on that ground. */
+export function capScale(d: StageData, setup: CarSetup): Float32Array {
+  const def = defFor(setup);
+  const push = Math.min(1, 1 + (def.tune.lift + def.tune.gasTurn) * A.pushUse); // one that runs wide is given more room
+  return Float32Array.from({ length: d.count }, (_, i) => capHold(def, groundAt(d, i)) * push);
+}
+
 /** Top speed of a car with these upgrades, before nitro and slipstream (m/s). */
 export function topSpeed(setup: CarSetup): number {
   return defFor(setup).cfg.vmax * mulFor(setup).topSpeed;
 }
 
+/** What the brakes really do on each sample (m/s^2), with a little in hand. */
 export function brakeDecel(d: StageData, setup: CarSetup): Float32Array {
   const c = defFor(setup).cfg;
   const mul = mulFor(setup);
@@ -170,6 +179,7 @@ export function planDriver(d: StageData, setup: CarSetup, o: AiPlanOptions): AiP
     vmax: o.topMs ?? def.cfg.vmax * mul.topSpeed * flatPace(o.gripUse),
     gain: (v) => 1 + (speedGrip(v) - 1) * A.speedGripUse,
     capG: (v) => maxG(v) * nerve * wet,
+    capMul: capScale(d, setup),
     brakeMul: A.brakeMulBase + (1 - A.brakeMulBase) * aggression,
     muScale,
     vcurv: crests(d, def.cfg.massKg * mul.mass),
@@ -218,5 +228,6 @@ export function makeAutoDriver(plan: AiPlan, setup: CarSetup): AutoDriver {
     wheelbase: base,
     maxSteerAt: (v) => steerLimit(v, yawLimit(v, A.steerGrip, true), base),
     brakeLookS: plan.brakeLookS,
+    ...(def.tune.heftS > 0 ? { lateS: def.tune.heftS } : {}),
   });
 }

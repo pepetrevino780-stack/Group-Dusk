@@ -3,11 +3,11 @@
 // It only presses the same keys the player has.
 import { CONFIG } from '../../config';
 import { hashCombine } from '../../core/rng';
-import { defFor, mulFor } from '../../car/carDefs';
+import { defFor, groundHold, mulFor, ownDrive } from '../../car/carDefs';
 import type { Vehicle } from '../../car/vehicle';
 import type { StageData } from '../../stage/stageGen';
 import type { CarSetup, InputState } from '../../types';
-import { fullPull, steerForShare } from '../../car/drift';
+import { driftMaxAngle, fullPull, steerForShare } from '../../car/drift';
 import { groundAt, surfaceAt, type AiPlan } from './aiSetup';
 import type { CarKinematics } from './driver';
 
@@ -26,11 +26,15 @@ export interface DriftZone {
 
 /** Sideways pull of a full slide of this car on sample i at speed v (m/s^2): the same formulas the vehicle uses. */
 export function slidePull(d: StageData, setup: CarSetup, i: number, v: number): number {
-  const c = defFor(setup).cfg;
+  const def = defFor(setup);
+  const c = def.cfg;
   const s = surfaceAt(d, i);
-  const grip = c.baseGrip * mulFor(setup).grip * CONFIG.tyreGrip[setup.tyre][s] * CONFIG.surfaceGrip[s] * CONFIG.grounds[groundAt(d, i)].grip * (s === 'gravel' ? c.gravelMul : 1) * c.gripFront * (d.params.gripMul ?? 1) * CONFIG.easy.grip;
+  const grip = c.baseGrip * mulFor(setup).grip * CONFIG.tyreGrip[setup.tyre][s] * CONFIG.surfaceGrip[s] * CONFIG.grounds[groundAt(d, i)].grip * (s === 'gravel' ? c.gravelMul : 1) * c.gripFront * (d.params.gripMul ?? 1) * CONFIG.easy.grip * groundHold(def, groundAt(d, i));
   const mul = mulFor(setup);
-  return fullPull(v, grip, c, (c.engineForce * CONFIG.handling.engineForceScale * mul.engine) / (c.massKg * mul.mass), CONFIG.grounds[groundAt(d, i)]);
+  // A car that hardly turns sideways gets less out of its tyres in a slide (the first nine are planned as they always were)
+  const deg = driftMaxAngle(v, c, CONFIG.grounds[groundAt(d, i)].driftAngle, 1, false);
+  const bite = ownDrive(c) ? D.latFlat + (1 - D.latFlat) * Math.min(1, deg / D.latFullDeg) : 1;
+  return bite * fullPull(v, grip, c, (c.engineForce * CONFIG.handling.engineForceScale * mul.engine) / (c.massKg * mul.mass), CONFIG.grounds[groundAt(d, i)]);
 }
 
 /** Bends worth a slide on this line: tight and long enough for the shove at the end. */
@@ -74,10 +78,15 @@ export class DriftPilot {
   private done = -1;
   /** Slides begun this race. */
   count = 0;
+  /** How much of the usual speed a slide of this car scrubs off: one that stays shallow has to come in slower. */
+  private readonly scrub: number;
 
   /** taste 0..1: how many of the possible bends he slides through. Writes the entry speeds into plan.profile. */
   constructor(d: StageData, plan: AiPlan, setup: CarSetup, taste: number, seed: number, dec: Float32Array) {
     this.plan = plan;
+    const c = defFor(setup).cfg;
+    this.scrub = ownDrive(c) ? Math.min(1, driftMaxAngle(22, c, 1, 1, false) / K.usualDeg) ** 2 : 1;
+    const enter = 1 + (K.entry - 1) * this.scrub;
     const ds = CONFIG.stage.sampleM;
     // A slide is slower through the bend and pays with a shove after it: only where that is about even for him
     const cost = (z: DriftZone): number => {
@@ -85,9 +94,9 @@ export class DriftPilot {
       for (let i = z.from; i < z.to; i++) t += ds / z.speed - ds / Math.max(1, plan.profile[i] ?? z.speed);
       return t;
     };
-    this.zones = findZones(d, plan, setup).filter((z, k) => cost(z) < K.maxCostS && (hashCombine(seed, k * 53 + 11) % 1000) / 1000 < taste);
+    this.zones = this.scrub < K.minScrub ? [] : findZones(d, plan, setup).filter((z, k) => cost(z) < K.maxCostS && (hashCombine(seed, k * 53 + 11) % 1000) / 1000 < taste);
     for (const z of this.zones) {
-      let v = z.speed * K.entry;
+      let v = z.speed * enter;
       for (let i = z.from; i > 0 && v < (plan.profile[i] ?? 0); i--) {
         plan.profile[i] = v;
         v = Math.sqrt(v * v + 2 * (dec[i] ?? 6) * K.brakeUse * ds);
@@ -115,7 +124,7 @@ export class DriftPilot {
       for (let n = 0; n < this.zones.length; n++) {
         const z = this.zones[n];
         if (!z || lap * 100 + n === this.done || index < z.from - lead || index > z.from + 4) continue;
-        if (k.speed < D.minSpeed * 1.05 || k.speed > z.speed * K.tooFast) continue;
+        if (k.speed < D.minSpeed * 1.05 || k.speed > z.speed * (this.scrub < 1 ? K.tooFastNew : K.tooFast)) continue;
         this.active = z;
         this.done = lap * 100 + n;
         this.ticks = 0;
@@ -155,7 +164,7 @@ export class DriftPilot {
     const into = over ? -1 : Math.max(K.holdSteer, steerForShare(share));
     out.steer = into * z.dir;
     // More gas runs wider and faster; running wide already means less of it
-    out.throttle = over ? 1 : share > K.liftShare ? K.liftGas : 1;
+    out.throttle = over ? 1 : share > K.liftShare || (this.scrub < 1 && sp > z.speed * 1.02) ? K.liftGas : 1;
     out.handbrake = false;
     if (over && this.ticks > 6) {
       // Straight again: the shove comes by itself when the slide ends

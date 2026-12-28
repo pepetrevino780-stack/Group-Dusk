@@ -2,7 +2,7 @@
 // screen. Drawn once into a small texture and turned into a canvas; the game view is not touched.
 import * as THREE from 'three';
 import { CONFIG } from '../config';
-import { getCarDef } from '../car/carDefs';
+import { getCarDef, rideHeight } from '../car/carDefs';
 import { CarVisual } from '../car/carVisual';
 import type { Biome, CarId, CarLook } from '../types';
 
@@ -31,7 +31,9 @@ export function carShot(renderer: THREE.WebGLRenderer, carId: CarId, look: CarLo
   scene.add(sun, rim);
   const car = new CarVisual(carId, look);
   scene.add(car.root);
-  const d = getCarDef(carId).cfg.dims;
+  const def = getCarDef(carId);
+  const d = def.cfg.dims;
+  const tall = rideHeight(def) - CONFIG.challenge.rideHeightM; // the truck stands higher
   const cam = new THREE.PerspectiveCamera(16, w / h, 1, 60);
   const target = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples: 4 });
   const canvas = document.createElement('canvas');
@@ -45,10 +47,10 @@ export function carShot(renderer: THREE.WebGLRenderer, carId: CarId, look: CarLo
   try {
     if (!g) return null;
     cam.position.set(3.4, 1.15, 15.5);
-    cam.lookAt(0, -0.02, 0);
+    cam.lookAt(0, -0.02 + tall * 0.6, 0);
     // Fit the car's length into the picture.
     const half = Math.hypot(d.hx + 0.25, 0.4);
-    cam.fov = THREE.MathUtils.radToDeg(2 * Math.atan((half * 1.14) / (w / h) / cam.position.length()));
+    cam.fov = THREE.MathUtils.radToDeg(2 * Math.atan((half * 1.14 * (1 + tall * 0.5)) / (w / h) / cam.position.length()));
     cam.updateProjectionMatrix();
     renderer.setRenderTarget(target);
     renderer.setClearColor(0x000000, 0);

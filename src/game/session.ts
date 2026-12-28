@@ -1164,7 +1164,7 @@ export class RaceSession {
     }
     if (e.dentN > CONFIG.dents.fromN && this.sinceGo - this.lastDent >= CONFIG.dents.cooldownTicks) {
       this.lastDent = this.sinceGo;
-      this.visual.dents.hit(e.dentN / this.vehicle.def.cfg.perk.armour, e.dentX, e.dentY, e.dentZ);
+      this.visual.dents.hit(e.dentN / this.vehicle.def.perk.armour, e.dentX, e.dentY, e.dentZ);
       const p = this.vehicle.currPos;
       this.dust.sparks(p.x, p.y, p.z, this.vehicle.vel.x, this.vehicle.vel.z, 18);
     }

@@ -6,7 +6,7 @@ import { BODY } from './bodySpec';
 import { getCarDef } from './carDefs';
 
 export type Trait = 'rack' | 'louvres' | 'snorkel' | 'bullbar' | 'bed' | 'vents' | 'splitter' | 'spare'
-  | 'aero' | 'skirtColour' | 'skirtBlade' | 'diffuser' | 'flaps' | 'ducts' | 'lightBar' | 'roofScoop';
+  | 'aero' | 'gills' | 'skirtColour' | 'skirtBlade' | 'diffuser' | 'flaps' | 'ducts' | 'lightBar' | 'roofScoop' | 'roofPod' | 'armour';
 
 /** What the kit slots can change (looks only; physics dims come from CONFIG.cars). */
 export interface Silhouette {
@@ -16,6 +16,10 @@ export interface Silhouette {
   lightPod: 0 | 2 | 4; // extra round lamps on the nose
   scoop: boolean;
   traits: readonly Trait[];
+  /** A rear wing of its own shape (gone with any wing from the kit). */
+  ownWing?: 'tower' | 'swan' | 'hoop';
+  /** Its four lamps are built in: a row before the grille, or a housing on the hood. */
+  pod?: 'panel' | 'nacelle';
 }
 
 // What each car carries (its body shape is in bodySpec.ts).
@@ -24,9 +28,13 @@ export const SIL: Record<CarId, Silhouette> = {
   vagn: { cabinFront: 0.76, wing: 0, flares: 'stock', lightPod: 4, scoop: false, traits: ['rack', 'spare'] },
   lucciola: { cabinFront: 0.7, wing: 1, flares: 'stock', lightPod: 0, scoop: false, traits: ['louvres', 'flaps'] },
   mule: { cabinFront: 0.74, wing: 0, flares: 'stock', lightPod: 4, scoop: true, traits: ['bed', 'snorkel', 'bullbar', 'spare'] },
+  spectra: { cabinFront: 0.92, wing: 2, ownWing: 'hoop', flares: 'stock', lightPod: 4, pod: 'nacelle', scoop: false, traits: ['louvres', 'vents'] },
   ferro: { cabinFront: 0.98, wing: 0, flares: 'stock', lightPod: 0, scoop: false, traits: ['louvres', 'vents', 'splitter', 'lightBar'] },
+  titan: { cabinFront: 0.86, wing: 0, flares: 'stock', lightPod: 0, scoop: false, traits: ['bed', 'bullbar', 'spare', 'flaps', 'roofPod', 'armour'] },
   blitz: { cabinFront: 0.72, wing: 2, flares: 'stock', lightPod: 4, scoop: false, traits: ['vents'] },
+  sturm: { cabinFront: 0.62, wing: 2, ownWing: 'tower', flares: 'stock', lightPod: 4, pod: 'panel', scoop: false, traits: ['gills', 'skirtColour', 'flaps'] },
   zero: { cabinFront: 0.85, wing: 2, flares: 'stock', lightPod: 0, scoop: false, traits: ['vents', 'splitter', 'roofScoop'] },
+  tempest: { cabinFront: 0.84, wing: 2, ownWing: 'swan', flares: 'stock', lightPod: 4, pod: 'nacelle', scoop: true, traits: ['flaps', 'skirtColour'] },
   kaze: { cabinFront: 0.78, wing: 2, flares: 'stock', lightPod: 0, scoop: true, traits: ['flaps', 'ducts'] },
   leggenda: { cabinFront: 0.9, wing: 2, flares: 'stock', lightPod: 4, scoop: false, traits: ['louvres', 'vents', 'ducts', 'diffuser'] },
 };

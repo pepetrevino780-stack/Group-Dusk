@@ -5,7 +5,7 @@ import { COLLISION, CONFIG } from '../config';
 import { RAPIER, type SurfaceRegistry } from '../core/physics';
 import { bumpNoise } from '../core/noise';
 import type { CarSetup, Ground, InputState, Surface } from '../types';
-import { defFor, mulFor, type CarDef } from './carDefs';
+import { capHold, defFor, groundHold, mulFor, type CarDef, type DriveTune } from './carDefs';
 import { driftMaxAngle, scrubAt, slideThrust, turnShare, tyrePull } from './drift';
 import { Gearbox } from './engine';
 import type { UpgradeMul } from './upgrades';
@@ -123,6 +123,12 @@ function moveToward(cur: number, target: number, maxDelta: number): number {
   return cur + Math.sign(target - cur) * maxDelta;
 }
 
+/** x the turn a drivetrain gives beyond plain grip: off the gas at speed, on the gas. 1 = neutral. */
+export function turnShape(t: DriveTune, absV: number, gas: number, steer: number): number {
+  const fast = clamp((absV - 12) / 22, 0, 1);
+  return 1 + t.lift * (1 - gas) * fast * steer + t.gasTurn * gas * steer;
+}
+
 export interface VehicleOptions {
   world: RAPIER.World;
   surfaces: SurfaceRegistry;
@@ -199,6 +205,18 @@ export class Vehicle {
   /** Slide angle (rad): direction of travel vs nose. */
   slideAngle = 0;
   turboLag = 1;
+  /** Gas pedal as the engine gets it (heavy cars take a moment). */
+  private pedal = 0;
+  /** Weight on the move: + back on the rear axle (pulling away), - on the nose (braking). -1..1. */
+  shift = 0;
+  /** How far (deg) the tail is hung out on the gas right now (rear-wheel drive, DriveTune.hang). */
+  hang = 0;
+  /** What is left of the shove when the nitro lights (Turbo response), and how tidy this slide has been. */
+  private surge = 1;
+  flow = 0;
+  private lastSlide = 0;
+  /** Turn rate a heavy car has worked itself up to (DriveTune.heftS). */
+  private askYaw = 0;
   speed = 0;
   airTime = 0;
   upsideDownTime = 0;
@@ -334,7 +352,8 @@ export class Vehicle {
       carSurf *
       axle *
       this.stageGripMul *
-      mul
+      mul *
+      groundHold(this.def, ground)
     );
   }
 
@@ -346,6 +365,8 @@ export class Vehicle {
     ev.autoRight = false;
     ev.shifted = false;
     const c = this.def.cfg;
+    const tune = this.def.tune; // what its drivetrain does
+    const perk = this.def.perk;
     const vc = this.vc;
     const body = this.chassis;
     body.resetForces(true);
@@ -355,8 +376,9 @@ export class Vehicle {
     const speed = vc.currentVehicleSpeed();
     this.speed = speed;
     const absV = Math.abs(speed);
-    const vmax = c.vmax * this.mul.topSpeed * this.mods.topSpeedMul * (1 + CONFIG.draft.vmaxAdd * c.perk.draft * this.mods.draft) * (1 + CONFIG.catchUp.vmaxAdd * this.mods.catchUp) * this.updateNitro(input, dt) * (this.kickS > 0 ? CONFIG.drift.kickVmax : 1);
+    const vmax = c.vmax * this.mul.topSpeed * this.mods.topSpeedMul * (1 + CONFIG.draft.vmaxAdd * perk.draft * this.mods.draft) * (1 + CONFIG.catchUp.vmaxAdd * this.mods.catchUp) * this.updateNitro(input, dt) * (this.kickS > 0 ? CONFIG.drift.kickVmax : 1);
     this.vmaxEff = vmax;
+    this.pedal = tune.gasS > 0 && !this.boosting ? Math.min(input.throttle, this.pedal + dt / tune.gasS) : input.throttle;
     this.throttle = input.throttle;
     this.brake = input.brake;
     this.handbrake = input.handbrake;
@@ -371,10 +393,12 @@ export class Vehicle {
     let loose = 0;
     let [angle, scrub, loosen, regain, dig, wander] = [0, 0, 0, 0, 0, 0];
     let on = 0;
+    let cap = 0;
     for (let i = 0; i < 4; i++) {
       if (!this.wheelContact[i]) continue;
       const g = CONFIG.grounds[this.wheelGround[i] ?? 'gravel'];
       on++;
+      cap += capHold(this.def, this.wheelGround[i] ?? 'gravel');
       brakeGround += g.brake;
       align += g.align;
       dragGround += g.drag;
@@ -386,10 +410,11 @@ export class Vehicle {
       dig += g.dig;
       wander += g.wander;
     }
+    cap = on > 0 ? cap / on : 1;
     brakeGround = on > 0 ? brakeGround / on : 1;
-    align = on > 0 ? align / on : 1;
-    dragGround = on > 0 ? dragGround / on : 0;
+    dragGround = on > 0 ? (dragGround / on) * tune.soft : 0;
     loose = on > 0 ? loose / on : 0;
+    align = (on > 0 ? align / on : 1) * tune.align * (1 + (perk.steady - 1) * loose);
     if (on > 0) {
       const g = this.slide;
       g.angle = angle / on;
@@ -421,13 +446,12 @@ export class Vehicle {
     vc.setWheelSteering(1, wheelAngle);
 
     // 3. engine: torque through the gears
-    const perk = c.perk;
     if (this.box.step(absV, c.vmax * this.mul.topSpeed * this.mods.topSpeedMul, this.groundedCount > 0, this.boosting ? 1 : input.throttle, dt)) ev.shifted = true;
     this.gear = this.box.gear;
     this.rpmNorm = this.box.rpm * (0.85 + 0.15 * input.throttle);
     const launch = absV < perk.launchBelow ? perk.launch : 1;
-    const baseForce = (this.kickS > 0 ? CONFIG.drift.kickEngine : 1) * launch * c.engineForce * H.engineForceScale * this.mul.engine * this.mods.engineMul * (1 + CONFIG.draft.engineAdd * c.perk.draft * this.mods.draft) * (1 + CONFIG.catchUp.engineAdd * this.mods.catchUp) * (1 - CONFIG.steerHelp.easeGas * ease);
-    const gas = this.boosting ? 1 : input.throttle;
+    const baseForce = (this.kickS > 0 ? CONFIG.drift.kickEngine : 1) * launch * c.engineForce * H.engineForceScale * this.mul.engine * this.mods.engineMul * (1 + CONFIG.draft.engineAdd * perk.draft * this.mods.draft) * (1 + CONFIG.catchUp.engineAdd * this.mods.catchUp) * (1 - CONFIG.steerHelp.easeGas * ease);
+    const gas = this.boosting ? 1 : this.pedal;
     let engine = gas * baseForce * this.box.pull * this.turboLag * clamp((vmax - speed) / 0.8, 0, 1);
 
     // 4. brake / reverse (Rapier ignores a wheel's brake while its engine force is non-zero)
@@ -446,7 +470,7 @@ export class Vehicle {
     }
     this.drive = engine;
     // Nitro burns in the exhaust jets: it pushes the body, whatever the tyres and the gearbox do.
-    this.jet = this.boostLevel > 0 && this.groundedCount > 0 ? c.engineForce * H.engineForceScale * this.mul.engine * (CONFIG.nitro.engineMul - 1) * perk.nitroPower * this.boostLevel * clamp((vmax - speed) / 2, 0, 1) : 0;
+    this.jet = this.boostLevel > 0 && this.groundedCount > 0 ? c.engineForce * H.engineForceScale * this.mul.engine * (CONFIG.nitro.engineMul - 1) * perk.nitroPower * (1 + (perk.surge - 1) * this.surge) * this.boostLevel * clamp((vmax - speed) / 2, 0, 1) : 0;
     // Off the gas the engine holds the driven wheels back.
     const coast = engine === 0 && brakeImpulse === 0 && speed > 1;
     const engineBrake = coast && !drifting ? this.massKg * H.engineBrake * c.engineBrake * this.box.drag * dt : 0;
@@ -457,7 +481,8 @@ export class Vehicle {
     if (hb) this.slideOkS = E.driftHoldS;
     else this.slideOkS = Math.max(0, this.slideOkS - dt);
     const rearFix = easy ? Math.max(1, (c.gripFront * E.rearGripMin) / c.gripRear) : 1;
-    const traction = (easy ? E.traction[c.drive] : 1.2) * this.mul.traction;
+    const traction = (easy ? tune.spin : 1.2) * this.mul.traction;
+    const moved = tune.transfer * this.shift * (1 - slid); // share of the grip that sits on the other axle now (in a slide all four share it)
     let frontGrip = 0;
     for (let i = 0; i < 4; i++) {
       const w = this.def.wheels[i];
@@ -469,12 +494,13 @@ export class Vehicle {
       if (easy) grip *= E.grip * (rear ? rearFix : 1) * (this.wheelOffroad[i] ? E.offroadGrip : 1);
       if (this.mods.hold > 0) grip *= 1 + CONFIG.steerHelp.holdGrip * this.mods.hold;
       if (this.wheelOffroad[i]) grip *= perk.offroad;
+      if (moved !== 0) grip *= rear ? 1 + moved : 1 - moved;
       if (!rear) frontGrip += grip / 2;
       const hold = grip * (this.wheelLoad[i] ?? 0); // N this tyre can pass on
       // Tyres let go little by little as they slide more.
       grip *= slipGrip(this.wheelGround[i] ?? 'gravel', this.wheelBeta[i] ?? 0);
       // Gas on the rear axle costs it sideways hold, gas on the front axle washes the nose wide.
-      if (w.driveShare > 0 && absV > H.throttleLossMinSpeed) grip *= 1 - (rear ? c.throttleRearLoss : 0.22) * gas * (easy ? E.throttleLossMul : 1) * (c.drive === 'AWD' ? 0.5 : 1);
+      if (w.driveShare > 0 && absV > H.throttleLossMinSpeed) grip *= 1 - (rear ? c.throttleRearLoss : 0.22) * gas * (easy ? E.throttleLossMul : 1) * (rear ? tune.rearLoss : tune.front < 1 ? 0.5 : 1);
       if (hb && rear) {
         f = 0;
         b = (c.handbrakeForce * dt) / 2;
@@ -516,6 +542,11 @@ export class Vehicle {
         }
       }
     }
+    if (tune.transfer > 0) {
+      // Weight follows the push and the brakes a moment later.
+      const a = grounded > 0 ? clamp((this.drive + this.jet) / this.massKg / 9 - input.brake * brakeGround, -1, 1) : 0;
+      this.shift += (a - this.shift) * Math.min(1, dt / H.shiftS);
+    }
     const wasGrounded = this.groundedCount > 0;
     this.groundedCount = grounded;
 
@@ -540,9 +571,9 @@ export class Vehicle {
     this.water = this.waterAt && grounded > 0 ? this.waterAt(this.currPos.x, this.currPos.y, this.currPos.z) : 0;
     if (linLen > 0.01) {
       const W = CONFIG.features.wade;
-      if (this.water > 0 && linLen > W.liftMs) this.addForce(_tmp.copy(_lin).multiplyScalar((-W.drag * this.water * this.massKg * (linLen - W.liftMs)) / linLen));
+      if (this.water > 0 && linLen > W.liftMs) this.addForce(_tmp.copy(_lin).multiplyScalar((-W.drag * tune.soft * this.water * this.massKg * (linLen - W.liftMs)) / linLen));
       if (ease > 0 && this.groundedCount > 0 && linLen > 8) this.addForce(_tmp.copy(_lin).multiplyScalar((-CONFIG.steerHelp.easeSlow * ease * this.massKg) / linLen));
-      _tmp.copy(_lin).multiplyScalar(-H.dragK * (1 - Math.min(1, CONFIG.draft.dragCut * c.perk.draft) * this.mods.draft) * linLen);
+      _tmp.copy(_lin).multiplyScalar(-H.dragK * (1 - Math.min(1, CONFIG.draft.dragCut * perk.draft) * this.mods.draft) * linLen);
       this.addForce(_tmp);
     }
     if (this.jet > 0) {
@@ -575,22 +606,26 @@ export class Vehicle {
       // The steering asks for about as much cornering as the front tyres hold, less at high speed.
       // Gas pushes a front-driven car wide; lifting or a touch of brake tucks the nose in.
       const agile = easy ? Math.max(0.88, 1 + (c.rotation - 1) * 0.5) * (this.slideOkS > 0 ? E.slideYawMul : 1) : c.rotation;
-      const nose = c.drive === 'FWD' ? 0.07 - 0.17 * gas : c.drive === 'AWD' ? 0.02 - 0.05 * gas : 0.03 * gas;
+      const nose = tune.nose[0] + tune.nose[1] * gas;
       const tuck = nose + 0.08 * Math.min(input.brake, 0.6);
       this.maxYaw = yawLimit(absV, frontGrip * (1 + tuck), easy) * agile;
-      if (easy && this.slideOkS <= 0) this.maxYaw = Math.min(this.maxYaw, (maxG(absV) * 9.81) / Math.max(absV, 1));
-      const targetYaw = -this.steerIn * this.maxYaw * (this.reversing || speed < H.reverseShownMs ? -1 : 1);
+      if (easy && this.slideOkS <= 0) this.maxYaw = Math.min(this.maxYaw, (maxG(absV) * cap * 9.81) / Math.max(absV, 1));
+      // The drivetrain in a bend: what lifting or braking at speed does, and what the gas does.
+      this.maxYaw *= turnShape(tune, absV, gas, Math.abs(this.steerIn));
+      let targetYaw = -this.steerIn * this.maxYaw * (this.reversing || speed < H.reverseShownMs ? -1 : 1);
+      if (tune.heftS > 0) targetYaw = this.askYaw += (targetYaw - this.askYaw) * Math.min(1, dt / tune.heftS);
       // Turning faster than asked for (the tail is coming round): held back harder.
-      const over = easy && Math.abs(yawRate) > Math.abs(targetYaw) + 0.02 && yawRate * targetYaw >= 0 ? E.overYawMul : 1;
-      let tau = (targetYaw - yawRate) * H.yawAssistGain * (easy ? E.yawGainMul * over : 1) * this.massKg * ramp;
+      const over = easy && Math.abs(yawRate) > Math.abs(targetYaw) + 0.02 && yawRate * targetYaw >= 0 ? E.overYawMul * tune.settle : 1;
+      if (tune.hang > 0) targetYaw += this.hangOut(easy && !drifting && this.slideOkS <= 0, absV, gas, loose, dt);
+      let tau = (targetYaw - yawRate) * tune.turnIn * H.yawAssistGain * (easy ? E.yawGainMul * over : 1) * this.massKg * ramp;
       if (linLen > H.driftLimitMinSpeed) {
         const vf = _lin.dot(_fwd);
         const vr = _lin.dot(_right);
         const beta = Math.atan2(vr, Math.abs(vf)); // + = travelling to the right of the nose
         this.slideAngle = beta;
-        const power = c.drive === 'RWD' ? E.powerSlideDeg * loose * gas * Math.abs(this.steerIn) : 0;
+        const power = tune.powerSlide * E.powerSlideDeg * loose * gas * Math.abs(this.steerIn);
         const limit = easy ? (this.slideOkS > 0 ? E.driftHandDeg : Math.min(c.driftMaxDeg, E.driftMaxDeg) + power) : c.driftMaxDeg;
-        const excess = Math.abs(beta) - (limit * Math.PI) / 180;
+        const excess = Math.abs(beta) - (Math.max(limit, this.hang + 4) * Math.PI) / 180;
         if (excess > 0) tau += -Math.sign(beta) * excess * H.driftLimitK * this.massKg;
       }
       if (slid > 0) tau = lerp(tau, this.holdDrift(input, yawRate, ramp, frontGrip), slid);
@@ -599,7 +634,7 @@ export class Vehicle {
       // Help: the car goes where it points. Sideways speed is traded for forward speed.
       if (easy && !drifting && this.slideOkS <= 0) {
         const side = _lin.dot(_right);
-        const f = side * this.massKg * E.alignPerS * align * ramp * (1 - slid);
+        const f = side * this.massKg * E.alignPerS * align * (1 - 0.7 * Math.min(1, this.hang / 8)) * ramp * (1 - slid);
         _tmp.copy(_right).multiplyScalar(-f);
         const ahead = _lin.dot(_fwd);
         if (Math.abs(ahead) > 1 && input.brake === 0) _tmp.addScaledVector(_fwd, Math.sign(ahead) * Math.abs((f * side) / Math.max(Math.abs(ahead), 6)) * E.alignKeep);
@@ -754,6 +789,21 @@ export class Vehicle {
     if (this.driftDir !== 0) this.endDrift(false);
   }
 
+  /** Rear-wheel drive on the gas: the tail is carried round to an angle that follows the pedal and the wheel, and comes
+   *  back when either is let go. Returns what that adds to the turn (rad/s). */
+  private hangOut(on: boolean, absV: number, gas: number, loose: number, dt: number): number {
+    const T = CONFIG.easy.hang;
+    const steer = clamp((Math.abs(this.steerIn) - T.steer[0]) / (T.steer[1] - T.steer[0]), 0, 1);
+    const want = on ? this.def.tune.hang * gas * steer * clamp((absV - T.from[0]) / (T.from[1] - T.from[0]), 0, 1) * lerp(1, T.fastShare, clamp((absV - T.fast[0]) / (T.fast[1] - T.fast[0]), 0, 1)) * lerp(T.tarmac, 1, loose) : 0;
+    this.hang += (want - this.hang) * Math.min(1, dt / (want > this.hang ? T.outS : T.backS));
+    if (this.hang < 0.3) return 0;
+    // Driven sideways, not just dragged: most of what the angle would scrub off is pushed back along the way it goes.
+    const v = _lin.length();
+    this.addForce(_tmp.copy(_lin).multiplyScalar((this.massKg * T.keep * Math.abs(this.yawNow) * Math.sin(Math.min(Math.abs(this.slideAngle), 0.5)) * gas * Math.min(1, this.hang / 4)) * (v > 1 ? 1 : 0)));
+    const target = -Math.sign(this.steerIn) * this.hang * RAD;
+    return (target - this.slideAngle) * T.hold * Math.min(1, this.hang / 4);
+  }
+
   /** Forces of a slide; returns the yaw torque. Three things act on the car: the sliding tyres pull it round the
    *  corner, the driven wheels push along the nose (so the further it is turned in, the more that push helps it
    *  round and the less it goes forward), and the angle scrubs speed off. All of it x `loose`, so the tyres of
@@ -793,16 +843,28 @@ export class Vehicle {
   /** Burn / refill the nitro tank. Returns the top-speed factor. */
   private updateNitro(input: InputState, dt: number): number {
     const N = CONFIG.nitro;
-    const p = this.def.cfg.perk;
+    const p = this.def.perk;
     const want = input.boost === true && input.brake === 0 && this.speed > -1;
     this.boosting = want && this.groundedCount > 0 && this.nitro > (this.boosting ? 0 : N.minToStart);
     if (this.boosting) this.nitro = Math.max(0, this.nitro - dt / (N.tankS * p.nitroTank));
     else {
       const slide = Math.abs(this.slideAngle) > (N.driftDeg * Math.PI) / 180 && this.speed > 8;
-      const rate = slide ? N.driftRefill * p.driftNitro : this.mods.draft > 0.3 ? N.driftRefill : 1;
+      if (p.flow > 0) {
+        // Tidy = a real angle that is held, not one that is thrown about.
+        const deg = Math.abs(this.slideAngle) / RAD;
+        const tidy = slide && deg > N.flowDeg[0] && deg < N.flowDeg[1] && Math.abs(deg - this.lastSlide) < N.flowRate * dt;
+        this.flow = clamp(this.flow + (tidy ? dt / N.flowS : (-dt / N.flowS) * (slide ? 0.5 : 3)), 0, 1);
+        this.lastSlide = deg;
+      }
+      const rate = slide ? N.driftRefill * p.driftNitro * (1 + p.flow * this.flow) : this.mods.draft > 0.3 ? N.driftRefill : 1;
       this.nitro = Math.min(1, this.nitro + (rate * (1 + (CONFIG.catchUp.nitroRefill - 1) * this.mods.catchUp) * dt) / N.refillS);
     }
-    this.boostLevel = clamp(this.boostLevel + (this.boosting ? dt / N.rampUpS : -dt / N.rampDownS), 0, 1);
+    this.boostLevel = clamp(this.boostLevel + (this.boosting ? dt / (N.rampUpS * p.nitroRise) : -dt / N.rampDownS), 0, 1);
+    if (p.surge > 1) {
+      // The turbo is awake the moment the nitro lights. The shove needs a breather before it comes back.
+      if (this.boosting) this.turboLag = 1;
+      this.surge = clamp(this.surge + (this.boosting ? -dt / N.surgeS : dt / (N.surgeS * 2.5)), 0, 1);
+    }
     return 1 + (N.vmaxMul - 1) * this.boostLevel;
   }
 
@@ -932,6 +994,8 @@ export class Vehicle {
     this.slideAngle = 0;
     this.boosting = false;
     this.boostLevel = 0;
+    this.pedal = this.shift = this.hang = this.flow = this.lastSlide = this.askYaw = 0;
+    this.surge = 1;
     this.steerIn = 0;
     this.yawNow = 0;
     this.jet = 0;

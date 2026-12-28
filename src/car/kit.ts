@@ -82,15 +82,19 @@ export function kitSilhouette(carId: CarId, kit: CarKit | undefined): Silhouette
   if (o('front') !== 'stock') swap(['splitter', 'bullbar', 'aero'], o('front') === 'none' ? [] : [o('front') as Trait]);
   if (o('skirts') !== 'stock') traits.add(o('skirts') === 'blade' ? 'skirtBlade' : 'skirtColour');
   if (o('rear') !== 'stock') traits.add(o('rear') === 'diffuser' ? 'diffuser' : 'flaps');
+  if (o('wing') !== 'stock') delete s.ownWing;
   if (o('wing') !== 'stock') s.wing = ({ none: 0, lip: 1, big: 2, double: 3 } as const)[o('wing') as 'none'];
   if (o('hood') !== 'stock') {
     s.scoop = o('hood') === 'scoop';
     traits.delete('ducts');
+    traits.delete('gills');
     if (o('hood') === 'ducts') traits.add('ducts');
   }
   if (o('lights') !== 'stock') {
     s.lightPod = o('lights') === 'pod2' ? 2 : o('lights') === 'pod4' ? 4 : 0;
     traits.delete('lightBar');
+    traits.delete('roofPod');
+    delete s.pod;
     if (o('lights') === 'bar') traits.add('lightBar');
   }
   if (o('roof') !== 'stock') {

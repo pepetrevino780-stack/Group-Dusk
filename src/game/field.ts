@@ -94,7 +94,8 @@ export function buildField(o: FieldOptions): FieldEntry[] {
   const rng = new Rng(base);
   const names = DRIVERS.filter((n) => !o.taken?.includes(n));
   const paints = PAINT.map((_, i) => i);
-  const cars = [...(o.cars ?? CAR_IDS)];
+  // Nobody brings a truck with a locked drivetrain to a race on asphalt
+  const cars = o.cars ? [...o.cars] : CAR_IDS.filter((id) => o.tyre !== 'tarmac' || CONFIG.cars[id].drive !== '4WD');
   const pool: CarId[] = [];
   const take = <T>(a: T[]): T | undefined => a.splice(rng.int(0, Math.max(0, a.length - 1)), 1)[0];
   const out: FieldEntry[] = [];

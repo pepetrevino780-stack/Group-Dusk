@@ -14,7 +14,7 @@ import { Opponent } from '../src/game/ai/opponent';
 import { addGrudges, buildField, gridLevels, matchCars } from '../src/game/field';
 import { buildStagePhysics } from '../src/stage/stagePhysics';
 import { getStage } from '../src/stage/stages';
-import type { CarId, CarSetup } from '../src/types';
+import { CAR_IDS, type CarId, type CarSetup } from '../src/types';
 
 const mine = (carId: CarId, l: number): CarSetup => ({ ...defaultSetup(carId), upgrades: { engine: l, turbo: l, suspension: l, tyres: l, brakes: l, chassis: l } });
 const calm: NitroView = { tank: 0.6, burning: false, speed: 60, vmax: 62, t: 30, freeS: 4, ahead: Infinity, behind: Infinity, toLeader: 0, toFinishM: 2000, blocked: false, aggression: 0.5, saving: false, burst: false };
@@ -128,7 +128,8 @@ describe('drifting rivals', () => {
     const stage = buildStagePhysics(pw, getStage(id));
     const me = mine('comet', 2);
     const o = { key: id, pace: [1, 1] as const, tyre: bestTyre(stage.data) };
-    const [f] = matchCars(buildField({ ...o, count: 1 }), me);
+    // (the off-road truck is not slid: newCars.test.ts)
+    const [f] = matchCars(buildField({ ...o, count: 1, cars: CAR_IDS.filter((c) => CONFIG.cars[c].drive !== '4WD') }), me);
     if (!f) throw new Error('no rival');
     const r = new Opponent({ pw, stage, scene: new THREE.Scene(), ...f, drift: 1, explore: 0, rubber: false, tier: 1, ghost: false, grid: stage.spawn });
     let [off, back, slide] = [0, 0, 0];

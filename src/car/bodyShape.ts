@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CONFIG } from '../config';
 import type { CarId } from '../types';
-import { getCarDef } from './carDefs';
+import { getCarDef, wheelRoom } from './carDefs';
 import { SIL } from './layout';
 import { BODY, lookup, smoothAt } from './bodySpec';
 
@@ -83,19 +83,19 @@ export function warpX(carId: CarId, x: number, y: number, z: number): number {
 
 /** Top of the wheel opening at x, or -Infinity away from the wheels. */
 export function archTop(carId: CarId, x: number): number {
-  const wx = getCarDef(carId).cfg.wheelX;
-  const d = Math.min(Math.abs(x - wx), Math.abs(x + wx));
-  return d < M.archR ? M.archY + Math.sqrt(M.archR * M.archR - d * d) : Number.NEGATIVE_INFINITY;
+  const w = wheelRoom(carId);
+  const d = Math.min(Math.abs(x - w.x), Math.abs(x + w.x));
+  return d < w.R ? w.y + Math.sqrt(w.R * w.R - d * d) : Number.NEGATIVE_INFINITY;
 }
 
 /** Column positions along x: the ends, the arch curves and the given extra breaks. */
 export function columns(carId: CarId, x0: number, x1: number, extra: readonly number[] = []): number[] {
-  const wx = getCarDef(carId).cfg.wheelX;
+  const { x: wx, R } = wheelRoom(carId);
   const xs = [x0, x1, ...extra];
   for (const c of [wx, -wx]) {
-    for (let k = 0; k <= M.archSegs; k++) xs.push(c + Math.cos((k / M.archSegs) * Math.PI) * M.archR);
+    for (let k = 0; k <= M.archSegs; k++) xs.push(c + Math.cos((k / M.archSegs) * Math.PI) * R);
     // Just outside the opening, so the arch edge is vertical down to the sill.
-    xs.push(c - M.archR - 0.001, c + M.archR + 0.001);
+    xs.push(c - R - 0.001, c + R + 0.001);
   }
   const s = xs.filter((x) => x >= x0 - 1e-6 && x <= x1 + 1e-6).sort((a, b) => a - b);
   return s.filter((x, i) => i === 0 || x - (s[i - 1] ?? x) > 5e-4);

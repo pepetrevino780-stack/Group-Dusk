@@ -24,6 +24,8 @@ export interface DriverCar {
   maxSteerAt(absSpeed: number): number;
   /** Target-speed look-ahead (s); default CONFIG.ai.brakeLookS. */
   brakeLookS?: number;
+  /** The car answers the wheel this much later (s). */
+  lateS?: number;
 }
 
 export class AutoDriver {
@@ -114,8 +116,10 @@ export class AutoDriver {
       j = nj;
       if (ds >= ld) break;
     }
-    let dx = (L.x[j] ?? 0) - k.x;
-    let dz = (L.z[j] ?? 0) - k.z;
+    // A car that answers late is steered from where it will be by then
+    const late = absV * (this.car.lateS ?? 0) * A.lateUse;
+    let dx = (L.x[j] ?? 0) - k.x - k.fx * late;
+    let dz = (L.z[j] ?? 0) - k.z - k.fz * late;
     if (this.lateral !== 0) {
       const p = this.wrap(j - 1);
       const tx = (L.x[j] ?? 0) - (L.x[p] ?? 0);

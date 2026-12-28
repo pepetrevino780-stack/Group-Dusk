@@ -45,6 +45,7 @@ export const CONFIG = {
     angularDamping: 0.35,
     inertiaScale: { x: 2.2, y: 1.15, z: 1.6 }, // chassis local: roll, yaw, pitch
     offroadGripMul: 0.86,
+    shiftS: 0.22, // how long the weight takes to move to the other axle (DriveTune.transfer)
     gripEaseS: 0.13, // the grip of new ground builds up over this time
     maxSuspensionForcePerKg: 45,
     cabinHeight: 0.5,
@@ -76,7 +77,9 @@ export const CONFIG = {
     unwindMin: 0.35, // ...down to this
     driftMaxDeg: 10, // slide angle allowed without the handbrake...
     powerSlideDeg: 9, // ...plus this for a rear-wheel-drive car on full gas and lock, on loose ground
-    traction: { FWD: 1.02, RWD: 0.86, AWD: 0.95 }, // wheelspin is held at this share of the grip
+    /** Tail out on the gas (DriveTune.hang): steering it takes, m/s it comes in over, share left when fast, share on
+     *  asphalt, how quickly it goes out and comes back, how firmly it is held, how much of the speed it would cost is kept. */
+    hang: { steer: [0.35, 0.9], from: [6, 14], fast: [28, 55], fastShare: 0.35, tarmac: 0.66, outS: 0.3, backS: 0.16, hold: 10, keep: 0.5 },
     driftHandDeg: 38, // ...and with it (and just after)
     driftHoldS: 0.55, // the handbrake slide is allowed this long after letting go
     alignPerS: 1.6, // (x the ground's align value) sideways speed is turned back into forward speed at this rate
@@ -141,6 +144,7 @@ export const CONFIG = {
       RWD: { angle: 1, gas: 6, swing: 1.08, counter: 0.82, thrust: 0.62, lift: 0.55 },
       AWD: { angle: 0.97, gas: 2, swing: 1, counter: 1, thrust: 0.6, lift: 0.72 },
       FWD: { angle: 1.04, gas: -5, swing: 0.9, counter: 1.2, thrust: 0.31, lift: 0.95 },
+      '4WD': { angle: 0.8, gas: -3, swing: 0.72, counter: 0.9, thrust: 0.66, lift: 0.8 },
     },
     holdMin: 0.36, // of the largest angle, at the lightest steering in
     /** How fast the angle follows the driver (deg/s). */
@@ -232,6 +236,10 @@ export const CONFIG = {
     rampUpS: 0.35, // the push swells instead of hitting
     rampDownS: 0.28,
     minToStart: 0.08,
+    surgeS: 1.1, // Turbo response: the extra shove fades over this time
+    flowS: 1.4, // Cornering flow: a tidy slide pays in full from here...
+    flowDeg: [12, 46], // ...at these angles...
+    flowRate: 90, // ...and as long as the angle moves slower than this (deg/s)
     driftDeg: 9,
     fov: 7,
     pull: 0.7, // m: the camera falls back a little
@@ -270,6 +278,25 @@ export const CONFIG = {
   },
   /** Surface base friction (multiplies the tyre table); snow/ice is slippery whatever the tyre. */
   surfaceGrip: { gravel: 0.8, tarmac: 1.08, snow: 0.62 },
+  /**
+   * What each kind of drive does to a car (car/carDefs.ts DriveTune). One set of physics for everybody: these numbers
+   * steer it. The first five were always there and are what the first nine cars drive with. The others are neutral here
+   * and set per car in `cars.*.feel`, so a new car can go further without touching an old one.
+   */
+  drives: {
+    /** front: share of the push at the front wheels. spin: wheelspin is held at this share of the grip (Easy).
+     *  rearLoss: x the sideways hold the rear tyres lose to the gas. nose: turn-in, + on the gas. powerSlide: share of
+     *  easy.powerSlideDeg. */
+    FWD: { front: 1, spin: 1.02, rearLoss: 1, nose: [0.07, -0.17], powerSlide: 0 },
+    RWD: { front: 0, spin: 0.86, rearLoss: 1, nose: [0, 0.03], powerSlide: 1 },
+    AWD: { front: 0.4, spin: 0.95, rearLoss: 0.5, nose: [0.02, -0.05], powerSlide: 0 },
+    /** Off-road drive with locked axles: half and half, hardly ever spins, does not like to turn. */
+    '4WD': { front: 0.5, spin: 1.1, rearLoss: 0.3, nose: [0, -0.04], powerSlide: 0 },
+  },
+  /** A car's own handling, as neutral as it gets. See DriveTune for what each one does. */
+  feel: { lift: 0, gasTurn: 0, hang: 0, align: 1, turnIn: 1, heftS: 0, settle: 1, transfer: 0, gasS: 0, cap: 1, capOn: {}, soft: 1, ground: {} },
+  /** The wheels of a car: tyre radius and width, wheel opening, how far the suspension lifts the body (m), x size of the rim. */
+  wheels: { r: 0.36, w: 0.26, arch: 0.41, lift: 0, rim: 1 },
   /**
    * The cars (CLAUDE.md section 8). massKg / engineForce / vmax are the spec starting values.
    * layout MR => lower COM and COM 0.2 m rearward; shortWheelbase => wheels at +-1.1 m.
@@ -315,6 +342,18 @@ export const CONFIG = {
       perk: { name: 'Big bottle', text: '60% more nitro.', nitroTank: 1.6, armour: 1, driftNitro: 1, nitroPower: 1, launch: 1, launchBelow: 0, offroad: 1, draft: 1 },
       personality: 'Pickup. Big torque, bigger slides.',
     },
+    /** Rear drive and nothing to hold it back: the gas steers it as much as the wheel does. */
+    spectra: {
+      name: 'Vesper Spectra', layout: 'MR', drive: 'RWD',
+      engine: 'peaky', steer: 1.3, engineBrake: 1.25, spring: 1.2, damper: 1.05, lean: 0.8, driftAngle: 1.05, driftGrip: 1.08, massKg: 930, engineForce: 2900, vmax: 70.2,
+      turbo: false, supercharged: false, lagS: 0, lagMin: 1, wheelX: 1.12, eraMul: 1.5,
+      baseGrip: 1.46, gripFront: 1.03, gripRear: 0.83, driftMaxDeg: 37, rotation: 1.25, throttleRearLoss: 0.4, gravelMul: 0.98, brakeForce: 9600, handbrakeForce: 5000,
+      comOffsetY: -0.14, comShiftX: -0.22, dims: { hx: 1.82, hy: 0.29, hz: 0.83 }, track: 0.79,
+      price: 2900,
+      perk: { name: 'Cornering flow', text: 'The longer and cleaner you hold a drift, the faster nitro fills.', flow: 1.9, driftNitro: 1.1, nitroTank: 1.1, nitroPower: 1.2, armour: 0.8, launch: 1, launchBelow: 0, offroad: 1, draft: 1 },
+      feel: { spin: 0.72, lift: 0.08, gasTurn: -0.04, hang: 15, align: 0.35, turnIn: 1.12, settle: 0.5, transfer: 0.1, cap: 0.97, capOn: { tarmac: 1.015, sand: 1.02, dirt: 0.98, mud: 0.96, snow: 0.96, ice: 0.96 }, ground: { tarmac: 1.04, dirt: 0.96, mud: 0.96, snow: 0.94, ice: 0.92 } },
+      personality: 'Light, sharp, always ready to step out',
+    },
     ferro: {
       name: 'Vesper Ferro', layout: 'MR', drive: 'RWD',
       engine: 'charged', steer: 1.16, engineBrake: 1.1, spring: 1.26, damper: 1.1, lean: 0.72, driftAngle: 1.06, driftGrip: 1.0, massKg: 1000, engineForce: 3300, vmax: 71.6,
@@ -324,6 +363,19 @@ export const CONFIG = {
       price: 3400,
       perk: { name: 'Hot nitro', text: 'Nitro kicks 45% harder.', nitroPower: 1.45, armour: 1, driftNitro: 1, nitroTank: 1, launch: 1, launchBelow: 0, offroad: 1, draft: 1 },
       personality: 'Instant power, loose on gravel',
+    },
+    /** Low-range four-wheel drive under a ladder frame: slow to turn, slow to start, does not care what it drives on. */
+    titan: {
+      name: 'Calloway Titan', layout: 'FR', drive: '4WD',
+      engine: 'v8', steer: 0.9, engineBrake: 1.35, spring: 0.72, damper: 0.95, lean: 1.6, driftAngle: 0.8, driftGrip: 0.96, massKg: 1680, engineForce: 4750, vmax: 71.6,
+      turbo: false, supercharged: false, lagS: 0, lagMin: 1, wheelX: 1.38, eraMul: 2,
+      baseGrip: 1.54, gripFront: 0.96, gripRear: 1.0, driftMaxDeg: 11, rotation: 0.95, throttleRearLoss: 0.12, gravelMul: 1.03, brakeForce: 16800, handbrakeForce: 8200,
+      comOffsetY: -0.24, comShiftX: 0, dims: { hx: 2.14, hy: 0.34, hz: 0.87 }, track: 0.87,
+      price: 4000,
+      perk: { name: 'All-terrain dominance', text: 'More grip and a steadier car on dirt, gravel and off the road.', loose: 1.08, steady: 1.5, offroad: 1.06, armour: 1.36, driftNitro: 1, nitroTank: 1, nitroPower: 1, launch: 1, launchBelow: 0, draft: 1 },
+      feel: { lift: -0.02, gasTurn: 0, turnIn: 0.9, heftS: 0.07, settle: 1.1, align: 1.05, transfer: 0.05, gasS: 0.25, cap: 0.86, capOn: { gravel: 1.1, dirt: 1.2, loose: 1.21, sand: 1.28, mud: 1.22, snow: 1.13, ice: 1.06 }, soft: 0.35, ground: { tarmac: 0.9, gravel: 1.1, loose: 1.28, dirt: 1.24, sand: 1.34, mud: 1.4, snow: 1.03, ice: 1 } },
+      wheels: { r: 0.46, w: 0.34, arch: 0.54, lift: 0.12, rim: 0.84 },
+      personality: 'Heavy, unhurried, unstoppable off the tarmac',
     },
     blitz: {
       name: 'Kessler Blitz', layout: 'FR', drive: 'AWD',
@@ -335,6 +387,19 @@ export const CONFIG = {
       perk: { name: 'Launch', text: 'Rockets off the line and out of slow corners.', launch: 1.35, launchBelow: 17, armour: 1, driftNitro: 1, nitroTank: 1, nitroPower: 1, offroad: 1, draft: 1 },
       personality: 'Huge grip, understeer',
     },
+    /** All-wheel drive for traction: planted, pushes wide when you throw it in, drags itself out on the gas. */
+    sturm: {
+      name: 'Falken Sturm', layout: 'FR', drive: 'AWD',
+      engine: 'turbo', steer: 0.98, engineBrake: 1.0, spring: 1.16, damper: 1.08, lean: 1.0, driftAngle: 0.92, driftGrip: 1.06, massKg: 1140, engineForce: 3780, vmax: 71.8,
+      turbo: true, supercharged: false, lagS: 0.4, lagMin: 0.6, wheelX: 1.24, eraMul: 2.25,
+      baseGrip: 1.67, gripFront: 0.97, gripRear: 1.0, driftMaxDeg: 16, rotation: 0.9, throttleRearLoss: 0.1, gravelMul: 1.03, brakeForce: 11800, handbrakeForce: 5800,
+      comOffsetY: -0.11, comShiftX: 0, dims: { hx: 1.96, hy: 0.32, hz: 0.87 }, track: 0.85,
+      price: 5200,
+      perk: { name: 'Rally control', text: 'Grips and steers better on gravel, dirt, sand and snow.', loose: 1.04, steady: 1.35, armour: 1.3, driftNitro: 1, nitroTank: 1, nitroPower: 1, launch: 1.1, launchBelow: 17, offroad: 1.04, draft: 1 },
+      feel: { lift: -0.12, gasTurn: 0.05, align: 1.25, turnIn: 0.95, settle: 1.2, transfer: 0.06, gasS: 0.06, cap: 0.95, capOn: { gravel: 1.045, dirt: 1.045, mud: 1.03, snow: 1.02, ice: 1.02 }, soft: 0.8, ground: { tarmac: 0.97, gravel: 1.03, dirt: 1.05, loose: 0.97, sand: 0.95, snow: 1.07, ice: 1.07 } },
+      wheels: { r: 0.36, w: 0.29, arch: 0.42, lift: 0, rim: 1 },
+      personality: 'Planted and strong, pushes wide if you rush it',
+    },
     zero: {
       name: 'Marceau Zero', layout: 'MR', drive: 'AWD',
       engine: 'turbo', steer: 1.2, engineBrake: 0.95, spring: 1.32, damper: 1.12, lean: 0.7, driftAngle: 1.0, driftGrip: 1.08, massKg: 950, engineForce: 3600, vmax: 75.6,
@@ -344,6 +409,18 @@ export const CONFIG = {
       price: 6000,
       perk: { name: 'All-terrain', text: 'Keeps its grip off the road.', offroad: 1.22, armour: 1, driftNitro: 1, nitroTank: 1, nitroPower: 1, launch: 1, launchBelow: 0, draft: 1 },
       personality: 'Agile all-rounder',
+    },
+    /** All-wheel drive tuned to be even: does what you ask, everywhere, and jumps when the nitro lights. */
+    tempest: {
+      name: 'Kessler Tempest', layout: 'FR', drive: 'AWD',
+      engine: 'turbo', steer: 1.12, engineBrake: 0.95, spring: 1.2, damper: 1.1, lean: 0.88, driftAngle: 1.02, driftGrip: 1.06, massKg: 1160, engineForce: 3760, vmax: 74.6,
+      turbo: true, supercharged: false, lagS: 0.4, lagMin: 0.62, wheelX: 1.32, eraMul: 2.6,
+      baseGrip: 1.66, gripFront: 1.01, gripRear: 0.95, driftMaxDeg: 23, rotation: 0.98, throttleRearLoss: 0.2, gravelMul: 1.0, brakeForce: 11800, handbrakeForce: 5900,
+      comOffsetY: -0.11, comShiftX: 0, dims: { hx: 2.08, hy: 0.32, hz: 0.85 }, track: 0.82,
+      price: 7000,
+      perk: { name: 'Turbo response', text: 'Lighting the nitro wakes the turbo: full push at once.', nitroRise: 0.3, surge: 1.45, nitroPower: 1.12, nitroTank: 1.1, armour: 1.25, driftNitro: 1, launch: 1, launchBelow: 0, offroad: 1, draft: 1 },
+      feel: { lift: 0.01, gasTurn: 0.03, hang: 3, align: 1, turnIn: 1.12, transfer: 0.08, gasS: 0.03, cap: 1.02, capOn: { loose: 0.985, sand: 0.985, mud: 0.97, snow: 0.97, ice: 0.97 }, ground: { tarmac: 1.02 } },
+      personality: 'Quick to answer, good at everything',
     },
     kaze: {
       name: 'Hoshi Kaze', layout: 'FR', drive: 'AWD',
@@ -375,7 +452,6 @@ export const CONFIG = {
     rpmAfterShift: 0.55,
   },
   drivetrain: {
-    awdFrontShare: 0.4,
     gears: 5,
     /** Torque from idle to the red line (6 points), by engine. */
     torque: {
@@ -1089,6 +1165,9 @@ export const CONFIG = {
     brakeUse: 0.92, // share of the brakes a plan counts on
     steerGrip: 1.45, // front tyre friction assumed when turning a wanted wheel angle into steering
     profileMu: 1.05, // effective lateral mu of a stock car on gravel (calibrated by probe)
+    lateUse: 0.85, // how much of a heavy car's delay (DriveTune.heftS) he steers ahead of
+    transferUse: 0.4, // how much of a car's weight transfer (DriveTune) he expects in a bend...
+    pushUse: 0.2, // ...and of its habit of running wide
     speedGripUse: 1.4, // share of the extra grip at speed (easy.speedGrip) a plan counts on
     capUse: 0.75, // of the hardest cornering an Easy car can do (easy.maxG)
     course: { at: 1.06, capUse: 0.6, power: 2.4, brakePower: 1.5, most: 0.84 }, // written stages: share of maxG at gripUse `at`, and how fast it grows with it
@@ -1142,12 +1221,15 @@ export const CONFIG = {
   },
   /** Rivals that drift (game/ai/driftPilot.ts). */
   aiDrift: {
+    usualDeg: 44, // the angle the numbers below were set for...
+    minScrub: 0.35, // ...and a car whose slides are far shallower than that is driven round on its tyres
     enterR: 72, // a bend begins and ends at this radius (m)
     maxR: 48, // mean radius of a bend worth a slide
     angleDeg: 50, // and how far it turns
     share: 0.92, // of the slide's full pull that he plans with
     entry: 1.2, // comes in this much faster than the slide holds
     tooFast: 1.5,
+    tooFastNew: 1.24, // the newer cars: anything faster is taken on the tyres
     brakeUse: 0.9,
     leadS: 0.16, // flicks this long before the bend
     flickTicks: 14,
@@ -1460,7 +1542,7 @@ export const CONFIG = {
     reviveOncePerSession: true,
     autoRightPenaltyS: 5, // section 7: +5 s in Challenge when auto-righted
     respawnBackM: 10, // AI respawn: back on its line this far behind, at rest
-    rideHeightM: 0.636, // chassis origin above the road surface at rest (measured: all 6 cars 0.635-0.636)
+    rideHeightM: 0.636, // chassis origin above the road surface at rest (measured; bigger wheels and lift on top: carDefs rideHeight)
     wakeLiftM: 0.08, // extra lift when a kinematic car wakes into full physics
     kinSteerK: 9, // kinematic wheels: visual steer = line curvature x this
     teleportM: 5, // a longer move in one frame is a jump, not rolling
@@ -1630,7 +1712,6 @@ export const CONFIG = {
   },
   carModel: {
     bodyBottom: -0.42, // y of the body floor in chassis space (ground is ~-0.63)
-    archR: 0.41, // wheel opening
     archY: -0.27, // wheel hub height at rest (measured suspension length ~0.28)
     archSegs: 18,
     shoulderSegs: 4,
@@ -1648,7 +1729,6 @@ export const CONFIG = {
     springInM: 0.21, // spring sits this far inside the wheel centre
     armInZ: 0.28,
     wheelTopMaxY: -0.17, // hub never rises above this (tyre would cut the hood)
-    wheelWidth: 0.26,
     tyreColor: 0x17151c,
     rimR: 0.69, // rim radius as a share of the tyre's
     trimColor: 0x231c2e,

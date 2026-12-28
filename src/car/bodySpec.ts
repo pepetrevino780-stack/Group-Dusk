@@ -1,12 +1,12 @@
-// The nine bodies, as data: profile, plan, flank section, cabin, faces and arches. All original
+// The thirteen bodies, as data: profile, plan, flank section, cabin, faces and arches. All original
 // shapes in the style of 80s / 90s rally cars. Chassis space, metres: nose +X, floor y = -0.42,
 // ground y = -0.63, wheels at x = +-1.3. No three.js, no DOM, headless-safe.
 import type { CarId } from '../types';
 
 export type Pt = readonly [number, number];
-export type LampKind = 'quad' | 'rect' | 'pods' | 'blade' | 'sleek' | 'stack' | 'works';
-export type TailKind = 'blocks' | 'tower' | 'bar' | 'wrap' | 'rounds' | 'pickup';
-export type BumperKind = 'beam' | 'chin' | 'mould' | 'slim' | 'works';
+export type LampKind = 'quad' | 'rect' | 'pods' | 'blade' | 'sleek' | 'stack' | 'works' | 'squares' | 'broad' | 'slit' | 'raid';
+export type TailKind = 'blocks' | 'tower' | 'bar' | 'wrap' | 'rounds' | 'pickup' | 'ladder' | 'twin' | 'cut' | 'posts';
+export type BumperKind = 'beam' | 'chin' | 'mould' | 'slim' | 'works' | 'own';
 
 export interface BodySpec {
   belt: number;
@@ -90,6 +90,15 @@ export const BODY: Record<CarId, BodySpec> = {
     posts: [[0.42, 0.24, 0.035]], pillarA: 0.055, pillarC: 0.09, rearGlass: [0.16, 0.86], doors4: false,
     arch: { out: 0.045, w: 0.11, n: 4, flat: 0.65, h: 0 }, lamps: 'stack', tail: 'pickup', bumper: 'beam', cladding: 0.09,
   },
+  // Short, low wedge: a visor of glass over the front axle, hips far wider than the nose, tail cut off high.
+  spectra: {
+    belt: 0.2, deck: [[-1.82, 0.27], [-1.74, 0.305], [-1.1, 0.29], [-0.5, 0.2], [0.55, 0.165], [0.95, 0.175], [1.2, 0.165], [1.5, 0.055], [1.82, -0.1]], soft: 0.05,
+    plan: [[-1.82, 0.83], [-1.12, 0.9], [-0.45, 0.82], [0.35, 0.77], [1.12, 0.815], [1.6, 0.76], [1.82, 0.67]], corner: [0.07, 0.14],
+    section: [[-0.42, -0.1], [-0.34, -0.035], [-0.2, 0.004], [-0.06, 0.012], [-0.04, -0.012], [0.1, -0.016], [0.2, -0.04], [0.3, -0.075]], shoulder: 0.05, crown: 0.03, dip: 0.045, hoodHalf: 0.62, noseCut: 0.1, rake: [-0.1, 0.34], bow: [0.02, 0.13],
+    roof: [[0.02, 0.505], [-0.14, 0.52], [-0.4, 0.505]], back: [[0, -1.24], [0.35, -0.98], [0.7, -0.68], [1, -0.44]], zBelt: 0.7, zRoof: 0.46, tuck: 0.05,
+    posts: [[-0.28, -0.22, 0.05]], pillarA: 0.045, pillarC: 0.3, rearGlass: [0.32, 0.92], doors4: false,
+    arch: { out: 0.05, w: 0.15, n: 2.2, flat: 0.3, h: 0.015 }, lamps: 'slit', tail: 'cut', bumper: 'own', cladding: 0.06,
+  },
   // Low wedge, engine behind the seats, raised for gravel.
   ferro: {
     belt: 0.19, deck: [[-1.95, 0.17], [-1.86, 0.215], [-1.2, 0.225], [-0.4, 0.17], [0.7, 0.16], [1.0, 0.185], [1.32, 0.18], [1.62, 0.075], [1.95, -0.1]], soft: 0.06,
@@ -99,6 +108,15 @@ export const BODY: Record<CarId, BodySpec> = {
     posts: [[-0.34, -0.3, 0.05]], pillarA: 0.05, pillarC: 0.22, rearGlass: [0.3, 0.94], doors4: false,
     arch: { out: 0.05, w: 0.12, n: 2.8, flat: 0.5, h: 0 }, lamps: 'blade', tail: 'bar', bumper: 'mould', cladding: 0.09,
   },
+  // Rally-raid pickup: tall flanks, short overhangs, cab far forward, big round openings for big tyres.
+  titan: {
+    belt: 0.42, deck: [[-2.14, 0.42], [-2.06, 0.445], [0.86, 0.43], [1.5, 0.395], [1.98, 0.32], [2.14, 0.25]], soft: 0.045,
+    plan: [[-2.14, 0.8], [-1.5, 0.855], [1.4, 0.85], [1.9, 0.82], [2.14, 0.76]], corner: [0.08, 0.14],
+    section: [[-0.42, -0.06], [-0.32, -0.015], [-0.1, 0], [0.06, 0.006], [0.085, -0.014], [0.2, -0.012], [0.3, 0.002], [0.43, -0.02]], shoulder: 0.05, crown: 0.035, dip: 0, hoodHalf: 0.82, noseCut: 0.1, rake: [0.02, 0.12], bow: [0.02, 0.07],
+    roof: [[0.36, 0.99], [-0.05, 1.01], [-0.5, 0.99]], back: [[0, -0.66], [1, -0.54]], zBelt: 0.775, zRoof: 0.64, tuck: 0.01,
+    posts: [[0.0, -0.04, 0.05]], pillarA: 0.055, pillarC: 0.09, rearGlass: [0.16, 0.86], doors4: false,
+    arch: { out: 0.05, w: 0.15, n: 3, flat: 0.6, h: 0 }, lamps: 'raid', tail: 'posts', bumper: 'own', cladding: 0.14,
+  },
   // Short coupe with boxed arches, deep chin and a rack of lamps.
   blitz: {
     belt: 0.24, deck: [[-2.0, 0.19], [-1.9, 0.235], [-1.3, 0.245], [0.72, 0.24], [1.4, 0.195], [1.9, 0.135], [2.0, 0.09]], soft: 0.03,
@@ -107,6 +125,14 @@ export const BODY: Record<CarId, BodySpec> = {
     posts: [[-0.42, -0.34, 0.07]], pillarA: 0.06, pillarC: 0.13, rearGlass: [0.08, 0.92], doors4: false,
     arch: { out: 0.055, w: 0.17, n: 7, flat: 0.82, h: 0.02 }, lamps: 'rect', tail: 'blocks', bumper: 'chin', cladding: 0.06,
   },
+  // Square-shouldered works coupe: long nose, upright cabin, arches like boxes, a tail built to carry its wing.
+  sturm: {
+    belt: 0.25, deck: [[-1.96, 0.225], [-1.88, 0.27], [-1.2, 0.275], [0.62, 0.255], [1.35, 0.225], [1.86, 0.185], [1.96, 0.14]], soft: 0.025,
+    plan: [[-1.96, 0.84], [-1.4, 0.855], [1.35, 0.85], [1.96, 0.82]], corner: [0.05, 0.06], section: FLAT, shoulder: 0.03, crown: 0.022, dip: 0, hoodHalf: 0.85, noseCut: 0.08, rake: [0.04, 0.03], bow: [0.02, 0.025],
+    roof: [[0.12, 0.7], [-0.3, 0.72], [-0.86, 0.695]], back: [[0, -1.36], [0.5, -1.16], [1, -0.84]], zBelt: 0.77, zRoof: 0.625, tuck: 0.03,
+    posts: [[-0.5, -0.44, 0.09]], pillarA: 0.065, pillarC: 0.2, rearGlass: [0.1, 0.9], doors4: false,
+    arch: { out: 0.075, w: 0.2, n: 9, flat: 0.86, h: 0.03 }, lamps: 'squares', tail: 'ladder', bumper: 'own', cladding: 0.05,
+  },
   // Tiny mid-engined hatch: cab forward, side pods, blistered tail.
   zero: {
     belt: 0.22, deck: [[-1.9, 0.18], [-1.8, 0.225], [0.85, 0.22], [1.3, 0.19], [1.65, 0.11], [1.9, 0.0]], soft: 0.055,
@@ -114,6 +140,15 @@ export const BODY: Record<CarId, BodySpec> = {
     roof: [[0.2, 0.665], [-0.3, 0.69], [-1.12, 0.64]], back: [[0, -1.78], [0.5, -1.55], [1, -1.12]], zBelt: 0.745, zRoof: 0.57, tuck: 0.05,
     posts: [[-0.36, -0.3, 0.08]], pillarA: 0.055, pillarC: 0.3, rearGlass: [0.12, 0.9], doors4: false,
     arch: { out: 0.05, w: 0.14, n: 4.5, flat: 0.7, h: 0 }, lamps: 'rect', tail: 'rounds', bumper: 'mould', cladding: 0.05,
+  },
+  // Nineties turbo saloon, the sharp one: crisp shoulders, broad lamps, blistered arches over four doors.
+  tempest: {
+    belt: 0.25, deck: [[-2.08, 0.2], [-2.0, 0.262], [-1.3, 0.275], [0.84, 0.25], [1.4, 0.215], [1.82, 0.15], [2.08, 0.06]], soft: 0.045,
+    plan: [[-2.08, 0.79], [-1.75, 0.835], [-1.2, 0.845], [1.2, 0.84], [1.8, 0.815], [2.08, 0.74]], corner: [0.1, 0.12],
+    section: [[-0.42, -0.06], [-0.35, -0.02], [-0.22, 0.004], [-0.06, 0.008], [-0.045, -0.006], [0.08, 0.002], [0.13, 0.01], [0.15, -0.008], [0.26, -0.03]], shoulder: 0.045, crown: 0.03, dip: 0, hoodHalf: 0.82, noseCut: 0.14, rake: [0.08, 0.14], bow: [0.05, 0.09],
+    roof: [[0.2, 0.7], [-0.25, 0.73], [-1.0, 0.7]], back: [[0, -1.5], [0.5, -1.32], [1, -0.98]], zBelt: 0.765, zRoof: 0.6, tuck: 0.05,
+    posts: [[-0.32, -0.28, 0.075], [-1.08, -0.98, 0.05]], pillarA: 0.055, pillarC: 0.12, rearGlass: [0.05, 0.93], doors4: true,
+    arch: { out: 0.055, w: 0.15, n: 3.4, flat: 0.62, h: 0.01 }, lamps: 'broad', tail: 'twin', bumper: 'own', cladding: 0,
   },
   // Nineties four-door saloon: smooth nose, big scoop, tall wing.
   kaze: {

@@ -11,7 +11,8 @@ import { KIT_SLOTS, kitOption, sameAsStock } from '../car/kit';
 import { carPrice } from '../game/progression';
 import { nextUpgradeCost, performanceClass, performanceRating, trySpend, nitroPrice } from '../game/economy';
 import { upgradeMultipliers, clampLevel } from '../car/upgrades';
-import { getCarDef } from '../car/carDefs';
+import { getCarDef, type Drive } from '../car/carDefs';
+import { carStats } from '../car/carStats';
 import { defaultSetup } from '../car/setup';
 import { CATALOGUE, addAdProgress, adsToday, buyWithCoins, canClaimFree, claimFree, featuredItems, isFeatured, isOwned, lookWith, priceToday, type ShopCategory, type ShopItem } from '../game/shop';
 import { track } from '../game/analytics';
@@ -96,35 +97,26 @@ export function garage(app: App, tab: GarageTab): Screen {
   };
 }
 
-/** Stat bars, 0..1 across the whole garage (real numbers from CONFIG.cars). */
-function carStats(id: CarId): Array<[string, number]> {
-  const all = [...CAR_IDS, ...(id === SECRET_CAR ? [SECRET_CAR] : [])].map((c) => CONFIG.cars[c]);
-  const c = CONFIG.cars[id];
-  const norm = (f: (x: (typeof all)[number]) => number): number => {
-    const v = all.map(f);
-    const lo = Math.min(...v);
-    const hi = Math.max(...v);
-    return 0.25 + (0.75 * (f(c) - lo)) / Math.max(1e-6, hi - lo);
-  };
-  return [
-    ['TOP SPEED', norm((x) => x.vmax)],
-    ['ACCELERATION', norm((x) => (x.engineForce / x.massKg) * (0.5 + 0.5 * x.lagMin) * x.perk.launch)],
-    ['GRIP', norm((x) => x.baseGrip * (x.gripFront + x.gripRear) * x.gravelMul * x.perk.offroad)],
-    ['DRIFT', norm((x) => x.driftMaxDeg * x.rotation)],
-    ['NITRO', norm((x) => x.perk.nitroTank * x.perk.nitroPower * Math.sqrt(x.perk.driftNitro))],
-    ['TOUGHNESS', norm((x) => x.massKg * x.perk.armour)],
-  ];
-}
+/** What the driven wheels mean at the wheel, in a line. */
+const DRIVE_LINE: Readonly<Record<Drive, string>> = {
+  FWD: 'Front wheels pull. Steady and forgiving.',
+  RWD: 'Rear wheels push. Gas swings the tail out.',
+  AWD: 'All wheels pull. Strong out of every bend.',
+  '4WD': 'Locked for rough ground. Heavy to turn, hard to stop.',
+};
 
 function carsTab(app: App, body: HTMLElement): void {
   const s = app.save.data;
-  const info = h('div', 'car-info', '', body);
+  const info = h('div', 'car-info follow', '', body);
   const showInfo = (id: CarId): void => {
     const c = getCarDef(id).cfg;
     const owned = s.ownedCars.includes(id);
     info.replaceChildren();
     h('b', '', c.name.toUpperCase(), info);
-    h('div', 'small', `${c.drive}${c.turbo ? ' · TURBO' : c.supercharged ? ' · SUPERCHARGED' : ''} · ${c.massKg} KG · ${Math.round(c.vmax * 3.6 * CONFIG.hud.speedShown)} KM/H`, info);
+    const drv = h('div', 'drv-line', '', info);
+    h('span', `drv d-${c.drive.toLowerCase()}`, c.drive, drv);
+    h('span', '', DRIVE_LINE[c.drive], drv);
+    h('div', 'small', `${c.turbo ? 'TURBO · ' : c.supercharged ? 'SUPERCHARGED · ' : ''}${c.massKg.toLocaleString('en-US')} KG · ${Math.round(c.vmax * 3.6 * CONFIG.hud.speedShown)} KM/H`, info);
     const bars = h('div', 'stats', '', info);
     for (const [label, v] of carStats(id)) {
       h('span', 'small', label, bars);
@@ -149,6 +141,7 @@ function carsTab(app: App, body: HTMLElement): void {
         refresh(app, garage(app, 'cars'), false);
       }
     }, { alt: id !== s.selectedCar, cls: id === s.selectedCar ? 'card wide current' : 'card wide' });
+    h('span', `drv d-${getCarDef(id).cfg.drive.toLowerCase()}`, getCarDef(id).cfg.drive, b);
     b.addEventListener('focus', () => showInfo(id));
     if (owned) continue;
     const price = carPrice(id);

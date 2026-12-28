@@ -1167,3 +1167,34 @@ Looks, camera and sound only: the tow (`CONFIG.draft`, `mods.draft`) and the boo
 - **Opening maps**: the first map of a land by medals or by finishing the land before; then each map when the one two places before it is finished. Whatever was open or finished before stays open.
 - All old maps keep their ids, roads and times (`LAYOUT_VERSION` 4).
 - Tests: `tests/maps.test.ts` (ten per land, own names, own roads, tables, pictures), `tests/scenery.test.ts` runs over all 80.
+
+## Four new cars and real drivetrains (28 Dec; requested by the owner)
+- **Falken Sturm** (AWD), **Kessler Tempest** (AWD), **Vesper Spectra** (RWD), **Calloway Titan** (4WD, the first
+  with that drive). For sale between the Mule and the Kaze (2,900 to 7,000), so prices still rise along the list.
+  The secret car is not one of them and was not touched.
+- **One set of physics, one table.** `CONFIG.drives` holds what each kind of drive does (front share, traction,
+  rear hold lost to the gas, nose, power slide); the old hard-coded FWD/RWD/AWD numbers in `vehicle.ts` moved there
+  unchanged. `CONFIG.feel` is the neutral handling and a car overrides it in `cars.<id>.feel` (types and meaning:
+  `DriveTune` in `carDefs.ts`). New behaviour comes only from these, so a car without `feel` drives as before.
+  - AWD Sturm: `lift` < 0 pushes wide when it is turned in fast without gas; strong traction and exits.
+  - RWD Spectra: `hang` carries the tail out on the gas (angle follows pedal and wheel, comes back when either is let
+    go; `easy.hang`), little traction (`spin`), low `align`/`settle`. No spin-outs with Easy handling.
+  - 4WD Titan: `heftS` = the turn follows the wheel 0.2 s later and runs on that long; `transfer` moves grip between
+    the axles, `gasS` = the pedal takes a moment, `soft` = sand, mud and water hardly slow it.
+  - `ground` / `capOn` = grip and hardest cornering per kind of ground: that is what "at home on snow" means.
+- **Abilities** are in `perk` (`loose`, `steady`, `nitroRise`, `surge`, `flow`; `carDefs.ts` Perk). They work in Easy
+  and Sport and for rivals.
+- **The nine cars before them are bit for bit the same.** `tests/helpers/oldCars.json` was recorded before the change
+  (11 s of driving on 5 grounds in both handlings, and all model points); `tests/newCars.test.ts` compares. After a
+  wanted change: `OUT=tests/helpers/oldCars.json npm run probe -- oldcars`.
+- **Wheels per car** (`cars.<id>.wheels`, default `CONFIG.wheels`): tyre radius and width, opening, lift, rim share.
+  `wheelRoom()` gives the model builder the hub and arch, `rideHeight()` the height for rivals placed by hand.
+- **Rivals** in the new cars keep the drivetrain, handling and ability of the car they sit in (`defFor`), with the
+  engine, weight, tyres and brakes of the player as before. Rivals in the first nine cars still copy the player's
+  drive. Slides: a car that stays shallow enters slower; the Titan is not slid at all; no Titan on asphalt races.
+- **Stat bars** moved to `carStats.ts` and are scaled by the first eight cars, so theirs did not move.
+- Tools: `probe -- drives` (same moves on every ground), `probe -- tour` (every car over 16 races, same driver),
+  `probe -- npc` (a rival in every body), `probe -- grounds` (what the roads of each land are made of).
+- Models: `carExtras.ts` (own wings, lamp pods, hood vents, the truck's armour and bed). Original designs; the
+  owner's pictures were a direction, not a template.
+- "Falken" is also a real tyre brand that is active in motorsport. The owner chose the name; tell him before launch.

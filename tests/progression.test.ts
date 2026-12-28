@@ -177,9 +177,10 @@ describe('daily', () => {
 
   it('car of the day rotates through every car', () => {
     const seen = new Set<CarId>();
-    for (let d = 1; d <= CAR_IDS.length; d++) seen.add(dailyCar(`2026-12-0${d}`));
+    const day = (n: number): string => `2026-12-${String(n).padStart(2, '0')}`;
+    for (let d = 1; d <= CAR_IDS.length; d++) seen.add(dailyCar(day(d)));
     expect(seen.size).toBe(CAR_IDS.length);
-    expect(dailyCar(`2026-12-0${CAR_IDS.length + 1}`)).toBe(dailyCar('2026-12-01'));
+    expect(dailyCar(day(CAR_IDS.length + 1))).toBe(dailyCar(day(1)));
   });
 
   it('daily stages generate deterministically', () => {
