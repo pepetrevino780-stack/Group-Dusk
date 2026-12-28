@@ -1179,7 +1179,8 @@ Looks, camera and sound only: the tow (`CONFIG.draft`, `mods.draft`) and the boo
   - AWD Sturm: `lift` < 0 pushes wide when it is turned in fast without gas; strong traction and exits.
   - RWD Spectra: `hang` carries the tail out on the gas (angle follows pedal and wheel, comes back when either is let
     go; `easy.hang`), little traction (`spin`), low `align`/`settle`. No spin-outs with Easy handling.
-  - 4WD Titan: `heftS` = the turn follows the wheel 0.2 s later and runs on that long; `transfer` moves grip between
+  - 4WD Titan: `heftS` = the turn follows the wheel a moment later and runs on as long (0.07 s: at 0.2 s nobody could
+    drive it with keys, tests/helpers/keyboard.ts); `transfer` moves grip between
     the axles, `gasS` = the pedal takes a moment, `soft` = sand, mud and water hardly slow it.
   - `ground` / `capOn` = grip and hardest cornering per kind of ground: that is what "at home on snow" means.
 - **Abilities** are in `perk` (`loose`, `steady`, `nitroRise`, `surge`, `flow`; `carDefs.ts` Perk). They work in Easy
