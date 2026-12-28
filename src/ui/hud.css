@@ -63,7 +63,10 @@
 @keyframes callout { 0% { opacity: 0; transform: translate(-50%, -20%) scale(0.7); } 12% { opacity: 1; transform: translate(-50%, -50%) scale(1.12); } 22% { transform: translate(-50%, -50%) scale(1); } 75% { opacity: 1; } 100% { opacity: 0; transform: translate(-50%, -90%) scale(1); } }
 .hud .draft { position: absolute; left: 50%; bottom: 16%; transform: translateX(-50%) skewX(-10deg); font-size: 1.1em; letter-spacing: 0.18em; color: #2de2e6; text-shadow: 3px 3px 0 #1a1030; opacity: 0; transition: opacity 0.2s; }
 .hud .draft.on { opacity: 1; }
-.hud .catch { position: absolute; left: 50%; bottom: 21%; transform: translateX(-50%) skewX(-10deg); font-size: 1em; letter-spacing: 0.14em; color: #ffd166; text-shadow: 3px 3px 0 #1a1030; opacity: 0; transition: opacity 0.3s; }
+.hud .draft .bar { height: 6px; margin-top: 4px; background: #1a1030cc; border: 1px solid #2de2e688; overflow: hidden; }
+.hud .draft .bar i { display: block; height: 100%; background: linear-gradient(90deg, #1690a0, #2de2e6 60%, #f2ffff); transform-origin: 0 50%; transform: scaleX(0); }
+.hud .draft.full { color: #f2ffff; text-shadow: 3px 3px 0 #1a1030, 0 0 12px #2de2e6; } .hud .draft.full .bar { border-color: #f2ffff; box-shadow: 0 0 10px #2de2e6; }
+.hud .catch { position: absolute; left: 50%; bottom: 24.5%; transform: translateX(-50%) skewX(-10deg); font-size: 1em; letter-spacing: 0.14em; color: #ffd166; text-shadow: 3px 3px 0 #1a1030; opacity: 0; transition: opacity 0.3s; }
 .hud .catch.on { opacity: 1; }
 .hud .dmg { position: absolute; left: max(14px, env(safe-area-inset-left)); bottom: max(14px, env(safe-area-inset-bottom)); padding: 8px 10px; display: flex; align-items: center; gap: 10px; opacity: 0.8; }
 .hud .dmg.hurt { opacity: 1; }

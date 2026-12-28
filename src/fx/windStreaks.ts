@@ -30,12 +30,16 @@ const frag = /* glsl */ `
 uniform vec3 uColor; varying float vA;
 void main() { gl_FragColor = vec4(uColor, vA); }`;
 
+const warm = new THREE.Color(W.color);
+const cold = new THREE.Color(CONFIG.draftFx.cool);
+
 export class WindStreaks {
   readonly mesh: THREE.Mesh;
   private readonly geo = new THREE.BufferGeometry();
   private readonly mat: THREE.ShaderMaterial;
   private readonly cam = new THREE.Vector3();
   private readonly vel = new THREE.Vector3();
+  private readonly tint = new THREE.Color(W.color);
   private amount = 0;
 
   constructor(scene: THREE.Scene, density: number) {
@@ -72,7 +76,7 @@ export class WindStreaks {
         uBox: { value: new THREE.Vector3(W.boxM, W.boxHighM, W.boxM) },
         uWidth: { value: W.widthM },
         uStretch: { value: W.stretchS },
-        uColor: { value: new THREE.Color(W.color) },
+        uColor: { value: this.tint },
       },
     });
     this.mesh = new THREE.Mesh(this.geo, this.mat);
@@ -82,8 +86,8 @@ export class WindStreaks {
     scene.add(this.mesh);
   }
 
-  /** level 0..1 (speed feel); vel = car velocity (world). */
-  update(dt: number, cam: THREE.Vector3, vel: THREE.Vector3, level: number): void {
+  /** level 0..1 (speed feel); vel = car velocity (world); tow = slipstream 0..1. */
+  update(dt: number, cam: THREE.Vector3, vel: THREE.Vector3, level: number, tow = 0): void {
     this.amount += (level - this.amount) * (1 - Math.exp(-W.damp * dt));
     this.mesh.visible = this.amount > 0.01;
     if (!this.mesh.visible) return;
@@ -91,6 +95,7 @@ export class WindStreaks {
     this.vel.copy(vel);
     const u = this.mat.uniforms['uAmount'];
     if (u) u.value = this.amount * W.alpha;
+    this.tint.lerpColors(warm, cold, tow); // in a slipstream the air turns to its colour
   }
 
   dispose(): void {
