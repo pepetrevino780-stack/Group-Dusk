@@ -3,15 +3,16 @@ import * as THREE from 'three';
 import { CONFIG } from '../config';
 import type { Opponent } from '../game/ai/opponent';
 import { NitroJets } from './carFx';
+import { slidePuffs } from './driftFx';
 import { Particles } from './particles';
 
 const F = CONFIG.driftFx;
-const _c = new THREE.Color();
 
 export class RivalFx {
   private readonly puffs: Particles;
   private readonly jets = new Map<Opponent, NitroJets>();
   private readonly acc = new Map<Opponent, number>();
+  wet = false;
 
   constructor(scene: THREE.Scene, density: number) {
     this.puffs = new Particles({ max: Math.max(60, Math.round(F.puffMax * 1.4 * density)), drag: 1.8, gravity: -0.5, cel: true });
@@ -33,16 +34,7 @@ export class RivalFx {
         this.acc.set(o, 0);
         continue;
       }
-      let a = (this.acc.get(o) ?? 0) + F.puffPerS * dt;
-      while (a >= 1) {
-        a -= 1;
-        for (const i of [2, 3]) {
-          if (!v.wheelContact[i]) continue;
-          _c.setHex(F.puffColors[v.wheelGround[i] ?? 'gravel']).multiplyScalar(0.86 + rand() * 0.2);
-          this.puffs.emit((v.wheelContactPos[i * 3] ?? 0) + (rand() - 0.5) * 0.35, (v.wheelContactPos[i * 3 + 1] ?? 0) + 0.22, (v.wheelContactPos[i * 3 + 2] ?? 0) + (rand() - 0.5) * 0.35, v.vel.x * 0.22 + (rand() - 0.5) * 1.6, 0.9 + rand() * 1.1, v.vel.z * 0.22 + (rand() - 0.5) * 1.6, 0.55 + rand() * 0.45, 0.75 + rand() * 0.45, _c, 0.62, 1.5);
-        }
-      }
-      this.acc.set(o, a);
+      this.acc.set(o, slidePuffs(this.puffs, v, this.acc.get(o) ?? 0, dt, this.wet));
     }
     this.puffs.update(dt);
   }

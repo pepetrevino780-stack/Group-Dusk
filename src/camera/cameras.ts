@@ -2,7 +2,7 @@
 // Camera updates use real (render) dt, never the physics step.
 import * as THREE from 'three';
 import { COLLISION, CONFIG } from '../config';
-import { bumpNoise } from '../car/bodyMotion';
+import { bumpNoise } from '../core/noise';
 import { RAPIER } from '../core/physics';
 import type { CameraMode } from '../types';
 

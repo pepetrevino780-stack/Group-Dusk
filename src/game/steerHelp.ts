@@ -7,6 +7,7 @@ import { makeRoadHit, type RoadLine } from '../stage/roadIndex';
 import type { SideRoad } from '../stage/sideRoads';
 
 const S = CONFIG.steerHelp;
+const D = CONFIG.drift;
 const _hit = makeRoadHit();
 
 export interface HelpCar {
@@ -83,8 +84,9 @@ export interface BendHelp {
   ease: number;
 }
 
-/** How much too fast this car is for the road under it and just ahead. `curvature` is per road sample. */
-export function bendHelp(road: RoadLine, curvature: Float32Array, sample: number, lateral: number, speed: number, maxYaw: number, steer: number, out: BendHelp): void {
+/** How much too fast this car is for the road under it and just ahead. `curvature` is per road sample.
+ *  sliding: maxYaw is what the slide can do, and only the bend it is in counts. */
+export function bendHelp(road: RoadLine, curvature: Float32Array, sample: number, lateral: number, speed: number, maxYaw: number, steer: number, out: BendHelp, sliding = false): void {
   out.hold = out.ease = 0;
   if (maxYaw <= 0 || speed < S.againstMs[0]) return;
   const n = road.count;
@@ -98,9 +100,39 @@ export function bendHelp(road: RoadLine, curvature: Float32Array, sample: number
   // Curvature + = left, so the outside is on the right (+ lateral); steering + = right.
   const wide = share((lateral * Math.sign(now)) / Math.max(1, (road.width[sample] ?? 8) / 2), S.wide[0], S.wide[1]);
   const from = (p: typeof S.hold | typeof S.ease, k: 0 | 1): number => p[0][k] + (p[1][k] - p[0][k]) * wide;
-  out.ease = Math.max(share(ahead, from(S.ease, 0), from(S.ease, 1)), share(brakingNeed(road, curvature, sample, speed, maxYaw), S.lateMs2[0], S.lateMs2[1]));
+  out.ease = share(ahead, from(S.ease, 0), from(S.ease, 1));
+  if (!sliding) out.ease = Math.max(out.ease, share(brakingNeed(road, curvature, sample, speed, maxYaw), S.lateMs2[0], S.lateMs2[1]));
   // Extra grip only into the bend, never for turning off the road.
   if (Math.abs(steer) < S.idleBelow || steer * now <= 0) out.hold = share(Math.abs(now), from(S.hold, 0), from(S.hold, 1));
+}
+
+export interface SlideRoom {
+  /** 0..1: how tight the bend is that the car slides through (Vehicle.mods.tight). */
+  tight: number;
+  /** Most sideways pull (m/s^2) that does not cut across the inside edge (Vehicle.mods.pullMax). */
+  pullMax: number;
+}
+
+/** The road under a slide turning `dir` (+1 = right), for a car at `lateral` moving (vx, vz). A tight bend takes the
+ *  whole slide, a wide one less of it; and holding the key does not take the car off on the inside. */
+export function slideRoom(road: RoadLine, curvature: Float32Array, sample: number, lateral: number, vx: number, vz: number, dir: number, room: number, out: SlideRoom): void {
+  const n = road.count;
+  const speed = Math.hypot(vx, vz);
+  const wrap = (k: number): number => (road.closed ? ((k % n) + n) % n : Math.max(0, Math.min(n - 1, k)));
+  let k = 0;
+  for (let m = -9; m < speed * 0.9 + 6; m += 3) k = Math.max(k, -(curvature[wrap(sample + Math.round(m / CONFIG.stage.sampleM))] ?? 0) * dir);
+  const [wide, tight] = D.tightR;
+  out.tight = share(k, 1 / wide, 1 / tight);
+  if (room > 1) {
+    out.pullMax = Infinity; // a path leaves here: cutting across is the point
+    return;
+  }
+  const i = wrap(sample);
+  const inward = (vx * (road.right[i * 3] ?? 0) + vz * (road.right[i * 3 + 2] ?? 0)) * dir;
+  const margin = (road.width[i] ?? 8) / 2 - D.insideM - lateral * dir;
+  const T = D.insideS;
+  const here = Math.max(0, -(curvature[wrap(sample + Math.round((speed * T * 0.5) / CONFIG.stage.sampleM))] ?? 0) * dir);
+  out.pullMax = speed * speed * here + (2 * (margin - inward * T)) / (T * T);
 }
 
 /** Moves the car's help toward `want`: quickly on, gently off. */

@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { CONFIG } from '../config';
 import { mulberry32 } from '../core/rng';
-import { bumpNoise } from './bodyMotion';
+import { bumpNoise } from '../core/noise';
 
 const D = CONFIG.dents;
 

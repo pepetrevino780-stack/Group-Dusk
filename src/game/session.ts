@@ -48,7 +48,7 @@ import { GhostCar } from './ghostCar';
 import { MEDAL_RANK, medalFor, ticksToMs } from './medals';
 import { Tutorial, tutorialSteps } from './tutorial';
 import type { Opponent } from './ai/opponent';
-import { bendHelp, crossing, easeHelp, forkRoom, helpedSteer, roadSteer, sideRoadUnder, type BendHelp, type HelpCar } from './steerHelp';
+import { bendHelp, crossing, easeHelp, forkRoom, helpedSteer, roadSteer, sideRoadUnder, slideRoom, type BendHelp, type HelpCar } from './steerHelp';
 import { RIVALS, attitude, lineBefore, lineRoad, loudest, moodOf, type Encounter, type Grudges, type RivalId } from './grudge';
 import { RivalHud } from '../ui/rivalHud';
 import { EGGS } from '../stage/eggs';
@@ -290,6 +290,7 @@ export class RaceSession {
   private lastSteer = 0;
   private readonly velBefore = new THREE.Vector3();
   private readonly bend: BendHelp = { hold: 0, ease: 0 };
+  private readonly slideRoom = { tight: 1, pullMax: Infinity };
   private paused = false;
   private readonly rivalHud: RivalHud;
   private readonly meet: Array<{ i: number; id: RivalId; heat: number; gave: number; took: number; knockT: number; ahead: boolean; passS: number; vx: number; vz: number; ox: number; oz: number }> = [];
@@ -370,7 +371,7 @@ export class RaceSession {
     rc.setBiome(stage.params.def.biome, stage.params.night ?? 0, sky);
     for (let i = 0; i <= this.opponents.length; i++) this.litCars.push({ x: 0, y: -99, z: 0, fx: 1, fz: 0, slope: 0, speed: 0, brake: false, visible: false });
     this.weather = new WeatherFx(rc, stage.params.def.biome, sky, stage.params.night ?? 0, density, stage.visual.roadMats.values(), stage.visual.features.glows, stage.visual.features.roadLights, stage.physics.features.waters, this.litCars.length, deps.settings.reduceMotion);
-    this.dust.wet = this.weather.wet > 0.5;
+    this.dust.wet = this.driftFx.wet = this.rivalFx.wet = this.weather.wet > 0.5;
     stage.visual.setSky((rc.scene.fog as THREE.Fog).color, rc.daylight());
     this.loadGhost();
     this.resetRun();
@@ -740,6 +741,21 @@ export class RaceSession {
     const on = v.easy && this.deps.settings.steerHelp && this.race.running && !g.handbrake && v.driftDir === 0 && v.speed >= CONFIG.steerHelp.minSpeed;
     this.bend.hold = this.bend.ease = 0;
     const steer = on ? this.followRoad(g) : g.steer;
+    // In a slide the steering is all the player's; only what it can hold counts for "too fast".
+    if (v.driftDir !== 0 && v.easy && this.deps.settings.steerHelp) {
+      const p = this.race.progress;
+      const d = this.stage.physics.data;
+      if (p.edge <= 9) bendHelp(d, d.curvature, p.sample, p.hit.lateral, v.speed, v.driftPull / Math.max(6, v.speed) / (1 + CONFIG.steerHelp.holdGrip * v.mods.hold), g.steer, this.bend, true);
+      const w = this.slideRoom;
+      if (p.edge <= 4) slideRoom(d, d.curvature, p.sample, p.hit.lateral, v.vel.x, v.vel.z, v.driftDir, forkRoom(this.stage.physics.sides, p.s, v.driftDir), w);
+      else w.pullMax = Infinity;
+      v.mods.tight += (w.tight - v.mods.tight) * Math.min(1, STEP * 7);
+      v.mods.pullMax = w.pullMax;
+    } else {
+      // A new slide starts from the bend it begins in
+      v.mods.tight = 1;
+      v.mods.pullMax = Infinity;
+    }
     easeHelp(v.mods, this.bend, STEP);
     return steer;
   }
@@ -883,7 +899,7 @@ export class RaceSession {
     const d = this.drift;
     if (!this.race.running && !last) return;
     const off = v.wheelOffroad.filter((x) => x).length >= 3;
-    const r = d.tick(STEP, v.driftDir !== 0 && !last, (Math.abs(v.slideAngle) * 180) / Math.PI, Math.abs(v.speed), off, this.damage.events.maxForce > CONFIG.drift.score.crashN);
+    const r = d.tick(STEP, v.driftDir !== 0 && !last, (Math.abs(v.slideAngle) * 180) / Math.PI, Math.abs(v.speed), off, this.damage.events.maxForce > CONFIG.drift.score.crashN, { dir: v.driftDir, gas: v.throttle > 0.2 || v.boosting });
     const st = this.runStats.stats;
     st.driftPoints = d.total;
     st.driftS = d.seconds;
@@ -1262,7 +1278,7 @@ export class RaceSession {
     this.hud.setCatchUp(this.race.running && v.mods.catchUp > 0.12);
     this.showDamage();
     this.hud.setLimitWarning(this.race.running && this.race.limitEdge > CONFIG.boundary.warnM);
-    this.visual.setBrake((this.gated.brake > 0.05 && v.speed > -0.5) || this.gated.handbrake);
+    this.visual.setBrake((this.gated.brake > 0.05 && !v.reversing) || this.gated.handbrake);
     this.damageVisual.update(alpha);
     for (let i = 0; i < this.opponents.length; i++) {
       const o = this.opponents[i];
@@ -1320,7 +1336,7 @@ export class RaceSession {
     hc.fx = fx / fl;
     hc.fz = fz / fl;
     hc.speed = v.speed;
-    hc.gear = v.gear;
+    hc.gear = v.reversing ? -1 : v.gear; // R only when reverse is in, not when a knock pushes the car back
     hc.rpmNorm = v.rpmNorm;
     this.showDrift(dt);
     this.hud.setTime(this.race.timeMs);
@@ -1496,6 +1512,8 @@ export class RaceSession {
     this.vehicle.mods.catchUp = 0;
     this.vehicle.mods.hold = 0;
     this.vehicle.mods.ease = 0;
+    this.vehicle.mods.tight = 1;
+    this.vehicle.mods.pullMax = Infinity;
     this.leaderU = this.lastS;
     this.camTarget.accel = 0;
     this.camTarget.yawRate = 0;

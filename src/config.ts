@@ -5,7 +5,7 @@ export const CONFIG = {
     step: 1 / 60,
     gravity: -9.81,
     /** Bumped when vehicle/physics behaviour changes; ghosts from older versions are "legacy". */
-    version: 7, // 7: written courses, weather; 6: flat-out tracks, faster cars; 5: gears, grounds, tyre-based drifts, drivetrains; 4: 4: bigger stages, steering help; 3: held drifts; 2: easier handling, nitro, faster reverse
+    version: 8, // 8: driver-held slides, reverse only on request; 7: written courses, weather; 6: flat-out tracks, faster cars; 5: gears, grounds, tyre-based drifts, drivetrains; 4: 4: bigger stages, steering help; 3: held drifts; 2: easier handling, nitro, faster reverse
   },
   loop: {
     maxFrameS: 0.25, // clamp after tab switch (spiral-of-death guard)
@@ -31,6 +31,8 @@ export const CONFIG = {
     engineBrake: 1.9, // m/s^2 off the gas in a middle gear (x car.engineBrake)
     reverseMax: 0.85,
     reverseBelowSpeed: 0.5, // m/s
+    reverseWaitS: 0.22, // the brake has to stay down this long after the car stopped
+    reverseShownMs: -1.2, // rolling backwards this fast steers the other way
     handbrakeRearGripMul: 0.5, // spec value
     dragK: 0.3, // N per (m/s)^2 aerodynamic drag
     rollingResistanceN: 180, // applied as a light brake when coasting
@@ -120,40 +122,76 @@ export const CONFIG = {
     holdUp: 6, // /s
     holdDown: 2.5,
   },
-  /** Drift: handbrake + steering breaks the rear loose (Easy handling). From there the tyres, the gas and
-   *  the driven wheels decide: steering in and gas swing the tail out, opposite lock or lifting brings it
-   *  back, and it runs out by itself when you let go. */
+  /** Drift (Easy handling): handbrake + steering breaks the rear loose. From there the driver sets the angle:
+   *  steering in and gas swing the tail out, opposite lock and lifting bring it back. The angle turns the push
+   *  of the driven wheels into the corner, so slow, tight bends go round tighter than with grip; fast ones do
+   *  not. Formulas in car/drift.ts, applied by Vehicle.holdDrift. */
   drift: {
-    minSpeed: 9.5, // m/s to start...
-    endSpeed: 6, // ...and to keep it going
+    minSpeed: 7.5, // m/s to start...
+    endSpeed: 4.5, // ...and to keep it going
     minSteer: 0.25,
-    /** Slide angle (deg): base, + steering in, + gas. pull: m/s^2 the gas gives back against the scrub. */
-    drive: {
-      RWD: { base: 19, steer: 12, gas: 11, pull: 3.6, wide: 0.16 },
-      AWD: { base: 26, steer: 11, gas: 3, pull: 3.5, wide: 0.08 },
-      FWD: { base: 35, steer: 9, gas: -7, pull: 2.8, wide: 0.12 },
-    },
+    /** Slide angle at full steering: [m/s, deg, m/s, deg]. */
+    angleAt: [13, 48, 42, 26],
     angleHand: 9, // more while the handbrake is held
-    angleMax: 54,
-    rampS: 0.26,
-    scrub: 4.3, // m/s^2 lost to a 35 degree slide (x ground)
-    latShare: 1.05, // sideways pull of the sliding tyres, as a share of their full grip...
-    latMin: 0.22, // ...down to this on opposite lock
-    grip: 0.42, // what is left for the tyres' own sideways hold
-    holdAcc: 9,
-    yawGain: 15,
-    angleGain: 5.2,
-    inS: 0.22, // steering in brings the slide to full in this time
-    neutralS: 0.85, // hands off: it runs out in this time
-    counterS: 0.3, // full opposite lock: in this time
-    liftS: 1, // off the gas
-    endBelow: 0.14, // of the slide left: grip is back
+    angleMax: 64,
+    /** angle: x the table. gas: deg that full gas adds. swing: how fast the tail comes round. counter: how fast
+     *  opposite lock catches it. thrust: share of the grip the driven wheels can push with. lift: angle left
+     *  when the driver comes off the gas. */
+    drive: {
+      RWD: { angle: 1, gas: 6, swing: 1.08, counter: 0.82, thrust: 0.62, lift: 0.55 },
+      AWD: { angle: 0.97, gas: 2, swing: 1, counter: 1, thrust: 0.6, lift: 0.72 },
+      FWD: { angle: 1.04, gas: -5, swing: 0.9, counter: 1.2, thrust: 0.31, lift: 0.95 },
+    },
+    holdMin: 0.36, // of the largest angle, at the lightest steering in
+    /** How fast the angle follows the driver (deg/s). */
+    inRate: 105, // steering in...
+    handRate: 185, // ...with the handbrake
+    easeRate: 60, // steering in less than before
+    neutralRate: 46, // hands off: the car straightens by itself
+    liftRate: 24, // on top, off the gas
+    counterRate: [70, 125], // opposite lock: from, + this at full lock
+    follow: 9, // /s: how softly it settles on the new angle
+    rateGain: 1700, // deg/s^2: the swing builds up, it does not jump
+    /** Sideways pull of the sliding tyres, x their grip: [m/s, x, m/s, x]. */
+    latAt: [15, 1.24, 40, 0.94],
+    latShare: 1.05,
+    latMin: 0.24, // of it left on opposite lock
+    latFlat: 0.55, // of it before the car has turned in...
+    latFullDeg: 24, // ...all of it from this angle
+    latBackDeg: 22, // none while the nose still points this far the other way (swinging over)
+    digDeg: [28, 58], // the driven wheels dig in between these angles (ground: dig)
+    scrub: 4.1, // m/s^2 lost at 35 degrees (x ground)...
+    scrubPow: 1.1, // ...rising a little faster than the angle
+    scrubFast: [23, 0.045], // m/s, + this much per m/s above it: a slide taken too fast slows down
+    scrubEase: 6, // steering help: the bend is too tight even for a slide
+    scrubHand: 2.6, // the locked rear wheels, on top
+    scrubBrake: 8.5, // the brake, x the ground's brake value
+    scrubLift: 1.6, // off the gas
+    wideAngle: 0.74, // steering help: in a wide bend the slide opens this far...
+    widePull: 0.8, // ...and pulls this hard; in full from tightR[1] on
+    tightR: [68, 28], // m
+    insideS: 0.7, // steering help: no more pull than reaches the inside edge in this time...
+    insideM: 1.2, // ...staying this far off it
+    grip: 0.1, // what is left for the tyre model's own sideways hold (the rest is computed here)
+    looseS: 0.11, // the rear lets go over this time...
+    regainS: 0.34, // ...and bites again over this one
+    yawGain: 26,
+    angleGain: 7,
+    endDeg: 4.5, // below this the slide is over
     kickAfterS: [0.7, 1.3, 2.1], // held this long...
     kickS: [0.55, 0.9, 1.3], // ...gives this much shove
     kickEngine: 1.55,
     kickVmax: 1.07,
     score: {
       minS: 0.4, // shorter slides do not count
+      fullDeg: 38, // points x angle / this, up to 1.5
+      wildDeg: 80, // further round than this, or slower than minMs, is a spin and earns nothing...
+      minMs: 5.5,
+      wildS: 0.6, // ...and this much of it spoils the slide
+      smooth: 0.2, // bonus for an angle held steadily
+      restless: [45, 130], // deg/s the angle moves on average: all of the bonus, none
+      exit: 0.2, // bonus for leaving on the gas, on the road...
+      exitKeep: 0.72, // ...with this much of the speed
       ratings: [0.7, 1.3, 2.1, 3.4], // GOOD, GREAT, PERFECT, LEGENDARY
       pointsPerS: 260,
       comboS: 4, // the next drift must start within this time
@@ -168,8 +206,15 @@ export const CONFIG = {
   },
   /** Drift puffs and sparkles (visual only). */
   driftFx: {
-    puffMax: 260, puffPerS: 26, rivalM: 170,
+    puffMax: 220, puffPerS: 17, puffAlpha: 0.5, rivalM: 170,
     puffColors: { loose: 0xe0b890, ice: 0xe4f4ff, gravel: 0xd9b48c, tarmac: 0xe6dcf2, snow: 0xf4f6ff, dirt: 0xb98a62, sand: 0xf0cc98, mud: 0x6a4c3a },
+    /** Per ground: how many, how big, how high, how long. */
+    puff: {
+      tarmac: [1.35, 1, 0.7, 1.3], gravel: [1, 0.8, 1, 0.95], loose: [1.25, 0.9, 1.1, 1], dirt: [1, 0.8, 0.95, 0.9],
+      sand: [1.2, 1, 1.35, 1.1], mud: [0.4, 0.6, 0.8, 0.6], snow: [1.15, 0.8, 1.7, 0.9], ice: [0.55, 0.6, 1.2, 0.7],
+    },
+    spray: [1.1, 0.7, 1.5, 0.55], sprayColor: 0xb4c4de, // the same on a wet road
+    throwOut: 0.5, // share of the tyres' sideways speed the cloud gets
     sparkMax: 120, sparkPerS: 26,
     levels: [0.7, 1.3, 2.1], // s: sparkles start, change colour
     sparkColors: [0x39d98a, 0x2de2e6, 0xffd166],
@@ -208,17 +253,19 @@ export const CONFIG = {
   },
   /** The kinds of ground (types.ts Ground). bite: share of the sideways slip a tyre stops per tick.
    *  grip: x the tyre and surface tables. brake: x brakes. slide: grip left when sliding, falling from the
-   *  first angle to the second (deg). align: how firmly the car tracks. drag: 1/s. */
+   *  first angle to the second (deg). align: how firmly the car tracks. drag: 1/s. Slides: driftAngle x the
+   *  angle, scrub x the speed lost, loosen / regain x how fast the rear lets go and bites again, dig = push
+   *  lost when far sideways, wander = grip that changes from metre to metre. */
   grounds: {
-    tarmac: { base: 'tarmac', grip: 1, bite: 0.34, brake: 1.22, slide: 0.74, slideDeg: [5, 14], align: 1.5, drag: 0, driftAngle: 0.82, scrub: 1.45, rough: 0.15 },
-    gravel: { base: 'gravel', grip: 1, bite: 0.16, brake: 0.92, slide: 0.88, slideDeg: [8, 26], align: 1, drag: 0, driftAngle: 1, scrub: 1, rough: 0.55 },
+    tarmac: { base: 'tarmac', grip: 1, bite: 0.34, brake: 1.22, slide: 0.74, slideDeg: [5, 14], align: 1.5, drag: 0, driftAngle: 0.82, scrub: 1.45, rough: 0.15, loosen: 0.8, regain: 1.45, dig: 0, wander: 0 },
+    gravel: { base: 'gravel', grip: 1, bite: 0.16, brake: 0.92, slide: 0.88, slideDeg: [8, 26], align: 1, drag: 0, driftAngle: 1, scrub: 1, rough: 0.55, loosen: 1, regain: 1, dig: 0, wander: 0 },
     /** Deep, freshly ploughed gravel: soft edges, long slides. */
-    loose: { base: 'gravel', grip: 0.88, bite: 0.125, brake: 0.82, slide: 0.88, slideDeg: [8, 30], align: 0.8, drag: 0.016, driftAngle: 1.1, scrub: 1.05, rough: 0.75 },
-    dirt: { base: 'gravel', grip: 0.94, bite: 0.145, brake: 0.86, slide: 0.88, slideDeg: [8, 28], align: 0.9, drag: 0.004, driftAngle: 1.05, scrub: 0.95, rough: 0.6 },
-    sand: { base: 'gravel', grip: 0.86, bite: 0.12, brake: 0.88, slide: 0.86, slideDeg: [9, 30], align: 0.75, drag: 0.024, driftAngle: 1.08, scrub: 1.15, rough: 0.45 },
-    mud: { base: 'gravel', grip: 0.7, bite: 0.095, brake: 0.6, slide: 0.82, slideDeg: [9, 32], align: 0.55, drag: 0.04, driftAngle: 1.15, scrub: 1.1, rough: 0.8 },
-    ice: { base: 'snow', grip: 0.84, bite: 0.085, brake: 0.52, slide: 0.88, slideDeg: [9, 32], align: 0.55, drag: 0, driftAngle: 1.16, scrub: 0.75, rough: 0.1 },
-    snow: { base: 'snow', grip: 1, bite: 0.1, brake: 0.66, slide: 0.9, slideDeg: [10, 32], align: 0.65, drag: 0.006, driftAngle: 1.12, scrub: 0.85, rough: 0.35 },
+    loose: { base: 'gravel', grip: 0.88, bite: 0.125, brake: 0.82, slide: 0.88, slideDeg: [8, 30], align: 0.8, drag: 0.016, driftAngle: 1.1, scrub: 1.05, rough: 0.75, loosen: 1.06, regain: 0.85, dig: 0.15, wander: 0 },
+    dirt: { base: 'gravel', grip: 0.94, bite: 0.145, brake: 0.86, slide: 0.88, slideDeg: [8, 28], align: 0.9, drag: 0.004, driftAngle: 1.05, scrub: 0.95, rough: 0.6, loosen: 1.02, regain: 0.95, dig: 0, wander: 0 },
+    sand: { base: 'gravel', grip: 0.86, bite: 0.12, brake: 0.88, slide: 0.86, slideDeg: [9, 30], align: 0.75, drag: 0.024, driftAngle: 1.08, scrub: 1.15, rough: 0.45, loosen: 0.92, regain: 0.8, dig: 0.45, wander: 0 },
+    mud: { base: 'gravel', grip: 0.7, bite: 0.095, brake: 0.6, slide: 0.82, slideDeg: [9, 32], align: 0.55, drag: 0.04, driftAngle: 1.15, scrub: 1.1, rough: 0.8, loosen: 1, regain: 0.62, dig: 0.35, wander: 0.13 },
+    ice: { base: 'snow', grip: 0.84, bite: 0.085, brake: 0.52, slide: 0.88, slideDeg: [9, 32], align: 0.55, drag: 0, driftAngle: 1.16, scrub: 0.66, rough: 0.1, loosen: 1.2, regain: 0.5, dig: 0.1, wander: 0 },
+    snow: { base: 'snow', grip: 1, bite: 0.1, brake: 0.66, slide: 0.9, slideDeg: [10, 32], align: 0.65, drag: 0.006, driftAngle: 1.12, scrub: 0.76, rough: 0.35, loosen: 1.12, regain: 0.66, dig: 0.08, wander: 0 },
   },
   /** Surface base friction (multiplies the tyre table); snow/ice is slippery whatever the tyre. */
   surfaceGrip: { gravel: 0.8, tarmac: 1.08, snow: 0.62 },
@@ -519,6 +566,7 @@ export const CONFIG = {
     dustUp: 1.1,
     dustSpread: 1.4,
     dustCarVelShare: 0.25,
+    throwOut: 0.36, // share of a sliding tyre's sideways speed its dust and stones get
     dustAlpha: 0.36,
     dustDrag: 1.6,
     dustGravity: -0.6,
@@ -557,8 +605,8 @@ export const CONFIG = {
     leadK: 0.34,
     leadMax: 0.3,
     leadDamp: 2.6,
-    driftLook: 0.24, // more of the travel direction while sideways
-    driftBack: 0.5,
+    driftLook: 0.35, // more of the travel direction while sideways: the road stays in view at big angles
+    driftBack: 0.7,
     airFromS: 0.18,
     airBack: 1.1,
     airUp: 0.7,

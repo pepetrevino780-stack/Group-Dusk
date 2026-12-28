@@ -926,6 +926,8 @@ rays use membership CAR / filter WORLD.
 
 ## Drift
 
+(The physics of this section were replaced on 27 Dec: see "Slides you hold yourself".)
+
 - Easy handling only (`CONFIG.drift`). Handbrake + steering above 34 km/h starts a held slide
   (`Vehicle.updateDrift` / `holdDrift`): steering sets angle (17-40 deg) and radius, the gas keeps the
   entry speed. Opposite lock, hands off, lifting, braking or a jump ends it; 0.7 / 1.3 / 2.1 s earn a kick.
@@ -1102,3 +1104,31 @@ Report: finishing a race did not fill the pink diamond and did not lead to the n
 - **Straight in**: `app.goTo(id)` / `app.direct(plan)` skip the race card: best tyres for that stage are fitted (not saved), sponsor contracts are rolled and shown on the loading screen. CHANGE CAR on the results opens the race card instead.
 - **By itself**: after `CONFIG.autoNextS` (12 s) the next race starts, unless anything is pressed, scrolled or the mouse is moved. Not after the lesson, a duel, a race that made a new car affordable or left a duel open, nor when coming back from the replay. Settings > NEXT RACE STARTS BY ITSELF.
 - Tests: `tests/progression.test.ts` (all 18 in a row without a medal). Checked in the browser at computer and phone size with finished races: podium, results, next race by itself, retry, change car, replay and back, duel, time attack.
+
+## Slides you hold yourself (27 Dec; requested by the owner)
+
+Brief: more angle, tighter hairpins, speed kept, no surprise reverse, smooth recovery; inside the existing controller, with maps, cars, nitro, camera, controls and scoring kept. The recording it refers to did not arrive, so everything was measured (`npm run probe -- driftlab`, `griplat`).
+
+**What was wrong**, measured before the change:
+- A slide never turned tighter than plain steering (20 m/s on snow: 26 m sliding, 24 m gripping), so there was no reason to slide.
+- 30 degrees took 0.42-0.63 s; the front-wheel car never got there on gravel.
+- Speed: 20 to 15-16 m/s in one full-lock slide on snow at full gas. The slide followed a scripted speed (`driftV`) on top of the tyre model, so two systems braked the car. The steering help also kept braking (6.5 m/s2, 85% of the gas gone) for 0.4 s after the flick.
+- The angle was a fixed table entry x a timer, not something the driver could open and close.
+- Reverse: the brake held in a slide became reverse the tick the car stood still, and a car pushed or spun backwards showed R and *accelerated* backwards on the brake.
+
+**Now** (`car/drift.ts` pure formulas, `Vehicle.updateDrift / holdDrift`, `CONFIG.drift`):
+- **Angle** (`driftAngle`) is the driver's: steering in opens it (105 deg/s, 185 with the handbrake), opposite lock closes it (70-195), hands off 46, less gas = less angle (`lift`, most on RWD). Largest angle by speed (`angleAt`): 48 deg at 13 m/s, 26 at 42, x car, ground, drive.
+- **Forces**, one place only: sliding tyres (`tyrePull`), the driven wheels along the nose (`slideThrust`: the further the car is turned in, the more its own push pulls it round), scrub that rises with the angle and above 23 m/s. The Rapier tyres keep 10% meanwhile, so nothing is counted twice.
+- **`loose`** 0..1: the rear lets go over 0.11 s and bites again over 0.34 s (x ground), and everything of the normal handling fades with it.
+- Slides beat grip below about 25 m/s (90 km/h) and lose above it.
+- **Swing over**: in a slide, steer the other way and tap the handbrake.
+- **Help**: in a slide `bendHelp(..., sliding)` judges by what the slide can hold; it only scrubs a little speed, the steering is never touched.
+- **Reverse** (`reversing`): only by the brake after 0.22 s at a standstill. The brake brakes also when rolling backwards. R in the display = reverse is in.
+- **Grounds**: `loosen`, `regain`, `dig` (sand and mud eat the push far sideways), `wander` (mud: grip changes from metre to metre). **Drives**: `CONFIG.drift.drive`.
+- **Points** (`driftScore.ts`): spins earn nothing, a steady angle +20%, a clean exit +20% (shown as CLEAN EXIT), swinging over banks and chains.
+- **Rivals** plan with the same formulas. Alone on every stage, sliding against gripping (Comet): quicker by up to 6 s on 17 of 22 stages, 0.1-0.2 s slower on one, no bend worth a slide on four; 0 resets. A player who never slides ends up to 3 s further behind on the twistiest snow stages than before.
+- **The corner decides too** (`steerHelp.slideRoom`, only with steering help on): bends wider than about 70 m take 74% of the angle and 80% of the pull, from 28 m on all of it; and the pull never takes the car across the inside edge within 0.7 s, except where a path leaves. Rivals and SPORT are not touched by it.
+- Keyboard stand-in (keys only, 0.18-0.23 s late, `DRIFT=1 npm run probe -- help`), four cars on the ten twistiest stages, 40 runs each way: with slides 11 resets and 53 min 9 s, without 9 resets and 54 min 52 s. Before `slideRoom` it was 28 resets, most of them with the rear-driven cars. The ones left happen while gripping, not in the slide.
+- Physics version 8: older ghosts show as legacy; times, medals and saves stay.
+- Tests A-K of the brief: `tests/slide.test.ts`. SPORT handling still has no held slide; it got the reverse fix.
+

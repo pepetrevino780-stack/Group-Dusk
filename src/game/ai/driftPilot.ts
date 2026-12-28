@@ -7,6 +7,7 @@ import { defFor, mulFor } from '../../car/carDefs';
 import type { Vehicle } from '../../car/vehicle';
 import type { StageData } from '../../stage/stageGen';
 import type { CarSetup, InputState } from '../../types';
+import { fullPull, steerForShare } from '../../car/drift';
 import { groundAt, surfaceAt, type AiPlan } from './aiSetup';
 import type { CarKinematics } from './driver';
 
@@ -23,12 +24,13 @@ export interface DriftZone {
   speed: number;
 }
 
-/** Sideways pull of a full slide of this car on sample i (m/s^2): the same product the vehicle uses. */
-export function slidePull(d: StageData, setup: CarSetup, i: number): number {
+/** Sideways pull of a full slide of this car on sample i at speed v (m/s^2): the same formulas the vehicle uses. */
+export function slidePull(d: StageData, setup: CarSetup, i: number, v: number): number {
   const c = defFor(setup).cfg;
   const s = surfaceAt(d, i);
   const grip = c.baseGrip * mulFor(setup).grip * CONFIG.tyreGrip[setup.tyre][s] * CONFIG.surfaceGrip[s] * CONFIG.grounds[groundAt(d, i)].grip * (s === 'gravel' ? c.gravelMul : 1) * c.gripFront * (d.params.gripMul ?? 1) * CONFIG.easy.grip;
-  return grip * 9.81 * D.latShare * c.driftGrip * (1 - D.drive[c.drive].wide);
+  const mul = mulFor(setup);
+  return fullPull(v, grip, c, (c.engineForce * CONFIG.handling.engineForceScale * mul.engine) / (c.massKg * mul.mass), CONFIG.grounds[groundAt(d, i)]);
 }
 
 /** Bends worth a slide on this line: tight and long enough for the shove at the end. */
@@ -55,8 +57,8 @@ export function findZones(d: StageData, plan: Pick<AiPlan, 'line'>, setup: CarSe
     // Mean radius of the bend: the slide cuts the peaks
     const r = ((j - i) * ds) / Math.max(0.01, angle);
     const mid = Math.floor((i + j) / 2) % L.count;
-    const pull = slidePull(d, setup, mid) * K.share;
-    const speed = Math.sqrt(pull * r);
+    let speed = 18;
+    for (let q = 0; q < 4; q++) speed = Math.sqrt(slidePull(d, setup, mid, speed) * K.share * r);
     if (angle > (K.angleDeg * Math.PI) / 180 && r < K.maxR && speed > D.minSpeed * 1.08 && 1 / tight > r * 0.45) out.push({ from: i, to: j, dir: left ? -1 : 1, speed });
     i = j + 1;
   }
@@ -150,18 +152,7 @@ export class DriftPilot {
     const need = (2 * side * z.dir * sp * sp) / dist; // pull toward the inside that gets him there
     const share = need / Math.max(1, v.driftPull);
     const over = index >= z.to || share < K.outShare;
-    // Steering that gives this pull (inverse of the vehicle's smooth step)
-    let into = -1;
-    if (!over) {
-      const want = Math.max(0, Math.min(1, (share - D.latMin) / (1 - D.latMin)));
-      let [lo, hi] = [0, 1];
-      for (let q = 0; q < 10; q++) {
-        const m = (lo + hi) / 2;
-        if (m * m * (3 - 2 * m) < want) lo = m;
-        else hi = m;
-      }
-      into = Math.max(K.holdSteer, -1 + 1.75 * lo);
-    }
+    const into = over ? -1 : Math.max(K.holdSteer, steerForShare(share));
     out.steer = into * z.dir;
     // More gas runs wider and faster; running wide already means less of it
     out.throttle = over ? 1 : share > K.liftShare ? K.liftGas : 1;

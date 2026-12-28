@@ -363,7 +363,7 @@ export class Hud {
       this.speed.set(String(shown));
     }
     this.unit.set(this.units === 'mph' ? 'MPH' : 'KM/H');
-    const gear = car.speed < -0.5 ? -1 : car.gear;
+    const gear = car.gear;
     if (gear !== this.lastGear) {
       this.lastGear = gear;
       this.gear.set(gear < 0 ? 'R' : String(gear));
