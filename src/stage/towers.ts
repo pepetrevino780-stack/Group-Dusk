@@ -52,7 +52,7 @@ export interface Tower {
 
 const hit = makeRoadHit();
 
-export function placeTowers(g: { t: TerrainData; d: StageData; index: RoadIndex; sides: readonly SideRoad[]; clear: Clear[]; lakes: readonly Lake[] }, rng: Rng, o: TownSpec): Tower[] {
+export function placeTowers(g: { t: TerrainData; d: StageData; index: RoadIndex; sides: readonly SideRoad[]; clear: Clear[]; lakes: readonly Lake[]; dryFrom?: number }, rng: Rng, o: TownSpec): Tower[] {
   const { t, d } = g;
   const out: Tower[] = [];
   const from = freeFrom(t.cell);
@@ -94,7 +94,7 @@ export function placeTowers(g: { t: TerrainData; d: StageData; index: RoadIndex;
         const e = Math.min(g.index.nearest(x, z, 90, hit) ? hit.dist - hit.width / 2 : 90, sideEdge(g.sides, x, z, 60));
         if (e < from + Math.min(r, dep / 2 + 3) + 0.6 || (row > 0 && e < from + r)) continue;
         if (g.clear.some((c) => (row > 1 || !c.soft) && Math.hypot(c.x - x, c.z - z) < c.r + r * 0.8)) continue;
-        if (!free(x, z, r)) continue;
+        if (!free(x, z, r) || (g.dryFrom !== undefined && terrainHeightAt(t, x + rx * r, z + rz * r) < g.dryFrom)) continue;
         const H = o.near[0] + (o.near[1] - o.near[0]) * tall * tall;
         const F = o.far[0] + (o.far[1] - o.far[0]) * tall ** 1.6;
         const h = row === 0 ? H : row === 1 ? (H + F) / 2 : F;

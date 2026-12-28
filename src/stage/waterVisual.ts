@@ -65,8 +65,21 @@ void main() {
   if (uHot > 0.0) {
     // Its own light; plates of crust drift on it, thicker at the banks
     vec3 own = mix(uB, uA, a) * (0.9 + 0.25 * sin(uTime * 1.3 + a * 9.0));
-    float crust = step(1.16 - 0.5 * smoothstep(0.55, 1.0, vFlow.z), tri(at * 0.075 - vec2(0.0, run * 0.45)) * 0.75 + 0.4 * tri(at * 0.21 + vec2(0.3, -run * 0.5)));
-    own = mix(own, uB * 0.12, crust * step(0.9, uHot));
+    // Cells of crust with fire between them; whole plates in some places, open lava in others
+    vec2 q = at * 0.11 - vec2(0.0, run * 0.4) + 0.35 * vec2(tri(at.yx * 0.043), tri(at * 0.051 + 0.2));
+    vec2 g0 = floor(q);
+    float d1 = 9.0; float d2 = 9.0; float id = 0.0;
+    for (int i = -1; i <= 1; i++) for (int j = -1; j <= 1; j++) {
+      vec2 c = g0 + vec2(float(i), float(j));
+      vec2 h = fract(sin(vec2(dot(c, vec2(127.1, 311.7)), dot(c, vec2(269.5, 183.3)))) * 43758.5);
+      float e = length(c + 0.18 + 0.64 * h - q);
+      if (e < d1) { d2 = d1; d1 = e; id = h.x; } else if (e < d2) d2 = e;
+    }
+    float seam = d2 - d1;
+    float cool = 0.1 + 0.32 * tri(at * 0.012 + vec2(uTime * 0.006, 0.3)) + 0.16 * smoothstep(0.5, 1.0, vFlow.z);
+    float plate = step(1.0 - smoothstep(0.0, 0.7, cool) * 1.5 - 0.12, id);
+    float crust = plate * step(0.13, seam);
+    own = mix(own, mix(uB * 0.1, uB * 0.26, step(seam, 0.24)), crust * step(0.9, uHot));
     col = mix(col * uLight, own, uHot);
   } else col *= uLight;
   gl_FragColor = vec4(col, uAlpha);

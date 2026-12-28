@@ -334,8 +334,8 @@ export class RaceSession {
     this.dust.biome = stage.params.def.biome;
     this.smoke = new SmokeFx(rc.scene, density);
     this.carFx = new CarFx(rc.scene);
-    this.driftFx = new DriftFx(rc.scene, CONFIG.quality[deps.settings.quality].treeDensity);
-    this.rivalFx = new RivalFx(rc.scene, CONFIG.quality[deps.settings.quality].treeDensity);
+    this.driftFx = new DriftFx(rc.scene, CONFIG.quality[deps.settings.quality].treeDensity, CONFIG.driftFx.landPuff[stage.params.def.biome]);
+    this.rivalFx = new RivalFx(rc.scene, CONFIG.quality[deps.settings.quality].treeDensity, CONFIG.driftFx.landPuff[stage.params.def.biome]);
     const sky = stage.params.weather ?? 'clear';
     this.ambience2 = CONFIG.weather[sky].fall ? null : new Ambience(rc.scene, stage.params.def.biome, density);
     if (opts.raceLine) this.line = new RaceLine(rc.scene, d, opts.raceLine);
@@ -380,7 +380,7 @@ export class RaceSession {
     this.applySettings(deps.settings);
     rc.setBiome(stage.params.def.biome, stage.params.night ?? 0, sky, skyOf(stage.params.def.id));
     for (let i = 0; i <= this.opponents.length; i++) this.litCars.push({ x: 0, y: -99, z: 0, fx: 1, fz: 0, slope: 0, speed: 0, brake: false, visible: false });
-    this.weather = new WeatherFx(rc, stage.params.def.biome, sky, stage.params.night ?? 0, density, stage.visual.roadMats.values(), stage.visual.features.glows, stage.visual.features.roadLights, stage.physics.features.waters, this.litCars.length, deps.settings.reduceMotion);
+    this.weather = new WeatherFx(rc, stage.params.def.biome, sky, stage.params.night ?? 0, density, stage.visual.roadMats.values(), stage.visual.features.glows, stage.visual.features.roadLights, stage.physics.features.waters, this.litCars.length, deps.settings.reduceMotion, stage.physics.scenery.scene.cloud);
     this.dust.wet = this.driftFx.wet = this.rivalFx.wet = this.weather.wet > 0.5;
     stage.visual.setSky((rc.scene.fog as THREE.Fog).color, rc.daylight());
     this.loadGhost();

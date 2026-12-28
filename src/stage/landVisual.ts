@@ -38,7 +38,7 @@ export class LandVisual {
     const sea = st.scenery.sea;
     if (sea) {
       const m = new THREE.Mesh(seaSheet(sea, st.terrain), (this.seaMat = waterMaterial(def.biome, this.time, 1, 0.05, 0, st.scenery.scene.fluid)));
-      if (this.seaMat.uniforms['uSea']) this.seaMat.uniforms['uSea'].value = 1;
+      if (this.seaMat.uniforms['uSea'] && (this.seaMat.uniforms['uHot']?.value ?? 0) === 0) this.seaMat.uniforms['uSea'].value = 1;
       m.name = 'sea';
       this.own.push(m.geometry, this.seaMat);
       this.group.add(m);

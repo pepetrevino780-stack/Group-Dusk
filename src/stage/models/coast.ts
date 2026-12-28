@@ -8,7 +8,7 @@ import { beam, box, cone, cyl, stone } from '../shapes';
 const WOOD = [0xa8815c, 0x96704c, 0xb8936c];
 const ROCK = [0xb8a488, 0xa08c74, 0xccb89a];
 const GREEN = [0x6aa84a, 0x88c05a, 0x5a9444];
-export const of = (l: readonly number[], q: number): number => l[((q % l.length) + l.length) % l.length] ?? 0xffffff;
+export const of = (l: readonly number[], q: number): number => l[((Math.round(q) % l.length) + l.length) % l.length] ?? 0xffffff;
 const HULL = [0xd8483a, 0x2f7ab0, 0xf0ece0, 0x3a9a86, 0xf0b040, 0x4a5a9a];
 
 /** White tower with red bands on a head of rock; its light turns. */
@@ -80,11 +80,14 @@ export function fishTown(k: Kit, r: number, gy: GroundAt): void {
     const [x, z] = [Math.sin(a) * r * 0.82, -Math.cos(a) * r * 0.34 + (q % 2) * 2.4];
     k.at(x, Math.max(0, gy(x, z)), z, -a * 0.35, () => house(k, { w: 6.4, d: 6.4, floors: 1 + (q % 3 ? 1 : 0), wall: of(C, q), trim: 0xfcf8f0, roof: of([0x8a4a44, 0x5a6480, 0xa8584a], q), shape: q % 4 === 1 ? 'cross' : 'gable', chimney: q % 2 === 0, shutters: 0xfcf8f0, sink: 4, lit: 0.8, ...(q % 4 === 2 ? { shop: 'FISH' as const, awning: 0x2f7ab0 } : {}) }));
   }
-  k.box(0xb8b0a8, r * 1.3, 2.4, 6, 0, -0.6, r * 0.2);
-  for (const [x, l, yaw] of [[-r * 0.42, 16, 2.7], [r * 0.12, 20, 3.1], [r * 0.52, 14, 3.5]] as const) k.at(x, 0, r * 0.26, yaw, () => {
+  // Quay on both ends, piers out over the water, away from the road
+  for (const s of [-1, 1]) k.box(0xb8b0a8, 5, 3.4, r * 0.9, s * r * 0.98, -1.2, -r * 0.1);
+  for (const [x, z, l, yaw] of [[-r * 0.98, r * 0.12, 20, 1.75], [-r * 0.98, -r * 0.34, 16, 1.2], [r * 0.98, r * 0.12, 22, -1.75], [r * 0.98, -r * 0.34, 16, -1.2]] as const) k.at(x, -0.9, z, yaw, () => {
     pier(k, l, 2.2);
-    moored(k, 2.6, -l * 0.5, 1.57, 6, of(HULL, Math.round(x) + 20), { cabin: true });
-    moored(k, -2.6, -l * 0.74, 1.5, 5, of(HULL, Math.round(l)));
+    k.at(0, -0.7, 0, 0, () => {
+      moored(k, 2.8, -l * 0.6, 1.57, 6.4, of(HULL, Math.round(l + z)), { cabin: true });
+      moored(k, -2.8, -l * 0.84, 1.5, 5.4, of(HULL, Math.round(l)), l > 18 ? { sail: 0xfcf8f0 } : {});
+    });
   });
   for (const x of [-0.24, 0.32]) k.at(x * r, 0.6, r * 0.2, 0, () => {
     for (const s of [-1, 1]) k.box(of(WOOD, 0), 0.14, 2.8, 0.14, s * 1.8, 1.4, 0);

@@ -23,6 +23,10 @@ export const PROPS = {
   lampPair: 4, lampNeon: 1.6, carsParked: 7, busStop: 6, billboard: 4.8, vendRow: 3.4, neonShop: 6.4, containers: 6.8, forklift: 3.8, pipeRack: 7, silos: 5.6, smokeStack: 5.6, oldHouse: 6, marketStalls: 6, statueCity: 2.6, treeTubs: 5, palmPlanter: 2.4, subway: 4, scaffold: 6, digger: 5.4, roadWorks: 5, mixer: 4.4, towerRest: 6.4, cityBlock: 7.2, hallSmall: 7.6, truck: 6,
   // under the ground
   crystalsBlue: 4.6, crystalsPink: 4.6, shrooms: 5, dripPair: 4, poolGlow: 4.4, mineProps: 5.4, cartTrack: 5.4, drill: 5, crates: 3.4, metroWagon: 7.4, tilePanel: 6, signalRed: 1.4, brickNiche: 5.4, lavaPool: 4.6, basaltRow: 5, lockers: 5, generator: 4.4, fanWall: 4, pipeStack: 5, grate: 4.4, valves: 3.4, tankBright: 2.6, consoles: 4.6, labWall: 6, caveRocks: 5, caveLamp: 1.6, torchRing: 3.4,
+  // fire
+  lavaCrack: 4.6, steamVent: 4.4, sulfurPool: 4, glassShards: 3.6, charTrunks: 5, lavaBomb: 4, sensorMast: 2.4, labCrates: 4, labHut: 4.4,
+  // savanna
+  termites: 4, boulderPile: 4, hutPair: 6.4, thornFence: 5, clayPots: 3.8, jeepStop: 3.2, lookoutPost: 3.2, grazers: 6, giraffePair: 5, elephantPair: 5.6, aloes: 5, marketStall: 5, baobabOne: 5, rockFin: 5, dryLogs: 4,
   // by the sea
   palmTrio: 5, parasols: 5, boatShore: 4.6, surfRack: 3.4, beachHut: 6.4, netRack: 3.4, crabPots: 3, whiteHouse: 6.4, iceCream: 3.2, seaRocks: 5, lifeguard: 3.4, anchorBit: 2.4, buoys: 3, hedgeFlowers: 5, watchTower: 3.4,
 } as const;
@@ -36,6 +40,7 @@ export const OVERS = {
   flyover: 11, skybridge: 13, monorail: 11.4, signGantry: 9.6, neonArch: 12, pipeBridge: 10.6, oldBridge: 10.5, craneBeam: 11, scaffoldGate: 10,
   timberFrame: 11, concreteRing: 11.6, brickArch: 11.4, crystalArch: 12, dripArch: 11.6, chainBridge: 11.8, pipeCross: 11, steelFrame: 10.4, labRing: 11.8, lavaFall: 12,
   cliffArch: 12, palmGate: 12, sailRope: 10, coastViaduct: 11.6, dockCrane: 11,
+  basaltArch: 12, glassGate: 9, ribArch: 11, pipeGantry: 11, branchGate: 11, redArch: 12, clothLine: 9, treeRoof: 11.4,
 } as const;
 export type OverKind = keyof typeof OVERS;
 
@@ -91,13 +96,16 @@ interface Ground {
   lakes: readonly Lake[];
   /** Level with the road, cut into the rock where needed (caves). */
   flat?: boolean;
+  /** By the sea: nothing below this height. */
+  dryFrom?: number;
 }
 
 const hit = makeRoadHit();
 const edgeAt = (g: Ground, x: number, z: number): number => Math.min(g.index.nearest(x, z, 70, hit) ? hit.dist - hit.width / 2 : 70, sideEdge(g.sides, x, z, 60));
 const wetOrLake = (g: Ground, x: number, z: number, r: number): boolean => {
   const i = hIndex(g.t, Math.round((z - g.t.minZ) / g.t.cell), Math.round((x - g.t.minX) / g.t.cell));
-  return (g.t.wet[i] ?? 0) > 0.35 || g.lakes.some((l) => Math.hypot(x - l.x, z - l.z) < lakeRadius(l, Math.atan2(z - l.z, x - l.x)) + r);
+  if (g.dryFrom !== undefined && (g.t.heights[i] ?? 0) < g.dryFrom) return true;
+  return (g.dryFrom === undefined && (g.t.wet[i] ?? 0) > 0.35) || g.lakes.some((l) => Math.hypot(x - l.x, z - l.z) < lakeRadius(l, Math.atan2(z - l.z, x - l.x)) + r);
 };
 
 /** Point `off` metres beyond the edge of the road at s, seen from the road. */

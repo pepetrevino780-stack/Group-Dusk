@@ -39,6 +39,7 @@ export class DustFx {
   private ground(v: Vehicle, i: number): Kind {
     if (v.water > 0) return 'splash';
     if (this.wet && v.wheelGround[i] !== 'mud' && !v.wheelOffroad[i]) return 'spray';
+    if ((this.biome === 'volcano' || this.biome === 'savanna') && (v.wheelOffroad[i] || v.wheelGround[i] !== 'tarmac')) return this.biome === 'volcano' ? 'ash' : 'redDust';
     if (v.wheelOffroad[i]) return this.biome === 'desert' ? 'desert' : this.biome === 'snow' ? 'deepSnow' : 'grass';
     const g = v.wheelGround[i] ?? 'gravel';
     if (g === 'sand' || (g === 'gravel' && this.biome === 'desert')) return 'desert';

@@ -71,14 +71,17 @@ export function coastOver(k: Kit, kind: string, half: number, feet: readonly [nu
   const rng = k.rng;
   switch (kind) {
     case 'cliffArch':
-      for (let q = 0; q < 25; q++) {
-        const a = Math.PI * (q / 24);
+      // One flat back of grown rock on two thick, uneven legs
+      for (let q = 0; q < 17; q++) {
+        const a = Math.PI * (q / 16);
         const c = Math.cos(a);
-        const s = 2.7 * (1 + 0.6 * Math.abs(c));
-        const y = 15 * Math.max(0, Math.sin(a)) ** 0.55 + (c > 0 ? feet[0] : feet[1]) * Math.abs(c) ** 3;
-        k.add(of(ROCK, q * 3 + (q >> 1)), stone(rng, 0, s * 1.4, s, s * 1.3, 0.14).translate(c * (half + 1.2), y, rng.signed() * 0.6));
-        if (q > 3 && q < 21 && q % 2) k.add(of(GREEN, q), stone(rng, 0, s * 1.2, 0.7, s * 1.2, 0.12).translate(c * (half + 1.2), y + s * 0.9, 0));
+        const s = (2.9 + 2.3 * Math.abs(c) ** 2) * rng.range(0.86, 1.24);
+        const y = 15.6 * Math.max(0, Math.sin(a)) ** 0.42 + (c > 0 ? feet[0] : feet[1]) * Math.abs(c) ** 3;
+        k.add(of(ROCK, q * 3 + (q >> 1)), stone(rng, 0, s * 1.5, s * rng.range(0.85, 1.1), s * 1.45, 0.2).translate(c * (half + 2), y + 0.4, rng.signed() * 1.2));
       }
+      for (const [s, y] of F) for (let q = 0; q < 3; q++) k.add(of(ROCK, q + 1), stone(rng, 0, rng.range(3, 5), rng.range(2.4, 4.6), rng.range(3, 5), 0.22).translate(s * (half + 5 + q * 2.6), y + 0.8, (q - 1) * 4));
+      for (let q = 0; q < 7; q++) k.add(of(GREEN, q), stone(rng, 0, rng.range(3.4, 5.4), 0.9, rng.range(3, 4.4), 0.16).translate((q / 6 - 0.5) * half * 1.7, 18.6 - 2.2 * (q / 3 - 1) ** 2, rng.signed()));
+      for (let q = 0; q < 6; q++) k.add(of(GREEN, q + 1), cone(0.22, rng.range(1.4, 3.4), (rng.float() - 0.5) * half * 1.3, 13.4, 3.4 + rng.float(), 4).rotateX(0));
       break;
     case 'palmGate':
       for (const [s, y] of F) for (const z of [-3, 2]) palm(k, s * (half + 1), z, 15, -s * 0.36, y);

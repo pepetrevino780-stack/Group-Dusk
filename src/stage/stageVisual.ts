@@ -3,7 +3,8 @@
 import * as THREE from 'three';
 import { CONFIG } from '../config';
 import { Rng } from '../core/rng';
-import type { Ground } from '../types';
+import type { Biome, Ground } from '../types';
+import { terrainHeightAt } from './terrain';
 import { FloraVisual } from './floraVisual';
 import { LandVisual } from './landVisual';
 import type { StagePhysics } from './stagePhysics';
@@ -66,7 +67,7 @@ function hex(c: number): string {
 }
 
 /** Gravel/tarmac/snow strip: base colour, darker wheel tracks, seeded specks. */
-function roadTexture(surface: Ground, seed: number, painted: (typeof L.street)[keyof typeof L.street] | undefined): THREE.CanvasTexture {
+function roadTexture(surface: Ground, biome: Biome, seed: number, painted: (typeof L.street)[keyof typeof L.street] | undefined): THREE.CanvasTexture {
   const [w0, h] = L.roadTexPx;
   const w = painted ? w0 * 2 : w0;
   const cv = document.createElement('canvas');
@@ -74,7 +75,7 @@ function roadTexture(surface: Ground, seed: number, painted: (typeof L.street)[k
   cv.height = h;
   const g = cv.getContext('2d');
   if (!g) throw new Error('2D canvas unavailable');
-  const c = painted ?? L.road[surface];
+  const c = painted ?? L.roadOf[biome]?.[surface] ?? L.road[surface];
   g.fillStyle = hex(c.base);
   g.fillRect(0, 0, w, h);
   g.fillStyle = hex(c.track);
@@ -99,6 +100,22 @@ function roadTexture(surface: Ground, seed: number, painted: (typeof L.street)[k
   return t;
 }
 
+/** Rivers, lakes and seas of lava light the ground round them (baked, no lamps). */
+function lavaLight(st: StagePhysics): number[] {
+  const out: number[] = [];
+  const add = (x: number, y: number, z: number, size: number): void => void out.push(x, y + 2, z, size, 1, 0.36, 0.08);
+  const { rivers, lakes, sea } = st.scenery;
+  for (const r of rivers) for (let k = 0; k < r.x.length; k += 3) add(r.x[k] ?? 0, r.y[k] ?? 0, r.z[k] ?? 0, 6);
+  for (const l of lakes) add(l.x, l.y, l.z, 10);
+  for (const w of st.features.waters) add(w.x, w.y, w.z, 7);
+  const t = st.terrain;
+  if (sea) for (let x = t.minX; x < t.minX + t.ncols * t.cell; x += 17) for (let z = t.minZ; z < t.minZ + t.nrows * t.cell; z += 17) {
+    if (terrainHeightAt(t, x, z) > sea.y - 0.5) continue;
+    if ([[26, 0], [-26, 0], [0, 26], [0, -26]].some(([a = 0, b = 0]) => terrainHeightAt(t, x + a, z + b) > sea.y)) add(x, sea.y, z, 8);
+  }
+  return out;
+}
+
 export function buildStageVisual(scene: THREE.Scene, st: StagePhysics, treeDensity: number, treeShadows = true): StageVisual {
   const own = new Owned();
   const group = new THREE.Group();
@@ -111,7 +128,7 @@ export function buildStageVisual(scene: THREE.Scene, st: StagePhysics, treeDensi
   const roadMat = (s: Ground): THREE.MeshStandardMaterial => {
     let m = roadMats.get(s);
     if (!m) {
-      m = own.mat(new THREE.MeshStandardMaterial({ map: own.tex(roadTexture(s, d.params.def.seed, s === 'tarmac' && (biome === 'city' || biome === 'coast' || biome === 'tunnel') ? L.street[biome] : undefined)), vertexColors: true, roughness: s === 'mud' ? 0.42 : 1, metalness: 0 }));
+      m = own.mat(new THREE.MeshStandardMaterial({ map: own.tex(roadTexture(s, biome, d.params.def.seed, s === 'tarmac' && (biome === 'city' || biome === 'coast' || biome === 'tunnel') ? L.street[biome] : undefined)), vertexColors: true, roughness: s === 'mud' ? 0.42 : 1, metalness: 0 }));
       roadMats.set(s, m);
     }
     return m;
@@ -177,6 +194,7 @@ export function buildStageVisual(scene: THREE.Scene, st: StagePhysics, treeDensi
   const features = new FeaturesVisual(group, st, treeShadows);
   features.glows.push(...scenery.glows, ...cave.glows, ...events.glows);
   if (st.scenery.scene.cave) bakeLight(group, features.glows, ['terrain_', 'cave_roof', 'road_'], 0.85);
+  else if (st.scenery.scene.fluid === 'lava' || biome === 'volcano') bakeLight(group, [...features.glows, ...lavaLight(st)], ['terrain_', 'road_'], 0.5);
   else if ((d.params.night ?? 0) >= 0.3) bakeLight(group, features.glows, ['terrain_', 'road_'], 0.4);
   const boundary = new BoundaryVisual(group, buildBoundary(st));
   scene.add(group);

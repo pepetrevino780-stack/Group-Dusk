@@ -13,7 +13,7 @@ const _q = new THREE.Quaternion();
 
 /** Clouds from the sliding rear tyres: as many as the tyres really scrub, thrown to the side they slide to.
  *  On a wet road it is spray, not smoke. Returns what is left of `acc`. */
-export function slidePuffs(p: Particles, v: Vehicle, acc: number, dt: number, wet: boolean): number {
+export function slidePuffs(p: Particles, v: Vehicle, acc: number, dt: number, wet: boolean, tint?: number): number {
   if (v.driftDir === 0 || v.groundedCount === 0) return 0;
   const rand = p.rand;
   const spray = wet && v.wheelGround[2] !== 'mud';
@@ -27,7 +27,7 @@ export function slidePuffs(p: Particles, v: Vehicle, acc: number, dt: number, we
     a -= 1;
     for (const i of [2, 3]) {
       if (!v.wheelContact[i]) continue;
-      _c.setHex(spray ? F.sprayColor : F.puffColors[v.wheelGround[i] ?? 'gravel']).multiplyScalar(0.86 + rand() * 0.2);
+      _c.setHex(spray ? F.sprayColor : tint !== undefined && v.wheelGround[i] !== 'tarmac' ? tint : F.puffColors[v.wheelGround[i] ?? 'gravel']).multiplyScalar(0.86 + rand() * 0.2);
       p.emit(
         (v.wheelContactPos[i * 3] ?? 0) + (rand() - 0.5) * 0.35,
         (v.wheelContactPos[i * 3 + 1] ?? 0) + 0.22,
@@ -55,7 +55,10 @@ export class DriftFx {
   /** Rain: spray instead of smoke and dust. */
   wet = false;
 
-  constructor(scene: THREE.Scene, density: number) {
+  private readonly tint: number | undefined;
+
+  constructor(scene: THREE.Scene, density: number, tint?: number) {
+    this.tint = tint;
     this.puffs = new Particles({ max: Math.max(40, Math.round(F.puffMax * density)), drag: 1.8, gravity: -0.5, cel: true });
     this.sparks = new Particles({ max: Math.max(24, Math.round(F.sparkMax * density)), drag: 1.2, gravity: 3.5, additive: true });
     scene.add(this.puffs.points, this.sparks.points);
@@ -67,7 +70,7 @@ export class DriftFx {
     this.burstS = v.kickS > 0 ? this.burstS + dt : 0;
     const rand = this.puffs.rand;
     const at = (i: number): readonly [number, number, number] => [v.wheelContactPos[i * 3] ?? 0, v.wheelContactPos[i * 3 + 1] ?? 0, v.wheelContactPos[i * 3 + 2] ?? 0];
-    this.puffAcc = slidePuffs(this.puffs, v, this.puffAcc, dt, this.wet);
+    this.puffAcc = slidePuffs(this.puffs, v, this.puffAcc, dt, this.wet, this.tint);
     if ((on && level > 0) || (v.kickS > 0 && this.burstS < 0.25)) {
       this.sparkAcc += F.sparkPerS * (on ? 0.5 + level * 0.5 : 3) * dt;
       while (this.sparkAcc >= 1) {

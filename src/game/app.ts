@@ -565,7 +565,7 @@ export class App {
     const q = CONFIG.quality[this.settings.quality];
     const visual = buildStageVisual(this.rc.scene, physics, q.treeDensity, q.treeShadows);
     const sea = physics.scenery.sea;
-    this.rc.backdrop.build(skylineOf(p.def.id, p.def.biome), p.def.biome, p.def.seed, sea?.dir !== undefined ? Math.atan2(sea.dz, sea.dx) : null);
+    this.rc.backdrop.build(skylineOf(p.def.id, p.def.biome), p.def.biome, p.def.seed, sea?.dir !== undefined ? Math.atan2(sea.dz, sea.dx) : null, sea?.round === true, ((physics.scenery.scene.peakAt ?? 0) * Math.PI) / 180);
     this.stage = {
       params: p,
       physics,

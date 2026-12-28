@@ -14,7 +14,7 @@ export class AirVisual {
     this.group.name = 'air';
     const def = st.data.params.def;
     const rng = new Rng((def.seed ^ 0xa1f0) >>> 0);
-    const wild = ['storm', 'blizzard', 'sandstorm', 'fog'].includes(st.data.params.weather ?? '');
+    const wild = ['storm', 'blizzard', 'sandstorm', 'fog', 'ashfall'].includes(st.data.params.weather ?? '');
     if (!wild && !st.scenery.scene.cave) this.birds(st, rng, def.biome === 'snow' ? 1 : 3);
     if (def.biome === 'desert') this.devils(st, rng);
     if (def.biome === 'snow') this.spindrift(st, rng);

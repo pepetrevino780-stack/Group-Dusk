@@ -14,7 +14,10 @@ export class RivalFx {
   private readonly acc = new Map<Opponent, number>();
   wet = false;
 
-  constructor(scene: THREE.Scene, density: number) {
+  private readonly tint: number | undefined;
+
+  constructor(scene: THREE.Scene, density: number, tint?: number) {
+    this.tint = tint;
     this.puffs = new Particles({ max: Math.max(60, Math.round(F.puffMax * 1.4 * density)), drag: 1.8, gravity: -0.5, cel: true });
     scene.add(this.puffs.points);
   }
@@ -34,7 +37,7 @@ export class RivalFx {
         this.acc.set(o, 0);
         continue;
       }
-      this.acc.set(o, slidePuffs(this.puffs, v, this.acc.get(o) ?? 0, dt, this.wet));
+      this.acc.set(o, slidePuffs(this.puffs, v, this.acc.get(o) ?? 0, dt, this.wet, this.tint));
     }
     this.puffs.update(dt);
   }

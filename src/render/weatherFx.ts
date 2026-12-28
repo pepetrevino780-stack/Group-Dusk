@@ -157,7 +157,7 @@ export class WeatherFx {
   private flashAge = 9;
   private readonly calm: boolean;
 
-  constructor(rc: RenderContext, biome: Biome, weather: WeatherId, night: number, density: number, roadMats: Iterable<THREE.MeshStandardMaterial>, glows: readonly number[], roadLights: readonly number[], waters: readonly Water[], cars: number, reduceMotion: boolean) {
+  constructor(rc: RenderContext, biome: Biome, weather: WeatherId, night: number, density: number, roadMats: Iterable<THREE.MeshStandardMaterial>, glows: readonly number[], roadLights: readonly number[], waters: readonly Water[], cars: number, reduceMotion: boolean, cloud?: number) {
     this.rc = rc;
     this.biome = biome;
     this.calm = reduceMotion;
@@ -172,7 +172,7 @@ export class WeatherFx {
     if (L.wet > 0) for (const m of mats) wetMaterial(m, this.uniforms, this.lampSlots);
     this.far.renderOrder = -1;
     if (L.fall) this.fallObj = this.precipitation(L.fall, density);
-    if (L.clouds > 0) this.clouds(L.clouds, L.cloud, night);
+    if (L.clouds > 0) this.clouds(L.clouds, weather === 'clear' ? (cloud ?? L.cloud) : L.cloud, night);
     if (L.stars > 0) this.stars(density);
     if (L.aurora > 0) this.aurora();
     if (L.lightning && !this.calm) this.bolt = this.makeBolt();

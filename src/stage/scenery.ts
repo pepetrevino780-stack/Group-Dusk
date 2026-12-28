@@ -9,7 +9,7 @@ import { placeTowers, type Tower, type TownSpec } from './towers';
 import { placeOvers, placeProps, type Over, type PlacedOver, type PlacedProp, type Section } from './wayside';
 import type { Biome } from '../types';
 import type { Features } from './features';
-import { buildOuter, carveRivers, digLake, freeFrom, lakeRadius, makeSea, seaward, shapeLand, stampPad, type Lake, type Land, type LandBase, type OuterLand, type River, type Sea, type SeaSpec } from './land';
+import { buildOuter, carveRivers, digLake, freeFrom, hasShore, lakeRadius, makeSea, seaward, shapeLand, stampPad, type Lake, type Land, type LandBase, type OuterLand, type River, type Sea, type SeaSpec } from './land';
 import { makeRoadHit, type RoadIndex } from './roadIndex';
 import { sightM } from './sight';
 import type { SideRoad } from './sideRoads';
@@ -25,6 +25,8 @@ export type MarkKind =
   | 'skyTower' | 'plazaCity' | 'wheelBig' | 'factory' | 'gasWorks' | 'site' | 'docks' | 'theatre' | 'parkingDeck' | 'oldSquare' | 'carLot'
   | 'crystalGiant' | 'crystalPinkGiant' | 'shroomGrove' | 'hoist' | 'platform' | 'deadStation' | 'blastDoor' | 'dripstone' | 'outfall' | 'abyssPillar' | 'labDome' | 'reactor'
   | 'lighthouse' | 'fishTown' | 'stiltHuts' | 'resort' | 'seaArch' | 'wreck' | 'beachClub' | 'seaFort' | 'sailBoats'
+  | 'fireCone' | 'lavaCliff' | 'obsidianCrown' | 'outpost' | 'basaltSteps' | 'ventField' | 'drillRig'
+  | 'baobabGiant' | 'hutVillage' | 'elephantRock' | 'waterhole' | 'elephants' | 'giraffes' | 'safariCamp' | 'greatArch' | 'kopjeCrown' | 'balloons' | 'marketPlace'
   | 'lodge' | 'alpine' | 'icefall' | 'igloos' | 'chapel' | 'glacier' | 'beacon' | 'ship' | 'huts' | 'skijump' | 'gondola' | 'lake';
 
 interface MarkSpec {
@@ -118,8 +120,26 @@ export const MARKS: Readonly<Record<MarkKind, MarkSpec>> = {
   abyssPillar: { r: 14, blend: 4, far: 26, free: true },
   labDome: { r: 20, blend: 6, far: 8 },
   reactor: { r: 17, blend: 6, far: 8 },
+  fireCone: { r: 34, blend: 14, far: 24 },
+  lavaCliff: { r: 22, blend: 10, far: 12 },
+  obsidianCrown: { r: 15, blend: 8, far: 10 },
+  outpost: { r: 27, blend: 10, far: 10 },
+  basaltSteps: { r: 21, blend: 9, far: 10 },
+  ventField: { r: 20, blend: 9, far: 8 },
+  drillRig: { r: 15, blend: 8, far: 10 },
+  baobabGiant: { r: 11, blend: 8, far: 6 },
+  hutVillage: { r: 23, blend: 9, far: 7 },
+  elephantRock: { r: 21, blend: 9, far: 12 },
+  waterhole: { r: 23, blend: 10, far: 8, lake: 13 },
+  elephants: { r: 15, blend: 8, far: 8 },
+  giraffes: { r: 14, blend: 8, far: 7 },
+  safariCamp: { r: 19, blend: 9, far: 7 },
+  greatArch: { r: 24, blend: 9, far: 18 },
+  kopjeCrown: { r: 18, blend: 8, far: 9 },
+  balloons: { r: 20, blend: 9, far: 26 },
+  marketPlace: { r: 21, blend: 9, far: 6 },
   lighthouse: { r: 13, blend: 6, far: 20, sea: 'shore', lift: 3 },
-  fishTown: { r: 27, blend: 8, far: 14, sea: 'shore', lift: 1.6 },
+  fishTown: { r: 27, blend: 5, far: 14, sea: 'shore', lift: 1.7 },
   stiltHuts: { r: 22, blend: 6, far: 34, sea: 'in' },
   resort: { r: 30, blend: 14, far: 14 },
   seaArch: { r: 18, blend: 6, far: 44, sea: 'in' },
@@ -163,8 +183,12 @@ export interface Scene {
   jungle?: number;
   /** What stands on the horizon. */
   skyline?: Skyline;
+  /** Direction of its great mountain (degrees; the roads start toward 0). */
+  peakAt?: number;
   /** Colours of its own for the sky and the light; the rest is the land's. */
   sky?: Partial<SkyColors>;
+  /** Colour of its clouds in clear weather. */
+  cloud?: number;
   /** What stands beside which part of the road. The parts left out stay wild. */
   along?: readonly Section[];
   /** What reaches over the road. */
@@ -198,7 +222,7 @@ export interface TubeLook {
 }
 /** The colours of a land's sky and light (CONFIG.sky). */
 export type SkyColors = Record<keyof (typeof CONFIG.sky)['forest'], number>;
-export type Skyline = 'range' | 'mesas' | 'peaks' | 'city';
+export type Skyline = 'range' | 'mesas' | 'peaks' | 'city' | 'volcano' | 'plains' | 'peak';
 
 /** What the daily stages choose from. */
 const POOL: Readonly<Record<Biome, readonly MarkKind[]>> = {
@@ -218,7 +242,7 @@ export function sceneOf(id: string, biome: Biome): Scene {
   return { marks, leaf: rng.range(0.1, 0.6), meadow: rng.range(0.15, 0.55) };
 }
 
-const SKYLINE: Readonly<Record<Biome, Skyline>> = { forest: 'range', desert: 'mesas', snow: 'peaks', city: 'city', tunnel: 'range', coast: 'range', volcano: 'peaks', savanna: 'mesas' };
+const SKYLINE: Readonly<Record<Biome, Skyline>> = { forest: 'range', desert: 'mesas', snow: 'peaks', city: 'city', tunnel: 'range', coast: 'range', volcano: 'volcano', savanna: 'plains' };
 export const skylineOf = (id: string, biome: Biome): Skyline => findMap(id)?.scene.skyline ?? SKYLINE[biome];
 export const skyOf = (id: string): Partial<SkyColors> | undefined => findMap(id)?.scene.sky;
 
@@ -350,7 +374,7 @@ export function buildScenery(t: TerrainData, d: StageData, index: RoadIndex, sid
   const rng = new Rng((seed ^ 0x5ce2) >>> 0);
   let lowest = Infinity;
   for (let i = 0; i < d.count; i++) lowest = Math.min(lowest, d.pos[i * 3 + 1] ?? Infinity);
-  const sea = scene.sea ? makeSea(scene.sea, lowest) : null;
+  const sea = scene.sea ? makeSea(scene.sea, lowest, t.minX + (t.ncols * t.cell) / 2, t.minZ + (t.nrows * t.cell) / 2, Array.from({ length: Math.floor(d.count / 5) }, (_, i) => [d.pos[i * 15] ?? 0, d.pos[i * 15 + 2] ?? 0] as const)) : null;
   shapeLand(t, base, sides, land, seed, sea);
   const { rivers, lakes } = carveRivers(t, index, sides, features.waters, biome, seed, sea);
   const clear: Clear[] = [];
@@ -405,7 +429,7 @@ export function buildScenery(t: TerrainData, d: StageData, index: RoadIndex, sid
     let out = 0;
     if (sea) {
       base.at(x, z);
-      out = seaward(sea, base.outX, base.outZ, base.open);
+      out = seaward(sea, x, z, base.outX, base.outZ, base.open);
     }
     spots.push({ x, z, e, h, rough, score: v.score, lx: v.lx, lz: v.lz, sea: out });
   }
@@ -422,7 +446,7 @@ export function buildScenery(t: TerrainData, d: StageData, index: RoadIndex, sid
       if (s.x < t.minX + pad || s.z < t.minZ + pad || s.x > t.minX + width - pad || s.z > t.minZ + depth - pad) continue;
       if (clear.some((q) => !q.soft && Math.hypot(q.x - s.x, q.z - s.z) < q.r + M.r + 3)) continue;
       // What belongs in the water goes there, everything else stays dry
-      if (sea?.dir !== undefined && (M.sea === 'in' ? s.h > sea.y - 1.4 || s.sea < 0.7 : M.sea === 'shore' ? s.sea < 0.55 || s.h > sea.y + 14 : s.h < sea.y + 1.2)) continue;
+      if (sea && hasShore(sea) && (M.sea === 'in' ? s.h > sea.y - 1.4 || s.sea < 0.7 : M.sea === 'shore' ? s.sea < 0.55 || s.h > sea.y + 14 : s.h < sea.y + 1.2)) continue;
       let k = Math.min(s.score, 9) / 9;
       const gap = s.e - M.r;
       k *= gap < M.far ? 0.35 + 0.65 * Math.max(0, gap - from) / Math.max(1, M.far - from) : Math.max(0.15, 1 - (gap - M.far) / 95);
@@ -456,7 +480,7 @@ export function buildScenery(t: TerrainData, d: StageData, index: RoadIndex, sid
     clear.push({ x: best.x, z: best.z, r: M.r + 2 });
     glades(t, clear, views, best.x, best.z, M.r, y + (M.lift ?? 0) + 6);
   }
-  const g = { t, d, index, sides, clear, lakes, flat: scene.cave !== undefined };
+  const g = { t, d, index, sides, clear, lakes, flat: scene.cave !== undefined, ...(sea && hasShore(sea) ? { dryFrom: sea.y + 0.9 } : {}) };
   const overs = placeOvers(g, new Rng((seed ^ 0x0e12) >>> 0), scene.over ?? []);
   const props = placeProps(g, new Rng((seed ^ 0x9a0b) >>> 0), scene.along ?? []);
   const towers = scene.town ? placeTowers(g, new Rng((seed ^ 0x70e4) >>> 0), scene.town) : [];

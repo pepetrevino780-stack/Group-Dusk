@@ -207,6 +207,7 @@ export const CONFIG = {
   /** Drift puffs and sparkles (visual only). */
   driftFx: {
     puffMax: 220, puffPerS: 17, puffAlpha: 0.5, rivalM: 170,
+    landPuff: { volcano: 0x8a7e84, savanna: 0xd89064 } as Partial<Record<string, number>>,
     puffColors: { loose: 0xe0b890, ice: 0xe4f4ff, gravel: 0xd9b48c, tarmac: 0xe6dcf2, snow: 0xf4f6ff, dirt: 0xb98a62, sand: 0xf0cc98, mud: 0x6a4c3a },
     /** Per ground: how many, how big, how high, how long. */
     puff: {
@@ -496,6 +497,8 @@ export const CONFIG = {
   groundFx: {
     gravel: { a: 0xc58a68, b: 0x9a6248, perMetre: 0.55, perSlip: 6, minSlip: 0, size: 1, grow: 1, up: 1, spread: 1, life: 1, alpha: 1, glow: false, bitsA: 0x6b4a3a, bitsB: 0x3a261e, bitsPerMetre: 0.7, bitsPerSlip: 7, bitsSize: 0.09, bitsUp: 3.6, bitsSpread: 2.4, bitsCarry: 0.45, bitsLife: 0.8 },
     desert: { a: 0xe6a873, b: 0xc9764a, perMetre: 0.85, perSlip: 9, minSlip: 0, size: 1.25, grow: 1.35, up: 1.7, spread: 1.2, life: 1.3, alpha: 0.7, glow: false, bitsA: 0xf0c090, bitsB: 0xb8683a, bitsPerMetre: 1.1, bitsPerSlip: 11, bitsSize: 0.06, bitsUp: 4.2, bitsSpread: 3, bitsCarry: 0.4, bitsLife: 0.7 },
+    ash: { a: 0x8e8288, b: 0x4e464c, perMetre: 0.8, perSlip: 9, minSlip: 0, size: 1.2, grow: 1.35, up: 1.6, spread: 1.2, life: 1.3, alpha: 0.75, glow: false, bitsA: 0xff9a4a, bitsB: 0x3a3238, bitsPerMetre: 0.8, bitsPerSlip: 9, bitsSize: 0.065, bitsUp: 4.2, bitsSpread: 3, bitsCarry: 0.4, bitsLife: 0.7 },
+    redDust: { a: 0xdc9468, b: 0xa85a38, perMetre: 0.85, perSlip: 9, minSlip: 0, size: 1.25, grow: 1.4, up: 1.7, spread: 1.2, life: 1.4, alpha: 0.75, glow: false, bitsA: 0xe8b088, bitsB: 0x8a4428, bitsPerMetre: 0.9, bitsPerSlip: 9, bitsSize: 0.07, bitsUp: 4, bitsSpread: 2.8, bitsCarry: 0.4, bitsLife: 0.7 },
     snow: { a: 0xffffff, b: 0xc8d0ff, perMetre: 0.75, perSlip: 9, minSlip: 0, size: 0.95, grow: 1.15, up: 1.8, spread: 1.3, life: 1.1, alpha: 0.75, glow: true, bitsA: 0xffffff, bitsB: 0x9ab8ff, bitsPerMetre: 1, bitsPerSlip: 10, bitsSize: 0.075, bitsUp: 4, bitsSpread: 3.2, bitsCarry: 0.4, bitsLife: 0.9 },
     tarmac: { a: 0xd8d0e0, b: 0x8a8098, perMetre: 0.14, perSlip: 13, minSlip: 2, size: 1.15, grow: 1.5, up: 0.8, spread: 0.7, life: 1.2, alpha: 0.75, glow: true, bitsA: 0xffd27a, bitsB: 0xff6a1a, bitsPerMetre: 0, bitsPerSlip: 1.6, bitsSize: 0.05, bitsUp: 1.8, bitsSpread: 2.6, bitsCarry: 0.55, bitsLife: 0.35 },
     grass: { a: 0x8a6a48, b: 0x6a6a3a, perMetre: 0.5, perSlip: 6, minSlip: 0, size: 0.9, grow: 0.9, up: 1.1, spread: 1, life: 0.9, alpha: 0.9, glow: false, bitsA: 0x7a9a3a, bitsB: 0x4a2f1c, bitsPerMetre: 0.75, bitsPerSlip: 8, bitsSize: 0.1, bitsUp: 4.6, bitsSpread: 3, bitsCarry: 0.4, bitsLife: 0.95 },
@@ -535,6 +538,7 @@ export const CONFIG = {
     snowfall: { tint: 0x8c92c8, haze: 0.42, sun: 0.55, hemi: 1.05, fog: [30, 480], far: 1, wet: 0, beam: 0.35, clouds: 16, cloud: 0x8a88b8, stars: 0, aurora: 0, lightning: false, fall: { kind: 'snow', count: 2600, size: 0.12, speed: 2.3, wind: [1.4, 0.8], color: 0xffffff, alpha: 0.9 } },
     blizzard: { tint: 0xa4b0dc, haze: 0.85, sun: 0.3, hemi: 1.05, fog: [8, 185], far: 1, wet: 0, beam: 0.85, clouds: 0, cloud: 0xa0a8d0, stars: 0, aurora: 0, lightning: false, fall: { kind: 'snow', count: 4200, size: 0.11, speed: 4.5, wind: [15, 7], color: 0xf2f6ff, alpha: 0.85 } },
     sandstorm: { tint: 0xd89458, haze: 0.8, sun: 0.5, hemi: 1.05, fog: [10, 240], far: 1, wet: 0, beam: 0.5, clouds: 0, cloud: 0xd89458, stars: 0, aurora: 0, lightning: false, fall: { kind: 'sand', count: 2600, size: 0.075, speed: 0.6, wind: [19, 6], color: 0xffd8a4, alpha: 0.6 } },
+    ashfall: { tint: 0x8a8088, haze: 0.62, sun: 0.5, hemi: 1.1, fog: [16, 300], far: 1, wet: 0, beam: 0.5, clouds: 0, cloud: 0x7a7078, stars: 0, aurora: 0, lightning: false, fall: { kind: 'snow', count: 2600, size: 0.1, speed: 1.5, wind: [2.2, 1], color: 0x5a5258, alpha: 0.9 } },
     night: { tint: 0x1c2450, haze: 0.3, sun: 0.5, hemi: 0.95, fog: null, far: 1, wet: 0, beam: 0.6, clouds: 6, cloud: 0x3a3460, stars: 1, aurora: 0, lightning: false, fall: null },
     aurora: { tint: 0x102a58, haze: 0.35, sun: 0.45, hemi: 1, fog: null, far: 1, wet: 0, beam: 0.55, clouds: 0, cloud: 0x3a3460, stars: 1, aurora: 1, lightning: false, fall: { kind: 'snow', count: 420, size: 0.07, speed: 1.1, wind: [0.6, 0.4], color: 0xdfe8ff, alpha: 0.7 } },
   },
@@ -1021,6 +1025,11 @@ export const CONFIG = {
       sand: { base: 0xe8b878, track: 0xc8935a, speck: 0xffe0a8 },
       mud: { base: 0x9a8672, track: 0x64544a, speck: 0xcdb89c },
     },
+    /** Lands whose roads are made of something else: ash and basalt grit, red earth. */
+    roadOf: {
+      volcano: { gravel: { base: 0xb4a6ac, track: 0x8a7c84, speck: 0xd4c8cc }, loose: { base: 0xb0a2a8, track: 0x84767e, speck: 0xd0c4c8 }, dirt: { base: 0xb8aeaa, track: 0x8e8482, speck: 0xd8d0cc }, tarmac: { base: 0x827a86, track: 0x6a626e, speck: 0x9c949e } },
+      savanna: { gravel: { base: 0xc69468, track: 0xa06e4a, speck: 0xe6bc92 }, dirt: { base: 0xb46a48, track: 0x8a4a30, speck: 0xd69470 }, loose: { base: 0xcca078, track: 0xa87c58, speck: 0xecc8a0 } },
+    } as Partial<Record<string, Partial<Record<string, { base: number; track: number; speck: number }>>>>,
     /** Alternative paths: a shade apart from the main road. */
     sideTint: { loose: 0xe0c8b0, ice: 0xd8ecff, gravel: 0xd8b8a0, tarmac: 0xd0c8d8, snow: 0xc4ccec, dirt: 0xf0d0b0, sand: 0xffe8cc, mud: 0xffffff },
     shoulderShade: 0.62, // vertex colour at the outer shoulder edge

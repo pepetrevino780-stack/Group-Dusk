@@ -17,7 +17,7 @@ const P = {
   pave: c(0x8c8a9c), paveDark: c(0x716f82), lawn: c(0x5a8a48), kerb: c(0x8a889a),
   cave: c(0x7c6e88), caveDark: c(0x584c66), caveWarm: c(0x96807e), caveWet: c(0x4a6480),
   beach: c(0xf4dca8), beachWet: c(0xc8a878), turf: c(0x86b04a), turfDeep: c(0x4f8a44), chalk: c(0xd8c4a4), chalkDark: c(0xa89078),
-  ash: c(0x4a424c), ashPale: c(0x6e646c), basalt: c(0x2c262e), rust: c(0x7a3e30), glow: c(0xff6a20),
+  ash: c(0x4e444c), ashPale: c(0x74686e), basalt: c(0x322b34), rust: c(0x7a3e30), glow: c(0xff6a20),
   gold: c(0xdcae4a), goldPale: c(0xf0cc74), goldDeep: c(0xb8843a), red: c(0xb4583a), redDark: c(0x8a3e2c), redPale: c(0xd88a5c), green2: c(0x9aa850),
 };
 
