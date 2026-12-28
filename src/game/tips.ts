@@ -70,6 +70,7 @@ export const TIPS: readonly Tip[] = [
   { id: 'crest', tag: 'CRESTS', when: (c) => !c.fast, text: 'You cannot see behind a crest, but the pace notes can. Straighten the wheels before the top.' },
   { id: 'lift', tag: 'GAS', text: 'Running wide? Lift for a moment. Engine braking puts weight on the front tyres and the nose comes back.' },
   { id: 'tow', tag: 'SLIPSTREAM', when: (c) => c.rivals.length > 0, text: 'Blue air behind a car is its slipstream. Tuck in on a straight and the tow makes you faster, then pull out and pass.' },
+  { id: 'catch', tag: 'CATCH-UP BOOST', when: (c) => c.rivals.length > 0, text: 'Fallen behind the leader? A rush of air over your car means the catch-up boost is on. It works for you and for your rivals.' },
   { id: 'fair', tag: 'RIVALS', when: (c) => c.rivals.length > 0, text: 'Same engine, same tyres, same upgrades as yours. Two rivals have a touch more, some a touch less. The rest is driving.' },
   { id: 'flames', tag: 'RIVALS', when: (c) => c.rivals.length > 0 && c.nitro, text: 'Blue flames ahead? That rival is spending nitro now. Keep yours for the way out of the next corner.' },
   { id: 'clean', tag: 'COINS', text: 'A race without a crash pays extra. So does every second in the lead.' },

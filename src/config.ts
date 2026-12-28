@@ -1284,16 +1284,31 @@ export const CONFIG = {
   nameTags: { nearM: 5, farM: 62, liftM: 1.45 },
   /** Slipstream: tuck in behind a rival for a tow. */
   draft: { minM: 3.5, maxM: 34, widthM: 2, minSpeed: 17, rise: 1.6, fall: 2.5, dragCut: 0.85, engineAdd: 0.14, vmaxAdd: 0.05 },
-  /** The slipstream you can see (fx/slipstream.ts). */
+  /** The slipstream and the catch-up boost you can see (fx/slipstream.ts). Looks, camera and sound only. */
   draftFx: {
-    count: 66, countMin: 28, // ribbons of air
-    streak: [0.16, 0.42], // length, share of the way between the cars
-    widthM: 0.042, alpha: 0.95, cool: 0x2de2e6, hot: 0xf2ffff,
-    liftM: 0.22, behindM: 4.5, // it closes this far behind the player's car
-    flow: [16, 46], // m/s, faint hint to full tow
-    hintM: 46, hintWideM: 6.5, hint: 0.36, hintReach: 0.42, // a car this near shows the start of its stream
-    stayS: 0.3, // with one car this long before it changes to another
-    popFrom: 0.6, popFall: 2.6, // pulling out with this much tow bursts it open
+    lines: 46, veils: 9, own: 44, motes: 96, // between the cars: threads, soft bands; along the player's car; specks
+    leastDensity: 0.45,
+    lengthM: [3.2, 7.5],
+    widthM: 0.062, // half, with its soft edge; the thread inside is a fifth of it
+    alpha: 0.8,
+    cool: 0x3fdcec, teal: 0x22c7b8, hot: 0xe6fdff,
+    onSnow: { cool: 0x16bfe0, teal: 0x10aeb4, hot: 0xbdf6ff }, // deeper: it is seen against white
+    paint: { day: 0.62, snow: 0.82, night: 0.4 }, // 1 = covers like paint, 0 = only adds light
+    liftM: 0.18, behindM: 5.2, // it closes this far behind the middle of the player's car
+    flow: [0.3, 0.72], // speed of the air, x the car's speed: faint start .. full tow
+    farLess: 0.35, // fainter by this much at the far end of the tow
+    hintM: 46, hintWideM: 6.5, hint: 0.62, hintDense: 0.5, hintReach: 0.55, // a car this near shows the start of its stream
+    hintInS: 0.7, inS: 0.85, outS: 0.75, // seconds to come and to go
+    ownShare: 0.72, hintOwn: 0.26,
+    stayS: 0.3, glide: 9, // with one car this long before it changes to another, then over to it (1/s)
+    leastM: 4.5,
+    bendMax: 0.02, bendDamp: 7,
+    // Catch-up boost: a wave of air over the car, faster and brighter for a moment
+    boostFrom: 0.12, // of the boost: from here the HUD says so
+    boostRestS: 2.5, // off for this long before it counts as a new one
+    boostUpS: 0.08, boostS: 1.5, waveS: 0.5, boostFlow: 34, boostStays: 0.2,
+    camera: { towIn: 0.35, towFov: 1.2, kickFov: 4.5, kickBack: 0.45, kickShake: 0.22 }, // m, degrees
+    sound: { gain: 0.2, rate: [0.5, 0.74], kick: 0.5 },
   },
   /** Sense of speed. */
   speedFx: {

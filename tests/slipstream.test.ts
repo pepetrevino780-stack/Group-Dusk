@@ -42,84 +42,166 @@ describe('whose slipstream', () => {
 });
 
 describe('the air you see', () => {
-  const rig = (calm = false): { fx: SlipstreamFx; w: TowView; run: (s: number) => number; get: (k: string) => number } => {
+  const STEP = 1 / 60;
+  const rig = (calm = false) => {
     const fx = new SlipstreamFx(new THREE.Scene(), 1);
     fx.calm = calm;
     const [lead, me] = [new THREE.Object3D(), new THREE.Object3D()];
     lead.position.set(14, 0, 0);
-    const w: TowView = { lead, leadHalfLen: 2, me, vel: new THREE.Vector3(40, 0, 0), level: 0, hint: 0 };
-    const run = (s: number): number => {
-      let pops = 0;
-      for (let t = 0; t < s * 60; t++) if (fx.update(1 / 60, w)) pops++;
-      return pops;
-    };
+    const w: TowView = { lead, leadHalfLen: 2, me, meHalfLen: 2, vel: new THREE.Vector3(40, 0, 0), level: 0, hint: 0, boost: 0 };
     const get = (k: string): number => (fx.mesh.material as THREE.ShaderMaterial).uniforms[k]?.value as number;
-    return { fx, w, run, get };
+    /** Drives on; returns how many boosts began and the biggest change of what is drawn from one frame to the next. */
+    const run = (s: number, each: (t: number) => void = () => {}): { kicks: number; jump: number } => {
+      let [kicks, jump] = [0, 0];
+      let was = [get('uGain'), get('uOwn'), get('uShow')];
+      for (let t = 0; t < s * 60; t++) {
+        each(t * STEP);
+        if (fx.update(STEP, w)) kicks++;
+        const now = [get('uGain'), get('uOwn'), get('uShow')];
+        now.forEach((v, i) => (jump = Math.max(jump, Math.abs(v - (was[i] ?? 0)))));
+        was = now;
+      }
+      return { kicks, jump };
+    };
+    /** The tow as the race changes it: up while behind the car, down when out of it. */
+    const tow = (on: boolean) => (): void => {
+      w.level = Math.max(0, Math.min(1, w.level + (on ? D.rise : -D.fall) * STEP));
+      w.hint = on ? 1 : Math.max(0, w.hint - STEP * 2);
+    };
+    const v3 = (k: string): THREE.Vector3 => (fx.mesh.material as THREE.ShaderMaterial).uniforms[k]?.value as THREE.Vector3;
+    return { fx, w, run, get, tow, v3 };
   };
 
-  it('is not there without a car, faint within reach, strong and all the way back with a full tow', () => {
-    const { fx, w, run, get } = rig();
+  it('goes through its stages: detect, build, active, exit, gone', () => {
+    const { fx, w, run, get, tow } = rig();
     run(0.5);
-    expect(fx.mesh.visible).toBe(false);
+    expect([fx.stage, fx.mesh.visible]).toEqual(['off', false]);
     w.hint = 0.8;
-    run(0.5);
-    expect(fx.mesh.visible).toBe(true);
-    const [faint, short] = [get('uAlpha'), get('uReach')];
-    expect(short).toBeLessThan(0.6); // near the car ahead only
-    w.level = w.hint = 1;
-    run(0.5);
-    expect(get('uAlpha')).toBeGreaterThan(faint * 2);
-    expect(get('uReach')).toBeGreaterThan(1.2); // round the player's car and behind it
-    expect(get('uFlow')).not.toBeNaN();
-  });
-
-  it('bursts once when he pulls out with a good tow, then it is gone; not after a short one', () => {
-    const { fx, w, run } = rig();
-    const drive = (top: number): number => {
-      w.level = w.hint = 0;
-      run(1);
-      w.hint = 1;
-      for (; w.level < top; w.level += 0.03) run(1 / 60);
-      let pops = 0;
-      for (; w.level > 0; w.level = Math.max(0, w.level - 0.04)) pops += run(1 / 60);
-      w.hint = 0;
-      return pops + run(1.5);
-    };
-    expect(drive(1)).toBe(1);
-    expect(fx.mesh.visible).toBe(false);
-    expect(drive(0.4)).toBe(0);
-  });
-
-  it('stays with one car while two take turns being nearest, and changes over when it is the other for good', () => {
-    const { fx, w, run, get } = rig();
-    const [a, b] = [w.lead!, new THREE.Object3D()];
-    b.position.set(20, 0, 2);
-    w.level = w.hint = 1;
     run(1);
+    expect([fx.stage, fx.mesh.visible]).toEqual(['detect', true]);
+    const [faint, short] = [get('uGain'), get('uReach')];
+    expect(short).toBeLessThan(get('uDist')); // the lines stay near the car ahead
+    run(0.35, tow(true));
+    expect(fx.stage).toBe('build');
+    run(1, tow(true));
+    expect(fx.stage).toBe('active');
+    expect(get('uGain')).toBeGreaterThan(faint * 1.6);
+    expect(get('uReach')).toBeGreaterThan(get('uDist') + 3); // round the player's car and behind it
+    w.lead = null;
+    run(0.3, tow(false));
+    expect(fx.stage).toBe('exit');
+    expect(fx.mesh.visible).toBe(true); // it flows out, it is not switched off
+    expect(get('uFrom')).toBeGreaterThan(1); // the source dries up first
+    run(1.5, tow(false));
+    expect([fx.stage, fx.mesh.visible]).toEqual(['off', false]);
+  });
+
+  it('never jumps: in, out, in again, the car ahead lost at once', () => {
+    const { w, run, tow } = rig();
+    const lead = w.lead;
+    let worst = 0;
+    for (const [on, s] of [[true, 0.4], [false, 0.2], [true, 2], [false, 0.5], [true, 0.3], [false, 2]] as const) {
+      w.lead = on ? lead : null;
+      worst = Math.max(worst, run(s, tow(on)).jump);
+    }
+    expect(worst).toBeLessThan(0.06);
+  });
+
+  it('shows no more than the tow the car has, and follows it within a second', () => {
+    const { fx, w, run, tow } = rig();
+    for (let k = 0; k < 90; k++) {
+      run(STEP, tow(true));
+      expect(fx.show).toBeLessThanOrEqual(w.level + 1e-6);
+    }
+    expect(fx.show).toBeGreaterThan(0.95);
+    run(1, tow(false));
+    expect(fx.show).toBe(0);
+  });
+
+  it('a boost bursts once when it comes on, and again only after a rest', () => {
+    const { fx, w, run } = rig();
+    w.lead = null;
+    expect(run(1).kicks).toBe(0);
+    w.boost = 0.3;
+    expect(run(0.1).kicks).toBe(1);
+    expect(fx.punch).toBeGreaterThan(0.8);
+    expect(fx.mesh.visible).toBe(true); // also without a car to follow
+    expect(run(3).kicks).toBe(0);
+    expect(fx.punch).toBe(0);
+    // Flickering round the threshold is not a new boost
+    expect(run(3, (t) => (w.boost = Math.floor(t * 4) % 2 ? 0.05 : 0.3)).kicks).toBe(0);
+    w.boost = 0;
+    run(3);
+    w.boost = 0.3;
+    expect(run(0.2).kicks).toBe(1);
+  });
+
+  it('looks different from a tow: a wave runs over the car, the air is faster', () => {
+    const { w, run, get, tow } = rig();
+    run(2, tow(true));
+    const flow = (s: number): number => {
+      const a = get('uOwnFlow');
+      run(s, tow(true));
+      return (get('uOwnFlow') - a) / s;
+    };
+    const calm = flow(0.2);
+    w.boost = 0.5;
+    run(0.1, tow(true));
+    const at = get('uWave');
+    expect(flow(0.2)).toBeGreaterThan(calm * 1.4);
+    expect(get('uWave')).toBeGreaterThan(at + 3);
+    expect(get('uPunch')).toBeGreaterThan(0.5);
+  });
+
+  it('glides from one car to the next, and does not follow two that take turns', () => {
+    const { fx, w, run, get, tow, v3 } = rig();
+    const [a, b] = [w.lead!, new THREE.Object3D()];
+    b.position.set(20, 0, 3);
+    run(2, tow(true));
+    const z0 = v3('uP0').z;
     for (let k = 0; k < 12; k++) {
       w.lead = k % 2 ? a : b;
-      run(0.1);
-      expect(get('uAlpha'), String(k)).toBeGreaterThan(0.6);
+      run(0.1, tow(true));
+      expect(get('uGain'), String(k)).toBeGreaterThan(0.4);
     }
+    expect(Math.abs(v3('uP0').z - z0)).toBeLessThan(0.2);
     w.lead = b;
-    run(1);
-    expect(get('uAlpha')).toBeGreaterThan(0.6);
-    const p0 = (fx.mesh.material as THREE.ShaderMaterial).uniforms['uP0']!.value as THREE.Vector3;
-    expect(p0.z).toBeCloseTo(2, 1);
+    let [was, step] = [v3('uP0').z, 0];
+    run(1.5, () => {
+      tow(true)();
+      step = Math.max(step, Math.abs(v3('uP0').z - was));
+      was = v3('uP0').z;
+    });
+    expect(v3('uP0').z).toBeCloseTo(3, 1);
+    expect(step).toBeLessThan(0.6);
     fx.clear();
     expect(fx.mesh.visible).toBe(false);
     fx.dispose();
   });
 
-  it('"reduce motion" keeps it calm: fainter, slower, no burst', () => {
+  it('bends with the player and forgets it on the straight', () => {
+    const { w, run, tow, v3 } = rig();
+    run(1.5, tow(true));
+    expect(v3('uBend').length()).toBeLessThan(1e-4);
+    let a = 0;
+    run(1, () => {
+      tow(true)();
+      a += 0.6 * STEP;
+      w.vel.set(40 * Math.cos(a), 0, 40 * Math.sin(a));
+    });
+    // Toward the inside of the bend, half the curvature
+    const inside = new THREE.Vector3(-Math.sin(a), 0, Math.cos(a));
+    expect(v3('uBend').dot(inside)).toBeCloseTo(0.5 * (0.6 / 40), 3);
+    run(1.5, tow(true));
+    expect(v3('uBend').length()).toBeLessThan(1e-3);
+  });
+
+  it('"reduce motion" keeps it calm: fainter, slower, no wave', () => {
     const [loud, calm] = [rig(), rig(true)];
-    for (const r of [loud, calm]) {
-      r.w.level = r.w.hint = 1;
-      r.run(0.5);
-    }
-    expect(calm.get('uAlpha')).toBeLessThan(loud.get('uAlpha') * 0.8);
-    calm.w.level = 0.7;
-    calm.run(0.1);
-    expect(calm.fx.burst).toBe(0);
+    for (const r of [loud, calm]) r.run(2, r.tow(true));
+    expect(calm.get('uGain')).toBeLessThan(loud.get('uGain') * 0.8);
+    calm.w.boost = 0.5;
+    calm.run(0.1, calm.tow(true));
+    expect(calm.get('uPunch')).toBe(0);
   });
 });

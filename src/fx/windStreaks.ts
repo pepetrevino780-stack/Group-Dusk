@@ -31,7 +31,7 @@ uniform vec3 uColor; varying float vA;
 void main() { gl_FragColor = vec4(uColor, vA); }`;
 
 const warm = new THREE.Color(W.color);
-const cold = new THREE.Color(CONFIG.draftFx.cool);
+const cold = new THREE.Color(0x9feaf4);
 
 export class WindStreaks {
   readonly mesh: THREE.Mesh;

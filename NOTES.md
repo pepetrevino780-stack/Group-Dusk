@@ -1132,12 +1132,15 @@ Brief: more angle, tighter hairpins, speed kept, no surprise reverse, smooth rec
 - Physics version 8: older ghosts show as legacy; times, medals and saves stay.
 - Tests A-K of the brief: `tests/slide.test.ts`. SPORT handling still has no held slide; it got the reverse fix.
 
-## The slipstream you can see (27 Dec; requested by the owner)
+## The slipstream and the catch-up boost you can see (27 Dec; requested by the owner, second version the same evening)
 
-The tow itself is unchanged (`CONFIG.draft`: 3.5-34 m behind a car, within 2 m of its line, full after 0.6 s). What is new is how it shows (`fx/slipstream.ts`, `CONFIG.draftFx`):
-- Ribbons of air stream off the car ahead along a curve between the two cars. Faint and short while a car is only within reach (46 m, 6.5 m to the side), so the player sees where to tuck in; with the tow they grow stronger, faster and close around his car.
-- Pulling out with 60% tow or more bursts them open once, with a whoosh. The speed streaks turn cyan with the tow.
-- The display has a meter under SLIPSTREAM; it glows at full tow. CATCH-UP BOOST moved up so the two no longer overlap.
-- `pack.findTow` picks the car (same rule as `inTow` for the rivals, tested against it); in a pack the effect stays with one car for 0.3 s before it changes over.
-- One draw call, curve in the vertex shader. "Reduce motion": fainter, slower, no burst. Not shown in the replay, after the finish or before the start.
-- Tests: `tests/slipstream.test.ts`.
+Looks, camera and sound only: the tow (`CONFIG.draft`, `mods.draft`) and the boost (`CONFIG.catchUp`, `mods.catchUp`) are unchanged. `fx/slipstream.ts`, `CONFIG.draftFx`.
+- The first version looked like electricity (short, bright, wobbling ribbons). Now: long streamlines (a fine thread in a soft edge), wide faint veils and motes. They leave the outline of the car ahead, narrow into a stream, part at the player's nose, run along his flanks and close behind the bumper. Hardly any cross his roof or rear window.
+- Stages (`fx.stage`): detect (within 46 m and 6.5 m to the side) -> build -> active -> exit. `fx.show` follows the tow at a limited rate and is never above it while building; on the way out the source dries up first and the last air flows past the car. Largest change of any strength per frame: 0.06 (test and three whole races).
+- The stream follows both cars and the bend the player drives (sideways acceleration / v^2). Air speed is a share of the car's speed. Farther away = fainter.
+- In a pack it stays with one car for 0.3 s, then the source glides over to the next one instead of jumping.
+- Catch-up boost: `update()` returns true when it comes on after at least 2.5 s without one (it flickers round its threshold otherwise). Then for 1.5 s: a wave of brighter air runs over the car from nose to tail, all air moves 34 m/s faster, speed streaks turn cyan, the words CATCH-UP BOOST beat once, FOV +4.5 degrees, a fine shake, and a rising rush of air (`AudioEngine.catchUp`). While the boost lasts a faint trace stays.
+- Pulling out of a full tow no longer bursts: the burst now always means the boost.
+- Sound: loop `air` = the wind recording played slower with a flutter, up with the tow, while the normal wind goes quiet.
+- Seen against snow it is deeper and covers more, at night it only adds light (`setScene`).
+- One draw call, about 5,000 vertices, nothing allocated per frame. Tools: `/home/claude/airpics.cjs`. Tests: `tests/slipstream.test.ts`.

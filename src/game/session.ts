@@ -273,7 +273,7 @@ export class RaceSession {
   private readonly nearRival: NearRival = { carId: 'comet', distance: 99, rev: 0.4, throttle: 1, pan: 0 };
   /** Photo mode (from pause): the translucent PB ghost would cover the car, so it hides. */
   photoMode = false;
-  private readonly camTarget: CameraTarget & { accel: number; yawRate: number; rough: number; boost: number; turn: number; slide: number; air: number };
+  private readonly camTarget: CameraTarget & { accel: number; yawRate: number; rough: number; boost: number; turn: number; slide: number; air: number; tow: number; kick: number };
   private readonly grid: Pose;
   /** drainCollisionEvents callback (collect only; preallocated). */
   readonly onCollision: (h1: number, h2: number, started: boolean) => void;
@@ -340,7 +340,9 @@ export class RaceSession {
     if (opts.raceLine) this.line = new RaceLine(rc.scene, d, opts.raceLine);
     this.streaks = new WindStreaks(rc.scene, density);
     this.slip = new SlipstreamFx(rc.scene, density);
-    this.towView = { lead: null, leadHalfLen: 2, me: this.visual.root, vel: this.vehicle.vel, level: 0, hint: 0 };
+    const dark = (stage.params.night ?? 0) > 0.4 || stage.params.weather === 'night' || stage.params.weather === 'aurora';
+    this.slip.setScene(dark ? 'night' : stage.params.def.biome === 'snow' ? 'snow' : 'day');
+    this.towView = { lead: null, leadHalfLen: 2, me: this.visual.root, meHalfLen: getCarDef(setup.carId).cfg.dims.hx, vel: this.vehicle.vel, level: 0, hint: 0, boost: 0 };
     this.hoodOverlay = new HoodOverlay(deps.uiRoot);
     this.skid = new Skidmarks(rc.scene);
     this.hud = new Hud(deps.uiRoot);
@@ -369,7 +371,7 @@ export class RaceSession {
       if (o.grudge) this.meet.push({ i, id: o.grudge.id, heat: o.grudge.heat, gave: 0, took: 0, knockT: -999, ahead: true, passS: -999, vx: 0, vz: 0, ox: 0, oz: 0 });
     });
     if (opts.tutorial) this.startTutorial();
-    this.camTarget = { object: this.visual.root, eye: this.visual.node('seat_eye'), speed: 0, vel: this.vehicle.vel, accel: 0, yawRate: 0, rough: 0, boost: 0, turn: 0, slide: 0, air: 0 };
+    this.camTarget = { object: this.visual.root, eye: this.visual.node('seat_eye'), speed: 0, vel: this.vehicle.vel, accel: 0, yawRate: 0, rough: 0, boost: 0, turn: 0, slide: 0, air: 0, tow: 0, kick: 0 };
     this.pack.push({ u: 0, lat: 0, speed: 0 });
     for (let i = 0; i < this.opponents.length; i++) this.pack.push({ u: 0, lat: 0, speed: 0 });
     deps.rig.setWorld(pw.world);
@@ -1281,7 +1283,7 @@ export class RaceSession {
     const scale = this.timeFx.update(dt);
     const v = this.vehicle;
     this.visual.updateFromVehicle(v, alpha);
-    this.hud.setCatchUp(this.race.running && v.mods.catchUp > 0.12);
+    this.hud.setCatchUp(this.race.running && v.mods.catchUp > CONFIG.draftFx.boostFrom);
     this.showDamage();
     this.hud.setLimitWarning(this.race.running && this.race.limitEdge > CONFIG.boundary.warnM);
     this.visual.setBrake((this.gated.brake > 0.05 && !v.reversing) || this.gated.handbrake);
@@ -1317,13 +1319,15 @@ export class RaceSession {
     const hoodLoose = this.deps.rig.mode === 'incar' && this.damage.parts.hood.state === 'hanging';
     this.hoodOverlay.update(hoodLoose, hoodLoose ? this.damageVisual.hoodOpen() : 0, v.setup.look.primary);
     this.camTarget.speed = Math.abs(v.speed);
-    this.deps.rig.update(dt, this.camTarget);
-    this.streaks.update(dt, this.deps.rc.camera.position, v.vel, this.speedFeel, v.mods.draft);
     this.drawTow(dt * scale);
+    this.camTarget.tow = this.slip.show;
+    this.camTarget.kick = this.slip.punch;
+    this.deps.rig.update(dt, this.camTarget);
+    this.streaks.update(dt, this.deps.rc.camera.position, v.vel, this.speedFeel, Math.max(this.slip.show * 0.7, this.slip.punch));
     const p = this.visual.root.position;
     this.deps.rc.followShadow(p.x, p.y, p.z);
     this.ensureSound();
-    this.carSound?.update(v, !this.paused);
+    this.carSound?.update(v, !this.paused, this.slip.show, this.slip.punch);
     this.ambience();
     this.drawWeather(dt * scale);
     if (this.ghostCar) {
@@ -1419,10 +1423,10 @@ export class RaceSession {
   /** 0..1 strength of the speed effects (streaks, edge blur); 0 with "reduce motion". */
   get speedFeel(): number {
     if (this.deps.settings.reduceMotion || this.photoMode || this.finished) return 0;
-    return Math.min(1, speedLevel(this.vehicle.vel.length()) + 0.25 * this.vehicle.mods.draft + 0.35 * this.camTarget.boost);
+    return Math.min(1, speedLevel(this.vehicle.vel.length()) + 0.25 * this.slip.show + 0.35 * Math.max(this.camTarget.boost, this.slip.punch));
   }
 
-  /** The air behind the car ahead, as strong as the tow it gives. */
+  /** The air behind the car ahead, as strong as the tow it gives, and the wave of a catch-up boost. */
   private drawTow(dt: number): void {
     const o = this.opponents[this.tow.car - 1];
     const racing = this.race.running && !this.finished;
@@ -1431,7 +1435,10 @@ export class RaceSession {
     this.towView.leadHalfLen = o ? getCarDef(o.setup.carId).cfg.dims.hx : 2;
     this.towView.level = racing ? this.vehicle.mods.draft : 0;
     this.towView.hint = racing ? this.tow.hint : 0;
-    if (this.slip.update(dt, this.towView)) this.deps.audio.whoosh(0.55);
+    this.towView.boost = racing ? this.vehicle.mods.catchUp : 0;
+    if (!this.slip.update(dt, this.towView)) return;
+    if (!this.slip.calm) this.hud.pulseCatchUp();
+    this.deps.audio.catchUp();
   }
 
   /** A rival going past close by: whoosh. */

@@ -225,6 +225,15 @@ export class AudioEngine {
     this.burst(260, 0.8, 0.28, 0.32 * strength);
   }
 
+  /** Catch-up boost: a rush of air that rises, not the bark of the nitro. */
+  catchUp(): void {
+    const k = CONFIG.draftFx.sound.kick;
+    this.tone(196, 0.34, 0.09 * k, 'sine', 'sfx', 588);
+    this.tone(294, 0.3, 0.06 * k, 'triangle', 'sfx', 784, 0.05);
+    if (this.shot('pass', 0.9 * k, 1.3) && this.shot('jetOn', 0.4 * k, 1.5)) return;
+    this.burst(900, 0.7, 0.4, 0.3 * k, 'bandpass');
+  }
+
   /** Roadside marker knocked over. */
   knock(): void {
     if (this.shot('knock', 0.55, 0.9 + Math.random() * 0.25)) return;
@@ -275,7 +284,7 @@ export class AudioEngine {
   }
 }
 
-type LoopName = 'gravel' | 'tarmac' | 'snow' | 'slide' | 'squeal' | 'wind' | 'turbo' | 'gears' | 'jet' | 'crowd';
+type LoopName = 'gravel' | 'tarmac' | 'snow' | 'slide' | 'squeal' | 'wind' | 'turbo' | 'gears' | 'jet' | 'crowd' | 'air';
 
 interface LoopLayer {
   src: AudioBufferSourceNode;
@@ -336,10 +345,10 @@ export class CarSound {
     });
     void samples.load('world').then((b) => {
       if (!b || this.dead) return;
-      const names: LoopName[] = ['gravel', 'tarmac', 'snow', 'slide', 'squeal', 'wind', 'gears', 'jet', 'crowd'];
+      const names: LoopName[] = ['gravel', 'tarmac', 'snow', 'slide', 'squeal', 'wind', 'gears', 'jet', 'crowd', 'air'];
       if (this.turbo) names.push('turbo');
       for (const name of names) {
-        const span = WORLD[name];
+        const span = WORLD[name === 'air' ? 'wind' : name];
         const src = samples.loop(b, span);
         const gain = ctx.createGain();
         gain.gain.value = 0;
@@ -385,7 +394,7 @@ export class CarSound {
   }
 
   /** Per render frame. */
-  update(v: Vehicle, active: boolean): void {
+  update(v: Vehicle, active: boolean, tow = 0, kick = 0): void {
     const t = this.ctx.currentTime;
     const idle = CONFIG.drivetrain.idleRpmNorm;
     const thr = active ? v.throttle : 0;
@@ -447,7 +456,11 @@ export class CarSound {
     this.wasBoosting = boost;
     const wv = v.vel.length();
     const wk = active ? Math.max(0, Math.min(1, (wv - A.wind.fromMs) / (A.wind.fullMs - A.wind.fromMs))) : 0;
-    this.set('wind', wk * wk * A.wind.gain * (1 - 0.45 * v.mods.draft), 0.75 + 0.6 * wk, 0.1);
+    this.set('wind', wk * wk * A.wind.gain * (1 - 0.45 * v.mods.draft), 0.75 + 0.6 * wk + 0.25 * kick, 0.1);
+    // In a slipstream the wind goes quiet and a deeper, fluttering air takes over; a boost lets it roar once
+    const S = CONFIG.draftFx.sound;
+    const flutter = 0.86 + 0.14 * Math.sin(t * 9) * Math.sin(t * 2.3);
+    this.set('air', active ? S.gain * (tow * tow * flutter * Math.min(1, wv / 30) + 0.9 * kick) : 0, S.rate[0] + (S.rate[1] - S.rate[0]) * tow + 0.45 * kick, 0.12);
   }
 
   silence(): void {

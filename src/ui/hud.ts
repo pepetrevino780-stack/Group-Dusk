@@ -249,6 +249,13 @@ export class Hud {
     this.catchMsg.classList.toggle('on', on);
   }
 
+  /** A boost has just come on: one beat of the words. */
+  pulseCatchUp(): void {
+    this.catchMsg.classList.remove('go');
+    void this.catchMsg.offsetWidth; // starts the animation over
+    this.catchMsg.classList.add('go');
+  }
+
   /** Close to the track limits. */
   setLimitWarning(on: boolean): void {
     if (on === this.limitOn) return;
@@ -263,6 +270,7 @@ export class Hud {
       this.draftPct = pct;
       this.draftFill.style.transform = `scaleX(${pct / 100})`;
       this.draftMsg.classList.toggle('full', pct >= 100);
+      this.draftMsg.style.setProperty('--in', String(0.4 + (0.6 * pct) / 100)); // comes in with the tow
     }
     if (on === this.draftOn) return;
     this.draftOn = on;
