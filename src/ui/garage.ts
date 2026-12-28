@@ -3,7 +3,7 @@
 // change performance. Banner ads are only allowed on these screens (slot filled in phase 7).
 import './screens.css';
 import { CONFIG } from '../config';
-import { CAR_IDS, PART_IDS, type CarId, type KitSlot, type CarLook, type CarSetup, type PartId } from '../types';
+import { CAR_IDS, PART_IDS, SECRET_CAR, type CarId, type KitSlot, type CarLook, type CarSetup, type PartId } from '../types';
 import type { App } from '../game/app';
 import type { Screen } from './router';
 import { button, h } from './dom';
@@ -17,6 +17,9 @@ import { CATALOGUE, addAdProgress, adsToday, buyWithCoins, canClaimFree, claimFr
 import { track } from '../game/analytics';
 import { page } from './menus';
 import { GaragePreview } from './garagePreview';
+import { BIOMES, CAREER_IDS } from '../stage/stages';
+import { winCount } from '../game/career';
+import { previewLegend } from './reveal';
 
 const newPreview = (): GaragePreview => new GaragePreview();
 
@@ -95,7 +98,7 @@ export function garage(app: App, tab: GarageTab): Screen {
 
 /** Stat bars, 0..1 across the whole garage (real numbers from CONFIG.cars). */
 function carStats(id: CarId): Array<[string, number]> {
-  const all = CAR_IDS.map((c) => CONFIG.cars[c]);
+  const all = [...CAR_IDS, ...(id === SECRET_CAR ? [SECRET_CAR] : [])].map((c) => CONFIG.cars[c]);
   const c = CONFIG.cars[id];
   const norm = (f: (x: (typeof all)[number]) => number): number => {
     const v = all.map(f);
@@ -167,8 +170,46 @@ function carsTab(app: App, body: HTMLElement): void {
       if (!app.adsOn || (await app.rewarded('test_drive'))) void app.drive(app.testDrivePlan(id));
     }, { alt: true, cls: 'small-btn' });
   }
+  secretRow(app, list, showInfo);
   h('p', 'muted small', 'Win coins in races: every finish pays, medals and podium places pay more.', body);
   showInfo(s.selectedCar);
+}
+
+/** The reward for winning the whole Career on Hard: an outline until it is yours. */
+function secretRow(app: App, list: HTMLElement, showInfo: (id: CarId) => void): void {
+  const s = app.save.data;
+  const row = h('div', 'gd-row car-row', '', list);
+  if (s.ownedCars.includes(SECRET_CAR)) {
+    const on = s.selectedCar === SECRET_CAR;
+    const b = button(row, `★ ${getCarDef(SECRET_CAR).name.toUpperCase()}${on ? '  ✓' : ''}`, () => {
+      showInfo(SECRET_CAR);
+      if (on) return;
+      s.selectedCar = SECRET_CAR;
+      app.save.save();
+      refresh(app, garage(app, 'cars'), false);
+    }, { alt: !on, cls: on ? 'card wide current secret' : 'card wide secret' });
+    b.addEventListener('focus', () => showInfo(SECRET_CAR));
+    return;
+  }
+  const n = winCount(s.career, 'hard');
+  const all = CAREER_IDS.length;
+  const show = (): void => {
+    const info = list.parentElement?.querySelector<HTMLElement>('.car-info');
+    if (info) {
+      info.replaceChildren();
+      h('b', '', '? ? ?', info);
+      h('div', 'small', 'SECRET CAR · NOT FOR SALE', info);
+      h('div', 'perk', `Win every Career race on Hard. ${all - n} to go.`, info);
+      h('i', '', '', h('div', 'bar', '', h('div', 'cbar lv-hard', '', info))).style.width = `${(100 * n) / all}%`;
+    }
+    app.showGarageView(SECRET_CAR, defaultSetup(SECRET_CAR), newPreview, true);
+  };
+  const b = button(row, `🔒 ? ? ?   ·   HARD ${n}/${all}`, show, { alt: true, cls: 'card wide secret' });
+  b.addEventListener('focus', show);
+  if ((globalThis as { groupDuskAllOpen?: boolean }).groupDuskAllOpen !== true) return;
+  // The private test page: see it arrive and drive it, without getting it
+  button(row, 'TEST: UNLOCK SCENE', () => void previewLegend(app, () => app.router.show(garage(app, 'cars'))), { alt: true, cls: 'small-btn' });
+  button(row, 'TEST: DRIVE IT', () => void app.drive(app.testDrivePlan(SECRET_CAR)), { alt: true, cls: 'small-btn' });
 }
 
 function upgradesTab(app: App, body: HTMLElement): void {
@@ -377,7 +418,8 @@ function paintTab(app: App, body: HTMLElement): void {
       const b = button(row, 'NONE', () => apply(null), { alt: current !== null, cls: 'opt' });
       if (current === null) b.classList.add('sel');
     }
-    for (const it of CATALOGUE.filter((i) => i.category === cat)) {
+    // Career designs that are still to be won would only fill the page: the shop's EARNED tab has them
+    for (const it of CATALOGUE.filter((i) => i.category === cat && (!i.pool || isOwned(s.shop, i.id)))) {
       itemButton(app, row, it, it.value === current, () => apply(it.value));
     }
   };
@@ -438,7 +480,12 @@ function paintTab(app: App, body: HTMLElement): void {
     // The menu uses W A S D, P and the arrows; keep typing keys here (up / down still move on).
     if (e.key !== 'Escape' && e.key !== 'ArrowUp' && e.key !== 'ArrowDown') e.stopPropagation();
   });
-  pick('livery', 'LIVERY', look.liveryId, (v) => set({ liveryId: v }), true);
+  pick('livery', 'LIVERY', look.liveryId, (v) => {
+    const it = CATALOGUE.find((i) => i.category === 'livery' && i.value === v);
+    if (it) setLook(app, id, lookWith(app.setupFor(id).look, it));
+    if (it) redraw();
+    else set({ liveryId: null });
+  }, true);
   button(body, 'GET MORE IN THE SHOP', () => app.router.show(shop(app, 'catalogue')), { alt: true });
 }
 
@@ -529,8 +576,8 @@ export function shop(app: App, tab: ShopTab): Screen {
           itemTile(app, body, it, redraw, false);
         }
       } else {
-        h('p', 'muted small', 'Won in the Challenge ladder.', body);
-        for (const it of CATALOGUE) if (it.earnedBy) itemTile(app, body, it, redraw, false);
+        h('p', 'muted small', 'Won, never sold: Career lands and Hard wins, duels, the Challenge ladder.', body);
+        for (const it of CATALOGUE) if (it.earnedBy && (!it.pool || (BIOMES as readonly string[]).includes(it.pool))) itemTile(app, body, it, redraw, false);
       }
       h('div', 'spin-hint', app.mobile ? 'DRAG TO TURN · PINCH TO ZOOM' : 'DRAG TO TURN · SCROLL TO ZOOM', root);
       app.showGarageView(s.selectedCar, app.setupFor(s.selectedCar), newPreview);

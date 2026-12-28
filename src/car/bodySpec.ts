@@ -1,12 +1,12 @@
-// The eight bodies, as data: profile, plan, flank section, cabin, faces and arches. All original
+// The nine bodies, as data: profile, plan, flank section, cabin, faces and arches. All original
 // shapes in the style of 80s / 90s rally cars. Chassis space, metres: nose +X, floor y = -0.42,
 // ground y = -0.63, wheels at x = +-1.3. No three.js, no DOM, headless-safe.
 import type { CarId } from '../types';
 
 export type Pt = readonly [number, number];
-export type LampKind = 'quad' | 'rect' | 'pods' | 'blade' | 'sleek' | 'stack';
+export type LampKind = 'quad' | 'rect' | 'pods' | 'blade' | 'sleek' | 'stack' | 'works';
 export type TailKind = 'blocks' | 'tower' | 'bar' | 'wrap' | 'rounds' | 'pickup';
-export type BumperKind = 'beam' | 'chin' | 'mould' | 'slim';
+export type BumperKind = 'beam' | 'chin' | 'mould' | 'slim' | 'works';
 
 export interface BodySpec {
   belt: number;
@@ -123,6 +123,15 @@ export const BODY: Record<CarId, BodySpec> = {
     roof: [[0.14, 0.685], [-0.3, 0.715], [-0.88, 0.68]], back: [[0, -1.46], [0.55, -1.2], [1, -0.86]], zBelt: 0.755, zRoof: 0.575, tuck: 0.07,
     posts: [[-0.38, -0.32, 0.07], [-1.0, -0.86, 0.04]], pillarA: 0.055, pillarC: 0.13, rearGlass: [0.05, 0.93], doors4: true,
     arch: { out: 0.03, w: 0.12, n: 2.3, flat: 0.35, h: 0 }, lamps: 'sleek', tail: 'wrap', bumper: 'mould', cladding: 0,
+  },
+  // The reward: a wide, low homologation coupe with the engine behind the seats and boxed hips.
+  leggenda: {
+    belt: 0.2, deck: [[-2.0, 0.215], [-1.93, 0.262], [-1.15, 0.27], [-0.62, 0.215], [0.72, 0.2], [1.02, 0.21], [1.4, 0.19], [1.78, 0.125], [2.0, 0.07]], soft: 0.045,
+    plan: [[-2.0, 0.85], [-1.35, 0.9], [-0.62, 0.86], [0.35, 0.815], [1.2, 0.865], [1.75, 0.845], [2.0, 0.8]], corner: [0.08, 0.1],
+    section: [[-0.42, -0.07], [-0.35, -0.02], [-0.24, 0.006], [-0.1, 0.012], [-0.085, 0.0], [0.05, 0.004], [0.13, -0.004], [0.145, -0.02], [0.26, -0.04]], shoulder: 0.05, crown: 0.03, dip: 0.022, hoodHalf: 0.74, noseCut: 0.12, rake: [0.04, 0.16], bow: [0.03, 0.06],
+    roof: [[0.14, 0.555], [-0.2, 0.58], [-0.68, 0.56]], back: [[0, -1.62], [0.35, -1.3], [0.7, -0.98], [1, -0.72]], zBelt: 0.735, zRoof: 0.53, tuck: 0.1,
+    posts: [[-0.4, -0.34, 0.06]], pillarA: 0.05, pillarC: 0.24, rearGlass: [0.26, 0.93], doors4: false,
+    arch: { out: 0.058, w: 0.16, n: 4.2, flat: 0.72, h: 0.018 }, lamps: 'works', tail: 'rounds', bumper: 'works', cladding: 0.05,
   },
 };
 

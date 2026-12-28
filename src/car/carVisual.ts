@@ -18,6 +18,7 @@ export const FINISH: Record<CarLook['finish'], { metalness: number; roughness: n
   metallic: { metalness: 0.8, roughness: 0.35 },
   pearl: { metalness: 0.5, roughness: 0.2 },
   chrome: { metalness: 1, roughness: 0.05 },
+  flip: { metalness: 0.55, roughness: 0.24 },
 };
 
 const M = CONFIG.carModel;
@@ -78,6 +79,12 @@ export class CarVisual {
       m.metalness = f.metalness;
       m.roughness = f.roughness;
       m.clearcoat = look.finish === 'matte' || !carHasCoat() ? 0 : M.clearcoat;
+      // Colour that turns with the light (thin film)
+      const flip = look.finish === 'flip' ? 0.7 : 0;
+      if (m.iridescence !== flip) m.needsUpdate = true;
+      m.iridescence = flip;
+      m.iridescenceIOR = 1.75;
+      m.iridescenceThicknessRange = [260, 420];
     }
     mats.rim.color.set(look.rimColor);
     mats.glass.color.setHex(TINT_COLORS[look.tint] ?? TINT_COLORS[1]);
@@ -122,6 +129,30 @@ export class CarVisual {
   setInterior(on: boolean): void {
     const i = this.built.sprung.getObjectByName('interior');
     if (i) i.visible = on;
+  }
+
+  /** Nothing on the car shines by itself (its outline in the garage). */
+  setDark(on: boolean): void {
+    this.glow.points.visible = !on;
+    const seen = new Set<THREE.Material>();
+    this.root.traverse((n) => {
+      if (!(n instanceof THREE.Mesh)) return;
+      for (const m of (Array.isArray(n.material) ? n.material : [n.material]) as THREE.Material[]) {
+        if (seen.has(m) || !(m instanceof THREE.MeshStandardMaterial)) continue;
+        seen.add(m);
+        const u = m.userData as { shine?: number };
+        u.shine ??= m.emissiveIntensity;
+        m.emissiveIntensity = on ? 0 : u.shine;
+      }
+    });
+  }
+
+  get frontLamps(): number {
+    return this.built.lamps.front.length;
+  }
+
+  setFrontLit(n: number, size = 1): void {
+    this.glow.setFrontLit(n, size);
   }
 
   /** Brake lights: brighter lamps and glow while the brakes are on. */

@@ -92,6 +92,15 @@ export class GaragePreview {
     this.scene.add(this.car.root);
   }
 
+  /** Only an outline: a car that is not won yet. */
+  setSecret(on: boolean): void {
+    const [hemi, sun, rim] = this.lights;
+    if (hemi) hemi.intensity = on ? 0 : 2;
+    if (sun) sun.intensity = on ? 0 : 3.4;
+    if (rim) rim.intensity = on ? 0.16 : 1.2;
+    this.car?.setDark(on);
+  }
+
   /** Drag to orbit on this element. */
   attach(el: HTMLElement): void {
     this.detach();

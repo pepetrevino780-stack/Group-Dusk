@@ -28,6 +28,7 @@ export const SIL: Record<CarId, Silhouette> = {
   blitz: { cabinFront: 0.72, wing: 2, flares: 'stock', lightPod: 4, scoop: false, traits: ['vents'] },
   zero: { cabinFront: 0.85, wing: 2, flares: 'stock', lightPod: 0, scoop: false, traits: ['vents', 'splitter', 'roofScoop'] },
   kaze: { cabinFront: 0.78, wing: 2, flares: 'stock', lightPod: 0, scoop: true, traits: ['flaps', 'ducts'] },
+  leggenda: { cabinFront: 0.9, wing: 2, flares: 'stock', lightPod: 4, scoop: false, traits: ['louvres', 'vents', 'ducts', 'diffuser'] },
 };
 
 export interface V3 {

@@ -16,6 +16,7 @@ import { contractText } from './contracts';
 import { MOOD_TEXT, RIVALS, moodOf, portrait, type RivalId } from './grudge';
 import type { RaceSession } from './session';
 import { pickTip } from './tips';
+import { DIFFICULTY_LABEL, PROFILE_LABEL } from './difficulty';
 
 const F = CONFIG.flyby;
 const hex = (c: number): string => `#${c.toString(16).padStart(6, '0')}`;
@@ -46,21 +47,21 @@ export class RaceIntro {
     const cr = plan.challenge ? challengeRace(plan.challenge.tier, plan.challenge.race) : null;
     const rivals: LoadingRival[] = cr
       ? cr.rivals.map((r) => ({ name: r.name, sub: app.carName(r.carId), color: '#ffd166' }))
-      : ids.map((id) => ({ name: RIVALS[id].name, sub: MOOD_TEXT[moodOf(s.grudges[id].heat)], color: RIVALS[id].color, face: portrait(id, moodOf(s.grudges[id].heat)) }));
+      : ids.map((id) => ({ name: RIVALS[id].name, sub: `${MOOD_TEXT[moodOf(s.grudges[id].heat)]}${plan.difficulty ? ` · ${PROFILE_LABEL[RIVALS[id].profile]}` : ''}`, color: RIVALS[id].color, face: portrait(id, moodOf(s.grudges[id].heat)) }));
     const grounds = [...new Set((p.course?.marks.grounds ?? p.surfaces).map((x: { surface: Surface; ground?: Ground }): Ground => x.ground ?? (biome === 'snow' && x.surface !== 'tarmac' ? 'snow' : x.surface)))];
     const tip = pickTip(
       {
         biome, grounds, drive: getCarDef(plan.setup.carId).cfg.drive, jumps: p.jumps.length > 0, sides: app.sidePathsOf(p), laps: p.def.laps, night: (p.night ?? 0) > 0.4,
         weather: p.weather ?? 'clear', zones: (p.course?.marks.zones ?? []).map((z) => z.kind), fast: !p.course,
         nitro: s.nitro, rivals: ids, duel: plan.duel !== undefined, egg: EGGS[p.def.id] !== undefined && !s.eggs.includes(p.def.id), touch: app.mobile,
-        easy: st.handling === 'easy', line: st.raceLine === 'on' || (st.raceLine === 'auto' && (CONFIG.raceLine.autoStages as readonly string[]).includes(p.def.id)), races: s.races,
+        easy: st.handling === 'easy', line: st.raceLine === 'on' || (st.raceLine === 'auto' && (CONFIG.raceLine.autoStages as readonly string[]).includes(p.def.id)), races: s.races, level: plan.difficulty,
       },
       shown++,
     );
     this.screen = new LoadingScreen(document.body, {
       biome,
       seed: hashString(p.def.id),
-      kicker: plan.duel ? `DUEL WITH ${RIVALS[plan.duel].name.toUpperCase()}` : plan.testDrive ? `TEST DRIVE: ${app.carName(plan.setup.carId).toUpperCase()}` : KICKER[plan.mode],
+      kicker: plan.duel ? `DUEL WITH ${RIVALS[plan.duel].name.toUpperCase()}` : plan.testDrive ? `TEST DRIVE: ${app.carName(plan.setup.carId).toUpperCase()}` : `${KICKER[plan.mode]}${plan.difficulty ? ` · ${DIFFICULTY_LABEL[plan.difficulty]}` : ''}`,
       name: p.name,
       facts: [p.surfaceLabel.toUpperCase(), `${(p.def.lengthM / 1000).toFixed(1)} KM${p.def.laps > 1 ? ` × ${p.def.laps} LAPS` : ''}`, ...((p.night ?? 0) > 0.4 ? ['NIGHT'] : [])],
       deals: plan.contracts.map((c) => `${c.sponsor.toUpperCase()}: ${contractText(c)}  +${Math.round(CONFIG.contracts.bonusFrac * 100)}% COINS`),

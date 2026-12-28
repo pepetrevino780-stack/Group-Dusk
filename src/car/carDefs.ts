@@ -1,6 +1,6 @@
 // The 6 cars (CLAUDE.md section 8). All numbers come from CONFIG.cars. Invented names only.
 import { CONFIG } from '../config';
-import { CAR_IDS, type CarId, type CarSetup } from '../types';
+import { ALL_CARS, type CarId, type CarSetup } from '../types';
 import { upgradeMultipliers, type UpgradeMul } from './upgrades';
 
 export type CarConfig = (typeof CONFIG.cars)[CarId];
@@ -48,7 +48,7 @@ function buildWheels(cfg: CarConfig): CarDef['wheels'] {
 }
 
 const DEFS = new Map<CarId, CarDef>();
-for (const id of CAR_IDS) {
+for (const id of ALL_CARS) {
   const cfg = CONFIG.cars[id];
   DEFS.set(id, { id, name: cfg.name, cfg, wheels: buildWheels(cfg) });
 }
@@ -74,9 +74,17 @@ export function mulFor(setup: Pick<CarSetup, 'upgrades' | 'chassisChoice' | 'lik
   const k = setup.like;
   if (!k) return upgradeMultipliers(setup.upgrades, setup.chassisChoice);
   const m = upgradeMultipliers(k.upgrades, k.chassisChoice);
-  return { ...m, engine: m.engine * k.level, topSpeed: m.topSpeed * k.level, grip: m.grip * k.level, brakes: m.brakes * k.level };
+  const t = k.tune;
+  return {
+    ...m,
+    engine: m.engine * k.level * (t?.accel ?? 1),
+    topSpeed: m.topSpeed * k.level * (t?.top ?? 1),
+    grip: m.grip * k.level * (t?.handling ?? 1),
+    brakes: m.brakes * k.level * (t?.brakes ?? 1),
+    traction: m.traction * k.level * (t?.traction ?? 1),
+  };
 }
 
 export function allCarDefs(): CarDef[] {
-  return CAR_IDS.map(getCarDef);
+  return ALL_CARS.map(getCarDef);
 }

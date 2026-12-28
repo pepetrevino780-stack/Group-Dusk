@@ -10,6 +10,8 @@ export interface UpgradeMul {
   brakes: number;
   armour: number; // damage divisor
   mass: number;
+  /** Share of the engine the driven wheels can put down (rivals only; 1 for the player). */
+  traction: number;
 }
 
 export function clampLevel(l: number): number {
@@ -36,5 +38,6 @@ export function upgradeMultipliers(levels: UpgradeLevels, chassis: ChassisChoice
     brakes: 1 + u.brakesPerL * L('brakes'),
     armour: chassis === 'armour' ? 1 + u.armourPerL * L('chassis') : 1,
     mass: chassis === 'light' ? 1 + u.massPerL * L('chassis') : 1,
+    traction: 1,
   };
 }

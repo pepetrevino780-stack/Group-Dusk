@@ -20,9 +20,22 @@
 .pod-cap.all .pod-card.p1 { transform-origin: 50% 100%; margin-bottom: 8px; }
 .pod-card.you { box-shadow: 0 0 0 3px #fff4e0; }
 .pod-skip { position: absolute; bottom: max(10px, env(safe-area-inset-bottom)); left: 0; right: 0; text-align: center; font-size: clamp(10px, 1.7vh, 14px); letter-spacing: 0.14em; opacity: 0.75; }
+/* Career: the metal of the difficulty (CONFIG.podium.levels) */
+.lv-easy { --m: #c97a42; --ml: #f0b184; --md: #6e3818; } .lv-normal { --m: #c3cbdd; --ml: #ffffff; --md: #5d6784; } .lv-hard { --m: #ffc62e; --ml: #fff0a8; --md: #96600a; }
+.pod-head .pod-lv { align-self: flex-start; font-style: normal; margin-top: 4px; padding: 3px 14px; font-size: clamp(12px, 2.1vh, 18px); letter-spacing: 0.2em; color: #15101f; text-shadow: none; background: linear-gradient(110deg, var(--m), var(--ml) 45%, var(--m)); }
+.pod-win { position: absolute; top: max(14px, env(safe-area-inset-top)); left: max(24px, env(safe-area-inset-left)); display: flex; align-items: center; gap: 16px; padding: 10px 26px 10px 18px; background: #15101ff0; border: 3px solid var(--m); box-shadow: 0 0 0 3px #15101f, 0 0 34px color-mix(in srgb, var(--m) 45%, transparent); white-space: nowrap; animation: pod-win 0.5s cubic-bezier(0.2, 1.4, 0.4, 1) both; }
+.pod-win .cup { width: clamp(38px, 8vh, 66px); height: clamp(42px, 9vh, 74px); }
+.pod-win > div { display: flex; flex-direction: column; gap: 3px; }
+.pod-win b { font-weight: 400; font-size: clamp(20px, 5vh, 44px); line-height: 1; letter-spacing: 0.06em; color: transparent; background: linear-gradient(110deg, var(--m), var(--ml) 40%, var(--m) 60%, var(--ml)); -webkit-background-clip: text; background-clip: text; }
+.pod-win span { font-size: clamp(11px, 2vh, 16px); letter-spacing: 0.12em; }
+.lv-hard .pod-win { padding: 14px 34px 14px 24px; }
+.lv-hard .pod-win b { font-size: clamp(24px, 6.4vh, 56px); background-size: 220% 100%; animation: pod-shine 2.6s linear infinite; }
+@keyframes pod-win { from { opacity: 0; transform: translate(-60px, 0) scale(1.1); } }
+@keyframes pod-shine { to { background-position: -220% 0; } }
+@media (max-height: 520px) { .pod-win, .lv-hard .pod-win { padding: 6px 16px 6px 10px; gap: 10px; } }
 /* Results beside the podium that goes on behind them */
 .podium-on .gd-screen.modal[data-screen='finish'] { background: linear-gradient(90deg, #0b0712d9 0%, #0b071266 52%, #0b071200 78%); align-items: flex-start; }
 .podium-on .gd-screen.modal[data-screen='finish'] .gd-panel { margin-left: max(1.5vw, 0px); max-width: min(620px, 60vw); }
 @keyframes pod-in { from { opacity: 0; transform: translateY(28px); } }
 @media (max-width: 700px) { .podium-on .gd-screen.modal[data-screen='finish'] .gd-panel { max-width: 94vw; margin-left: 0; } }
-@media (prefers-reduced-motion: reduce) { .pod-card { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .pod-card, .pod-win, .lv-hard .pod-win b { animation: none; } }

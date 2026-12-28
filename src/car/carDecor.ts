@@ -12,6 +12,7 @@ import { kitSilhouette } from './kit';
 import { cabinShape } from './carCabin';
 import { paintShade } from './parts';
 import { SIL, carLayout } from './layout';
+import { liveryArt, type SidePen, type TopPen } from './liveries';
 import type { CarNodeName } from './carModel';
 
 const SIZE = 1024;
@@ -197,6 +198,23 @@ function drawGlyph(ctx: CanvasRenderingContext2D, id: string, fill: string, ink:
       ctx.fill();
       ctx.stroke();
       break;
+    case 'decal-laurel':
+      // Two branches that nearly meet at the top, a star between them
+      for (const s of [-1, 1]) for (let k = 0; k < 6; k++) {
+        const a = 0.35 + k * 0.42;
+        ctx.save();
+        ctx.translate(s * 0.4 * Math.sin(a), 0.4 * Math.cos(a));
+        ctx.rotate(-s * (a + 0.5));
+        ctx.beginPath();
+        ctx.ellipse(0, -0.02, 0.062, 0.145, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
+      poly(ctx, Array.from({ length: 10 }, (_v, i) => [Math.sin((i * Math.PI) / 5) * (i % 2 ? 0.08 : 0.19), 0.02 - Math.cos((i * Math.PI) / 5) * (i % 2 ? 0.08 : 0.19)] as [number, number]));
+      ctx.fill();
+      ctx.stroke();
+      break;
     case 'decal-crown':
       poly(ctx, [[-0.45, 0.32], [-0.45, -0.25], [-0.22, 0.02], [0, -0.38], [0.22, 0.02], [0.45, -0.25], [0.45, 0.32]]);
       ctx.fill();
@@ -248,10 +266,58 @@ function ribbon(ctx: Ctx, m: Map2, x0: number, y0: number, x1: number, y1: numbe
 }
 
 /** Works colours: each car wears its own graphic until another livery is bought. */
-const WORKS: Record<CarId, 'ribbons' | 'slash' | 'rays' | 'steps'> = { comet: 'steps', vagn: 'steps', lucciola: 'rays', mule: 'slash', ferro: 'slash', blitz: 'slash', zero: 'ribbons', kaze: 'ribbons' };
+const WORKS: Record<CarId, 'ribbons' | 'slash' | 'rays' | 'steps' | 'dusk'> = { comet: 'steps', vagn: 'steps', lucciola: 'rays', mule: 'slash', ferro: 'slash', blitz: 'slash', zero: 'ribbons', kaze: 'ribbons', leggenda: 'dusk' };
+
+/** Three lines of evening light, from high to low: the colours of the Vesper works team. */
+const DUSK_LINES = ['#ffb04a', '#e8604c', '#5a2a8a'] as const;
 
 function mix(a: string, b: string, t: number): string {
   return `#${new THREE.Color(a).lerp(new THREE.Color(b), t).getHexString()}`;
+}
+
+/** Pens for the designs of liveries.ts. The left side of the car reads the other way round, words do not. */
+function sidePen(ctx: Ctx, c: Cell, m: Map2): SidePen {
+  return {
+    poly: (pts, color) => shape(ctx, m, pts, color),
+    band: (y0, y1, color) => shape(ctx, m, [[-3, y0], [3, y0], [3, y1], [-3, y1]], color),
+    sweep: (x0, y0, x1, y1, w0, w1, color) => ribbon(ctx, m, x0, y0, x1, y1, w0, w1, color),
+    fade: (x0, x1, y0, y1, color) => {
+      const g = ctx.createLinearGradient(m.X(x0), 0, m.X(x1), 0);
+      g.addColorStop(0, color);
+      g.addColorStop(1, `${color}00`);
+      ctx.fillStyle = g;
+      ctx.fillRect(c.px, m.Y(y1), c.pw, m.Y(y0) - m.Y(y1));
+    },
+    disc: (x, y, r, color) => {
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.ellipse(m.X(x), m.Y(y), Math.abs(m.X(x + r) - m.X(x)), r * m.k, 0, 0, Math.PI * 2);
+      ctx.fill();
+    },
+    word: (text, x, y, h, color) => {
+      // Metres per pixel differ along and up the car
+      const sx = Math.abs(m.X(1) - m.X(0)) / m.k;
+      ctx.save();
+      ctx.translate(m.X(x), m.Y(y));
+      ctx.scale(sx, 1);
+      word(ctx, text, 0, 0, h * m.k, color);
+      ctx.restore();
+    },
+  };
+}
+function topPen(ctx: Ctx, c: Cell): TopPen {
+  const m: Map2 = { X: (x) => c.px + x * c.pw, Y: (y) => c.py + y * c.ph, k: c.ph, dir: 1 };
+  return {
+    poly: (pts, color) => shape(ctx, m, pts, color),
+    band: (v0, v1, color) => shape(ctx, m, [[-0.02, v0], [1.02, v0], [1.02, v1], [-0.02, v1]], color),
+    sweep: (u0, v0, u1, v1, w0, w1, color) => ribbon(ctx, m, u0, v0, u1, v1, w0, w1, color),
+    disc: (u, v, r, color) => {
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.ellipse(m.X(u), m.Y(v), r * c.pw, r * c.pw, 0, 0, Math.PI * 2);
+      ctx.fill();
+    },
+  };
 }
 
 /** Livery on the flanks and doors, in chassis coordinates. */
@@ -265,6 +331,12 @@ function drawSide(ctx: Ctx, c: Cell, look: CarLook, carId: CarId, L: number, yb:
   ctx.clip();
   const mid = (yb + belt) / 2;
   const band = (y0: number, y1: number, color: string): void => shape(ctx, m, [[-3, y0], [3, y0], [3, y1], [-3, y1]], color);
+  const art = liveryArt(look.liveryId);
+  if (art) {
+    art.side(sidePen(ctx, c, m));
+    ctx.restore();
+    return;
+  }
   switch (look.liveryId) {
     case 'livery-stripes':
       band(mid + 0.06, mid + 0.12, sec);
@@ -344,6 +416,14 @@ function drawSide(ctx: Ctx, c: Cell, look: CarLook, carId: CarId, L: number, yb:
             const a0 = Math.PI - 0.52 + i * 0.13;
             shape(ctx, m, [[1.25, -0.36], [1.25 + Math.cos(a0) * 4, -0.36 + Math.sin(a0) * 2.4], [1.25 + Math.cos(a0 + 0.065) * 4, -0.36 + Math.sin(a0 + 0.065) * 2.4]], i % 3 === 1 ? CREAM : i % 3 === 2 ? deep : sec);
           }
+          break;
+        case 'dusk':
+          // Along the waist, then up over the hip to the wing
+          DUSK_LINES.forEach((col, i) => {
+            const y = -0.035 - i * 0.052;
+            const k = i * 0.045;
+            shape(ctx, m, [[3, y], [-0.52 - k, y], [-0.86 - k, y + 0.3], [-3, y + 0.3], [-3, y + 0.256], [-0.835 - k, y + 0.256], [-0.5 - k, y - 0.044], [3, y - 0.044]], col);
+          });
           break;
         case 'steps':
           [sec, mix(sec, '#ffb04a', 0.55), deep].forEach((col, i) => {
@@ -532,7 +612,9 @@ export class CarDecor {
       const cy = c.py + c.ph / 2;
       ctx.fillStyle = look.secondary;
       const l = look.liveryId;
-      if (l === 'livery-stripes' || l === 'livery-dusk') for (const s of [-1, 1]) ctx.fillRect(c.px, cy + s * c.ph * 0.13 - c.ph * 0.055, c.pw, c.ph * 0.11);
+      const art = liveryArt(l);
+      if (art) art.top(topPen(ctx, c), hood);
+      else if (l === 'livery-stripes' || l === 'livery-dusk') for (const s of [-1, 1]) ctx.fillRect(c.px, cy + s * c.ph * 0.13 - c.ph * 0.055, c.pw, c.ph * 0.11);
       else if (l === 'livery-hoops') ctx.fillRect(c.px + c.pw * 0.4, c.py, c.pw * 0.2, c.ph);
       else if (l === null) {
         const w = WORKS[this.carId];
@@ -546,12 +628,16 @@ export class CarDecor {
         else if (w === 'rays') for (let i = 0; i < 9; i++) {
           const a = Math.PI * (0.62 + i * 0.095);
           shape(ctx, m, [[1.05, 0.5], [1.05 + Math.cos(a) * 2, 0.5 + Math.sin(a) * 2], [1.05 + Math.cos(a + 0.15) * 2, 0.5 + Math.sin(a + 0.15) * 2]], i % 3 === 1 ? CREAM : i % 3 === 2 ? deep : look.secondary);
+        } else if (w === 'dusk') {
+          // From the nose they open toward the windscreen
+          for (const s of [-1, 1]) DUSK_LINES.forEach((col, i) => shape(ctx, m, [[1.05, 0.5 + s * (0.05 + i * 0.042)], [1.05, 0.5 + s * (0.085 + i * 0.042)], [-0.05, 0.5 + s * (0.165 + i * 0.085)], [-0.05, 0.5 + s * (0.095 + i * 0.085)]], col));
         } else [look.secondary, mix(look.secondary, '#ffb04a', 0.55), deep].forEach((col, i) => shape(ctx, m, [[-0.1, 0.1 + i * 0.085], [1.1, 0.1 + i * 0.085], [1.1, 0.17 + i * 0.085], [-0.1, 0.17 + i * 0.085]], col));
       }
       // Reads from the front on the hood, from behind on the roof
       const rot = hood ? -Math.PI / 2 : Math.PI / 2;
       if (hood) {
         if (look.decalIds[0]) decal(look.decalIds[0], c.px + c.pw * 0.5, cy, c.ph * 0.42, -Math.PI / 2);
+        else if (liveryArt(l)) word(ctx, 'OKTRA', c.px + c.pw * 0.9, cy, c.ph * 0.085, inkOn(look.primary), undefined, rot);
         else if (!plain && !kitSilhouette(this.carId, look.kit).scoop) word(ctx, 'OKTRA', c.px + c.pw * 0.8, cy, c.ph * 0.1, inkOn(CREAM), CREAM, rot);
       } else {
         ctx.translate(c.px + c.pw * 0.36, cy);
@@ -598,4 +684,5 @@ const FINISH_DECOR: Record<CarLook['finish'], { metalness: number; roughness: nu
   metallic: { metalness: 0.3, roughness: 0.4 },
   pearl: { metalness: 0.25, roughness: 0.3 },
   chrome: { metalness: 0.4, roughness: 0.25 },
+  flip: { metalness: 0.3, roughness: 0.3 },
 };

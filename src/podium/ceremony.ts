@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { CONFIG } from '../config';
 import { Rng } from '../core/rng';
-import type { Biome } from '../types';
+import type { Biome, Difficulty } from '../types';
 import { actTime, CLAP_ACT, sampleAct } from './acts';
 import type { CastMember } from './cast';
 import { bottleGeometry, cupGeometry, Figure } from './figure';
@@ -17,6 +17,8 @@ export interface CeremonyInfo {
   biome: Biome;
   low: boolean;
   calm: boolean;
+  /** Career race: the difficulty it was driven on, shown in its metal. */
+  level: Difficulty | null;
 }
 
 interface Actor {
@@ -85,6 +87,9 @@ export class Ceremony {
   private readonly flashes: THREE.Mesh[] = [];
   private readonly beams: THREE.Mesh[] = [];
   private readonly flags: THREE.Mesh[] = [];
+  private sunburst: THREE.Mesh | null = null;
+  private sparks: THREE.InstancedMesh | null = null;
+  private readonly sparkSeed: number[] = [];
   private readonly r = new Rng(77);
   private aspect = 0;
 
@@ -141,17 +146,25 @@ export class Ceremony {
     }
 
     // Platform, steps, wall
-    const deck = std(0x2a2140);
+    const L = o.level ? C.levels[o.level] : null;
+    const hard = o.level === 'hard';
+    const deck = std(hard ? 0x17111f : 0x2a2140);
     mesh(new THREE.BoxGeometry(10.4, 0.5, 4.6), deck, 0, -0.25, 0.2);
-    mesh(new THREE.BoxGeometry(10.5, 0.09, 0.07), flat(0xffb04a), 0, -0.06, 2.52, false);
+    mesh(new THREE.BoxGeometry(10.5, 0.09, 0.07), flat(L ? new THREE.Color(L.metal).getHex() : 0xffb04a), 0, -0.06, 2.52, false);
     const metal = ['#ffd166', '#dfe6f2', '#e0935a'];
     for (const m of o.top) {
       const s = C.steps[m.place - 1];
       if (!s) continue;
-      const side = std(m.place === 1 ? 0x8a2442 : 0x3b2a5c);
+      const side = std(hard ? 0x1d1526 : m.place === 1 ? 0x8a2442 : 0x3b2a5c);
       const front = keep(canvas(320, 200, (g) => {
-        g.fillStyle = m.place === 1 ? '#a82c4c' : '#46316e';
+        g.fillStyle = hard ? '#221830' : m.place === 1 ? '#a82c4c' : '#46316e';
         g.fillRect(0, 0, 320, 200);
+        if (L) {
+          // Framed in the metal of the difficulty; Hard is all black and gold
+          g.strokeStyle = L.metal;
+          g.lineWidth = 5;
+          g.strokeRect(9, 21, 302, 170);
+        }
         g.fillStyle = '#00000026';
         g.beginPath();
         g.moveTo(0, 200);
@@ -206,16 +219,16 @@ export class Ceremony {
       // The event in the middle
       g.fillStyle = '#1a1030';
       g.fillRect(448, 0, 640, 196);
-      g.fillStyle = '#ff8a3d';
+      g.fillStyle = L?.metal ?? '#ff8a3d';
       g.fillRect(448, 188, 640, 8);
-      g.fillStyle = '#ffd166';
+      g.fillStyle = L?.metal ?? '#ffd166';
       fit(g, 'GROUP DUSK RALLY', 768, 56, 44, 580);
       g.fillStyle = '#fff4e0';
       fit(g, o.title.toUpperCase(), 768, 128, 78, 590);
     }));
     const wm = keep(new THREE.MeshStandardMaterial({ map: wall, roughness: 0.92, color: 0xb0a4bc }));
     mesh(new THREE.PlaneGeometry(9.2, 3.35), wm, 0, 1.78, C.wallZ, false);
-    const pipe = std(0x3a3450, { metalness: 0.3, roughness: 0.5 });
+    const pipe = L ? std(new THREE.Color(L.metal).getHex(), { metalness: 0.45, roughness: 0.35 }) : std(0x3a3450, { metalness: 0.3, roughness: 0.5 });
     for (const x of [-4.75, 4.75]) mesh(new THREE.BoxGeometry(0.16, 5, 0.16), pipe, x, 2.3, C.wallZ + 0.05);
     mesh(new THREE.BoxGeometry(9.7, 0.16, 0.16), pipe, 0, 4.62, C.wallZ + 0.05);
     // Flags in the drivers' colours
@@ -244,10 +257,11 @@ export class Ceremony {
       const f = mesh(new THREE.PlaneGeometry(0.86, 1.1, 8, 1).translate(0, -0.55, 0), keep(new THREE.MeshStandardMaterial({ map: t, side: THREE.DoubleSide, roughness: 0.9 })), s.x * 1.02, 4.56, C.wallZ + 0.24, false);
       this.flags.push(f);
     }
+    if (o.level) this.crest(o.level, o.low, keep, mesh);
     // Lamps with soft beams
     if (!o.low) {
-      const beam = keep(new THREE.MeshBasicMaterial({ color: 0xffe2b0, transparent: true, opacity: 0.07, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
-      for (const x of [-3.4, 3.4]) {
+      const beam = keep(new THREE.MeshBasicMaterial({ color: L ? new THREE.Color(L.light).lerp(new THREE.Color(L.metal), 0.4) : 0xffe2b0, transparent: true, opacity: L?.beam ?? 0.07, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+      for (const x of (L?.beams ?? 1) > 1 ? [-3.9, 3.9, -2.7, 2.7] : [-3.4, 3.4]) {
         const b = mesh(new THREE.ConeGeometry(0.95, 5.2, 18, 1, true).translate(0, -2.6, 0), beam, x, 4.55, C.wallZ + 0.5, false);
         b.receiveShadow = false;
         this.beams.push(b);
@@ -326,13 +340,13 @@ export class Ceremony {
     }
 
     // Confetti and spray
-    const K = o.low ? 90 : 240;
+    const K = Math.round((o.low ? 90 : 240) * (L?.confetti ?? 1));
     this.confetti = new THREE.InstancedMesh(keep(new THREE.PlaneGeometry(0.075, 0.045)), keep(new THREE.MeshBasicMaterial({ side: THREE.DoubleSide })), K);
     this.confetti.frustumCulled = false;
     this.confetti.visible = false;
     this.bits = new Float32Array(K * 6);
     const win = o.top[0];
-    const cols = [win?.color ?? '#ffd166', win?.racer.primary ?? '#ff8a3d', '#ffd166', '#fff4e0', '#2de2e6', '#ff5a8a'].map((c) => new THREE.Color(c));
+    const cols = (L ? [L.metal, win?.racer.primary ?? '#ff8a3d', L.light, L.metal, hard ? '#ffe27a' : '#fff4e0', hard ? L.dark : '#2de2e6'] : [win?.color ?? '#ffd166', win?.racer.primary ?? '#ff8a3d', '#ffd166', '#fff4e0', '#2de2e6', '#ff5a8a']).map((c) => new THREE.Color(c));
     for (let i = 0; i < K; i++) {
       this.confetti.setColorAt(i, cols[i % cols.length] ?? new THREE.Color());
       this.bits.set([this.r.range(-4.4, 4.4), this.r.range(4.4, 10.5), this.r.range(-1.2, 3.2), this.r.range(0, 6), this.r.range(0.75, 1.5), this.r.range(2, 6)], i * 6);
@@ -343,9 +357,92 @@ export class Ceremony {
     this.drops.frustumCulled = false;
     this.dropState = new Float32Array(Dn * 7);
     this.scene.add(this.drops);
+    if (L?.sparks && !o.calm) {
+      // Two fountains of gold beside the steps, from the moment the winner steps up
+      const S = o.low ? 60 : 170;
+      this.sparks = new THREE.InstancedMesh(keep(new THREE.OctahedronGeometry(0.026)), keep(new THREE.MeshBasicMaterial({ color: 0xffffff, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false })), S);
+      this.sparks.frustumCulled = false;
+      this.sparks.visible = false;
+      const hot = [new THREE.Color('#fff3b8'), new THREE.Color('#ffc62e'), new THREE.Color('#ff9a2e')];
+      for (let i = 0; i < S; i++) {
+        this.sparks.setColorAt(i, hot[i % 3] ?? new THREE.Color());
+        this.sparkSeed.push(this.r.range(0, 1), this.r.range(-0.5, 0.5), this.r.range(3.6, 5.2), this.r.range(-0.4, 0.4));
+      }
+      this.scene.add(this.sparks);
+    }
     _m.makeScale(0, 0, 0);
     for (let i = 0; i < Dn; i++) this.drops.setMatrixAt(i, _m);
     this.update(0, 16 / 9);
+  }
+
+  /** The difficulty in its metal, over the winner's flag. Hard: with laurels in front of a turning sunburst. */
+  private crest(level: Difficulty, low: boolean, keep: <T extends { dispose(): void }>(x: T) => T, mesh: (g: THREE.BufferGeometry, m: THREE.Material, x?: number, y?: number, z?: number, shadow?: boolean) => THREE.Mesh): void {
+    const L = C.levels[level];
+    const hard = level === 'hard';
+    const z = C.wallZ + 0.34;
+    const y = 4.14;
+    const tex = keep(canvas(512, 224, (g) => {
+      const plate = (inset: number, fill: string | CanvasGradient): void => {
+        g.fillStyle = fill;
+        g.beginPath();
+        for (const [k, [x, v]] of ([[46, 0], [466, 0], [512, 112], [466, 224], [46, 224], [0, 112]] as const).entries()) {
+          const X = 256 + (x - 256) * (1 - inset / 256);
+          const Y = 112 + (v - 112) * (1 - inset / 112);
+          if (k === 0) g.moveTo(X, Y);
+          else g.lineTo(X, Y);
+        }
+        g.closePath();
+        g.fill();
+      };
+      plate(0, L.dark);
+      const m = g.createLinearGradient(0, 0, 160, 224);
+      m.addColorStop(0, L.light);
+      m.addColorStop(0.38, L.metal);
+      m.addColorStop(0.6, L.light);
+      m.addColorStop(1, L.metal);
+      plate(9, m);
+      plate(26, hard ? '#17111f' : '#1a1030');
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      g.fillStyle = m;
+      fit(g, level.toUpperCase(), 256, 120, 122, 356);
+    }));
+    const size = hard ? 1.22 : 1;
+    const p = mesh(new THREE.PlaneGeometry(1.75 * size, 0.766 * size), keep(new THREE.MeshBasicMaterial({ map: tex, transparent: true })), 0, y, z, false);
+    p.receiveShadow = false;
+    if (!hard) return;
+    // Laurels: leaves along two arcs that hold the plate
+    const leaf = new THREE.Shape();
+    leaf.moveTo(0, -0.17);
+    for (const [x, v] of [[0.066, -0.04], [0.05, 0.08], [0, 0.18], [-0.05, 0.08], [-0.066, -0.04]] as const) leaf.lineTo(x, v);
+    const leaves = new THREE.InstancedMesh(keep(new THREE.ShapeGeometry(leaf)), keep(new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide })), 28);
+    const light = new THREE.Color(L.light);
+    const metal = new THREE.Color(L.metal);
+    for (let i = 0; i < 28; i++) {
+      const s = i < 14 ? -1 : 1;
+      const k = i % 14;
+      const a = -1.12 + Math.floor(k / 2) * 0.33;
+      const out = k % 2 ? 0.62 : -0.5;
+      _q.setFromEuler(_e.set(0, 0, s * -(Math.PI / 2 - a) + s * out + (s < 0 ? 0 : 0)));
+      _m.compose(_v.set(s * 1.28 * Math.cos(a) * 1.02, y + 0.74 * Math.sin(a), z - 0.02), _q, _s.setScalar(1.05));
+      leaves.setMatrixAt(i, _m);
+      leaves.setColorAt(i, k % 2 ? metal : light);
+    }
+    this.scene.add(leaves);
+    this.own.push(leaves);
+    if (low) return;
+    const g = new THREE.BufferGeometry();
+    const at: number[] = [];
+    for (let i = 0; i < L.rays; i++) {
+      const a = (i / L.rays) * Math.PI * 2;
+      const w = 0.115;
+      const R = i % 2 ? 2.5 : 3.1;
+      at.push(0, 0, 0, Math.cos(a - w) * R, Math.sin(a - w) * R, 0, Math.cos(a + w) * R, Math.sin(a + w) * R, 0);
+    }
+    g.setAttribute('position', new THREE.Float32BufferAttribute(at, 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(at.flatMap((_v0, i) => (i % 3 ? [] : i % 9 === 0 ? [0.85, 0.6, 0.18] : [0, 0, 0])), 3));
+    this.sunburst = mesh(g, keep(new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide })), 0, y, C.wallZ + 0.12, false);
+    this.sunburst.receiveShadow = false;
   }
 
   /** Seconds until all three are introduced. */
@@ -394,7 +491,23 @@ export class Ceremony {
       for (let k = 0; k < p.count; k++) p.setZ(k, Math.sin(p.getX(k) * 4.2 + t * 2.1 + i) * 0.05 * -p.getY(k));
       p.needsUpdate = true;
     });
-    this.beams.forEach((b, i) => b.rotation.set(0.3 + 0.12 * Math.sin(t * 0.7 + i), 0, (i ? 1 : -1) * (-0.42 + 0.3 * Math.sin(t * 0.9 + i * 2))));
+    if (this.sunburst) this.sunburst.rotation.z = this.info.calm ? 0.1 : t * 0.16;
+    if (this.sparks) {
+      const from = this.introS - C.winnerS + 0.35;
+      this.sparks.visible = t > from;
+      for (let i = 0; i < this.sparks.count; i++) {
+        const [ph = 0, vx = 0, vy = 0, vz = 0] = this.sparkSeed.slice(i * 4, i * 4 + 4);
+        const k = (t - from) * 0.95 + ph;
+        const life = (k % 1) * 1.05;
+        const born = k >= 1 ? 1 : 0; // nothing before its first launch
+        const sx = i % 2 ? 1 : -1;
+        const s = born * (1 - life / 1.05) * (1 + (i % 3) * 0.3);
+        _m.makeScale(s, s * 2.1, s).setPosition(sx * 3.02 + vx * life, 0.05 + vy * life - 4.4 * life * life, 0.9 + vz * life);
+        this.sparks.setMatrixAt(i, _m);
+      }
+      this.sparks.instanceMatrix.needsUpdate = true;
+    }
+    this.beams.forEach((b, i) => b.rotation.set(0.3 + 0.12 * Math.sin(t * 0.7 + i), 0, (i % 2 ? 1 : -1) * (-0.42 + 0.3 * Math.sin(t * 0.9 + i * 2))));
     this.film(dt, aspect);
   }
 
@@ -537,6 +650,7 @@ export class Ceremony {
     this.confetti.dispose();
     this.drops.dispose();
     this.crowd.dispose();
+    this.sparks?.dispose();
     for (const x of this.own) x.dispose();
   }
 }

@@ -1,5 +1,5 @@
 // Default setups and looks (pure).
-import type { CarId, CarLook, CarSetup } from '../types';
+import { SECRET_CAR, type CarId, type CarLook, type CarSetup } from '../types';
 import { stockLevels } from './upgrades';
 
 /** Each car's factory two-tone (invented liveries only). */
@@ -12,9 +12,10 @@ export const FACTORY_COLORS: Record<CarId, { primary: string; secondary: string 
   blitz: { primary: '#1f3a6b', secondary: '#ffd27a' },
   zero: { primary: '#f7f3ea', secondary: '#3aa7a3' },
   kaze: { primary: '#2a2438', secondary: '#ff6f91' },
+  leggenda: { primary: '#f7f3ea', secondary: '#e8604c' },
 };
 
-const FACTORY_RIMS: Record<CarId, string> = { comet: '#f4f2ee', vagn: '#d9d9d9', lucciola: '#d9d9d9', mule: '#f4f2ee', ferro: '#c9a24a', blitz: '#f4f2ee', zero: '#f4f2ee', kaze: '#c9a24a' };
+const FACTORY_RIMS: Record<CarId, string> = { comet: '#f4f2ee', vagn: '#d9d9d9', lucciola: '#d9d9d9', mule: '#f4f2ee', ferro: '#c9a24a', blitz: '#f4f2ee', zero: '#f4f2ee', kaze: '#c9a24a', leggenda: '#f7f3ea' };
 
 export function defaultLook(carId: CarId): CarLook {
   const c = FACTORY_COLORS[carId];
@@ -22,7 +23,7 @@ export function defaultLook(carId: CarId): CarLook {
     primary: c.primary,
     secondary: c.secondary,
     finish: 'gloss',
-    rimId: 'rim-classic',
+    rimId: carId === SECRET_CAR ? 'rim-legend' : 'rim-classic',
     rimColor: FACTORY_RIMS[carId],
     rimScale: 1,
     tint: 1,

@@ -12,6 +12,7 @@ import { addCoins } from './economy';
 import { MEDAL_RANK } from './medals';
 import { medalPoints } from './progression';
 import { ladderComplete } from './challenge';
+import { LEGEND_REWARD, winCount } from './career';
 import type { AppliedResult, GameMode } from './results';
 import type { RunStats } from './runStats';
 
@@ -92,6 +93,8 @@ export const ACHIEVEMENTS: readonly AchievementDef[] = [
   def('snow_gold', 'Ice Crown', 'Gold or better on every snow stage.', 250, (c) => biomeGold(c.save, 'snow')),
   def('career_all', 'Full Itinerary', `Earn a medal on all ${CAREER_IDS.length} career stages.`, 400, (c) => CAREER_IDS.every((id) => hasMedal(c.save, id, 'bronze'))),
   def('career_gold', 'Golden Season', `Gold or better on all ${CAREER_IDS.length} career stages.`, 1000, (c) => BIOMES.every((b) => biomeGold(c.save, b)), { rare: true }),
+  def('hard_1', 'No Mercy', 'Win a Career race on Hard.', 150, (c) => winCount(c.save.career, 'hard') >= 1),
+  def('legend', 'Legend of the Rally', 'Win every Career race on Hard.', 2000, (c) => c.save.career.claimed.includes(LEGEND_REWARD), { rare: true }),
   def('summit', 'Night Shift', 'Finish Summit Night.', 200, (c) => fin(c)?.stageId === 'snow-04' || hasMedal(c.save, 'snow-04', 'bronze')),
   def('loops_all', 'Ring Collector', 'Earn a medal on every circuit.', 300, (c) => LOOP_IDS.every((id) => hasMedal(c.save, id, 'bronze'))),
   def('lap_record', 'Lap Record', 'Set a best lap on a circuit.', 75, (c) => fin(c)?.result?.lapImproved === true),

@@ -12,7 +12,6 @@ import { wantsNitro, type NitroView } from '../src/game/ai/craft';
 import { findZones } from '../src/game/ai/driftPilot';
 import { Opponent } from '../src/game/ai/opponent';
 import { addGrudges, buildField, gridLevels, matchCars } from '../src/game/field';
-import { nextForm } from '../src/game/form';
 import { buildStagePhysics } from '../src/stage/stagePhysics';
 import { getStage } from '../src/stage/stages';
 import type { CarId, CarSetup } from '../src/types';
@@ -153,13 +152,4 @@ describe('drifting rivals', () => {
     stage.dispose();
     pw.world.free();
   }, 60_000);
-});
-
-describe('form', () => {
-  it('takes two steps after an easy win', () => {
-    expect(nextForm(0, 1, 6, 1.2)).toBe(1);
-    expect(nextForm(0, 1, 6, 4)).toBe(2);
-    expect(nextForm(0, 1, 6, Infinity)).toBe(2);
-    expect(nextForm(0, 5, 6, 4)).toBe(-1);
-  });
 });

@@ -19,7 +19,7 @@ import { Music } from '../fx/music';
 import type { DamageSystem } from '../car/damage';
 import { defaultSetup } from '../car/setup';
 import { getCarDef } from '../car/carDefs';
-import type { CarId, CarSetup, StageDef } from '../types';
+import type { CarId, CarSetup, Difficulty, StageDef } from '../types';
 import { buildStagePhysics } from '../stage/stagePhysics';
 import { buildStageVisual } from '../stage/stageVisual';
 import { skylineOf } from '../stage/scenery';
@@ -39,10 +39,11 @@ import { track } from './analytics';
 import { canShowMidgame, newAdClock, noteMidgame, type AdClock } from './adPolicy';
 import { countRace } from './rewards';
 import { nextRace, stageUnlockedById } from './progression';
-import { nextForm } from './form';
 import { RIVALS, afterDuel, afterRace, lineUp, type RivalId } from './grudge';
-import { applyChallenge, applyContracts, applyDailyRallyStage, applyDailyRecord, applyRunBonuses, applyStageResult, type AppliedResult, type GameMode, applyEgg, payDuel, progressView } from './results';
+import { applyCareerWin, applyChallenge, applyContracts, applyDailyRallyStage, applyDailyRecord, applyRunBonuses, applyStageResult, type AppliedResult, type GameMode, applyEgg, payDuel, progressView, settleRewards } from './results';
+import { hasWon, type CareerReward } from './career';
 import { pickContracts, type Contract } from './contracts';
+import { careerPace, tuneField } from './difficulty';
 import { hashCombine } from '../core/rng';
 import { challengeRace } from './challenge';
 import { dailyCar, dailyParamsFor, dailyRallyId, dailyRecordId, dailyTyre, newRally, touchStreak, utcDay } from './daily';
@@ -56,6 +57,8 @@ import { RaceIntro } from './intro';
 import type * as PodiumModule from '../podium/show';
 import * as menus from '../ui/menus';
 import * as race from '../ui/raceScreens';
+import { careerLand } from '../ui/career';
+import { openReveal } from '../ui/reveal';
 
 export interface AppCore {
   platform: Platform;
@@ -101,6 +104,8 @@ export interface DrivePlan {
   contractsRerolled: boolean;
   /** A duel with one of the two rivals who remember you. */
   duel?: RivalId;
+  /** Career races against a grid: how good the rivals' cars are. Fixed for the whole race, retries included. */
+  difficulty?: Difficulty;
 }
 
 type View = 'menu' | 'garage' | 'drive';
@@ -326,9 +331,10 @@ export class App {
 
   /** Garage / shop: render the turntable preview instead of the stage. */
   /** Garage turntable; `make` comes from the lazily loaded garage chunk. */
-  showGarageView(carId: CarId, setup: CarSetup, make: () => GaragePreview): void {
+  showGarageView(carId: CarId, setup: CarSetup, make: () => GaragePreview, secret = false): void {
     if (!this.preview) this.preview = make();
     this.preview.setCar(carId, setup.look);
+    this.preview.setSecret(secret);
     this.preview.attach(this.rc.renderer.domElement);
     this.view = 'garage';
   }
@@ -368,7 +374,9 @@ export class App {
     }
     this.leaveDriveView();
     this.music.play('menu');
+    if (settleRewards(this.save.data).length > 0) this.save.save(); // rewards for races won before there were any
     this.checkAchievements('menu'); // before the menu is built (it shows the count)
+    if (this.showReveals(() => this.showMain(), () => this.session === null)) return;
     this.router.show(menus.mainMenu(this));
   }
 
@@ -376,6 +384,18 @@ export class App {
   showFirstRun(): void {
     this.music.play('menu');
     this.router.show(menus.firstRun(this, () => void this.drive(this.careerPlan('forest-01'))));
+  }
+
+  /** Unlocked, but not shown yet: one screen after another, then `done`. False when there is nothing to show. */
+  showReveals(done: () => void, wanted: () => boolean = () => true): boolean {
+    if (this.save.data.career.unseen.length === 0) return false;
+    void openReveal(this, done, wanted);
+    return true;
+  }
+
+  /** An unlock screen is up: achievement notes wait. */
+  holdToasts(on: boolean): void {
+    this.achToasts.hold(on);
   }
 
   private leaveDriveView(): void {
@@ -404,9 +424,10 @@ export class App {
       testDrive: false,
       carLocked: false,
       tyreLocked: false,
-      back: () => (tutorial || !this.save.data.tutorialDone ? this.showMain() : this.router.show(menus.stageGrid(this, p.def.biome))),
+      back: () => (tutorial || !this.save.data.tutorialDone ? this.showMain() : this.router.show(careerLand(this, p.def.biome))),
       contracts: [],
       contractsRerolled: false,
+      ...(tutorial || !this.settings.rivals ? {} : { difficulty: this.save.data.career.difficulty }),
     };
   }
 
@@ -421,7 +442,8 @@ export class App {
     const s = this.save.data;
     const home = RIVALS[id].home;
     const stage = stageUnlockedById(home, progressView(s)) ? home : 'forest-05';
-    return { ...this.careerPlan(stage), duel: id, tutorial: false, back: () => this.showMain() };
+    const { difficulty: _no, ...plan } = this.careerPlan(stage);
+    return { ...plan, duel: id, tutorial: false, back: () => this.showMain() };
   }
 
   timeAttackPlan(stageId: string, ghost: GhostChoice): DrivePlan {
@@ -483,7 +505,13 @@ export class App {
     const id = this.save.data.lastStage;
     const p = id ? findStage(id) : undefined;
     if (!p) return null;
-    return !isCareer(p) ? this.timeAttackPlan(id, 'lap') : this.careerPlan(nextRace(progressView(this.save.data), id));
+    return !isCareer(p) ? this.timeAttackPlan(id, 'lap') : this.careerPlan(this.nextCareer(id));
+  }
+
+  /** The next race to finish, then the next one not won yet on the chosen difficulty. */
+  nextCareer(from: string): string {
+    const c = this.save.data.career;
+    return nextRace(progressView(this.save.data), from, (id) => hasWon(c, id, c.difficulty));
   }
 
   /** Straight into a Career race, no race card: best tyres, and the contracts show while it loads. */
@@ -643,9 +671,9 @@ export class App {
     // Career: a pack of rivals to chase. Medals still go by time.
     const rivals = CONFIG.field.career[this.settings.quality];
     if (plan.mode === 'career' && !plan.tutorial && (this.settings.rivals || plan.duel) && rivals > 0) {
-      const [{ bestTyre }, ai, { addGrudges, buildField, careerPace, grudgeEntry, matchCars }] = await Promise.all([import('./ai/aiSetup'), import('./ai/opponent'), import('./field')]);
+      const [{ bestTyre }, ai, { addGrudges, buildField, grudgeEntry, matchCars }] = await Promise.all([import('./ai/aiSetup'), import('./ai/opponent'), import('./field')]);
       opponentClass = ai.Opponent;
-      const o = { key: plan.params.def.id, pace: careerPace(plan.params.def.tier, s.form), tyre: bestTyre(st.physics.data) };
+      const o = { key: plan.params.def.id, pace: careerPace(plan.difficulty ?? 'normal', plan.params.def.tier, plan.params.def.id), tyre: bestTyre(st.physics.data) };
       let field = buildField({ ...o, count: rivals });
       if (plan.duel) field = [grudgeEntry(plan.duel, s.grudges[plan.duel].heat, o, CONFIG.grudge.duelPace)];
       else {
@@ -653,8 +681,9 @@ export class App {
         field = addGrudges(field, this.rivalsHere(), { roxy: g.roxy.heat, silas: g.silas.heat, wren: g.wren.heat, juno: g.juno.heat, greta: g.greta.heat }, o);
         for (const f of field) f.explore ??= CONFIG.rivalPaths.others;
       }
-      // Same engine, tyres and upgrades as yours: two a bit above, the rest level or a touch below
-      for (const f of matchCars(field, plan.setup)) opponents.push({ ...f, tier: plan.params.def.tier, ghost: false });
+      // Same engine, tyres and upgrades as yours, as much better or worse as the difficulty says, and nobody eases off or
+      // speeds up for you on the way. A duel is one against one, a touch above.
+      for (const f of plan.duel ? matchCars(field, plan.setup) : tuneField(field, plan.setup, plan.difficulty ?? 'normal', plan.params.def.id)) opponents.push({ ...f, rubber: plan.duel !== undefined, tier: plan.params.def.tier, ghost: false });
     }
     // Racing line: the way round for this car, with its braking points.
     let raceLine: LineSource | null = null;
@@ -848,11 +877,6 @@ export class App {
       track('duel', { rival: plan.duel, won });
     }
     if (applied && r.egg) applyEgg(s, applied, def.id);
-    if (applied && plan.mode === 'career' && !plan.duel && r.rivals.length > 0) {
-      // Nobody home yet: the win was clear
-      const next = Math.min(...r.rivals.filter((v) => v.finishMs >= r.timeMs).map((v) => v.finishMs - r.timeMs)) / 1000;
-      s.form = nextForm(s.form, place, r.rivals.length + 1, next);
-    }
     const goals = applied
       ? countRace(s, this.day, {
           run: r.run,
@@ -862,18 +886,32 @@ export class App {
         })
       : [];
     if (applied && plan.contracts.length > 0) applyContracts(s, applied, plan.contracts, r.run, def);
+    let rewards: CareerReward[] = [];
+    if (applied) {
+      if (plan.mode === 'career' && plan.difficulty && r.rivals.length > 0) {
+        const times = r.rivals.filter((v) => v.finishMs >= 0).map((v) => v.finishMs);
+        const best = times.length > 0 ? Math.min(...times) : r.timeMs;
+        applyCareerWin(s, applied, def.id, plan.difficulty, place, Math.abs(best - r.timeMs) / 1000);
+        track('career_race', { stageId: def.id, difficulty: plan.difficulty, place });
+      }
+      rewards = settleRewards(s, applied);
+    }
     const medal = applied?.medal ?? medalFor(r.timeMs, def.medalTimesMs);
     track('stage_finish', { stageId: def.id, timeMs: r.timeMs, medal, improved: applied?.improved ?? false, restartsBeforeFinish: r.restarts });
     this.music.play('finish');
     this.audio.duckMusic(0);
-    this.finishModal = race.finishScreen(this, plan, r, applied, goals);
+    this.finishModal = race.finishScreen(this, plan, r, applied, goals, rewards);
     const results = this.finishModal;
+    const toResults = (): void => {
+      const here = (): boolean => this.finishModal === results; // not restarted or left meanwhile
+      if (here() && !this.showReveals(() => here() && this.router.openModal(results), here)) this.router.openModal(results);
+    };
     if (this.podiumCode?.hasPodium(this, plan, r)) {
-      this.podium = new this.podiumCode.PodiumShow(this, plan, r, () => this.router.openModal(results));
+      this.podium = new this.podiumCode.PodiumShow(this, plan, r, applied?.career ?? null, toResults);
       this.session?.setPodium(true);
       document.documentElement.classList.add('podium-on');
       this.router.openModal(this.podium.screen());
-    } else this.router.openModal(results);
+    } else toResults();
     // The session is finished here, so toasts may show over the finish screen.
     this.checkAchievements('finish', {
       mode: plan.mode,

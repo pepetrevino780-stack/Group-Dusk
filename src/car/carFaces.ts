@@ -185,6 +185,23 @@ export function buildFaces(carId: CarId, P: Parts): FaceLamps {
       glow(c - 0.17, y);
       break;
     }
+    case 'works': {
+      // Four round lamps with bright rings in a black band; between them a narrow grille of upright bars
+      const y = top - 0.12;
+      F.pair(P.in('trim'), 0, c + 0.03, [y - 0.085, y - 0.08], [y + 0.075, y + 0.07], 0.008);
+      F.pair(P.in('chrome'), 0, 0.155, [y - 0.092, y - 0.092], [y + 0.084, y + 0.084], 0.013);
+      F.pair(P.in('trim'), 0, 0.143, [y - 0.08, y - 0.08], [y + 0.072, y + 0.072], 0.018);
+      for (let k = 0; k < 6; k++) F.pair(P.in('chrome'), 0.012 + k * 0.024, 0.02 + k * 0.024, [y - 0.074, y - 0.074], [y + 0.066, y + 0.066], 0.024);
+      F.pair(P.in('secondary'), 0, 0.143, [y - 0.012, y - 0.012], [y + 0.012, y + 0.012], 0.028);
+      for (const side of [-1, 1]) for (const [s, r] of [[c - 0.085, 0.074], [c - 0.26, 0.074]] as const) {
+        const p = F.at(s, y, 0.014, side);
+        roundLamp(P, 1, r, p, 'headlight');
+        P.in('headlight').geo(new THREE.TorusGeometry(r - 0.012, 0.0055, 6, 24).rotateY(Math.PI / 2).translate(p[0] + 0.012, p[1], p[2])); // light ring
+      }
+      F.pair(P.in('indicator'), c + 0.05, c + 0.13, [y - 0.028, y - 0.028], [y + 0.028, y + 0.028], 0.012);
+      glow(c - 0.17, y);
+      break;
+    }
     case 'rect': {
       const y = top - 0.12;
       slats(c - 0.35, y - 0.06, y + 0.06, 5);
@@ -369,6 +386,22 @@ export function buildBumper(carId: CarId, dir: number, B: Parts, bullbar: boolea
       W.sweep(B.in('body'), [[-0.05, 0], [-0.06, 0.04], [-0.2, 0.055], [-0.33, 0.05], [-0.4, 0.01]]);
       W.pair(B.in('trim'), 0, c - 0.08, [-0.42, -0.42], [-0.3, -0.3], 0.052);
       W.sweep(B.in('trim'), [[-0.175, 0.054], [-0.177, 0.062], [-0.2, 0.062], [-0.202, 0.054]]);
+    }
+  } else if (b.bumper === 'works') {
+    if (front) {
+      // Deep and squared off: a wide mouth, a brake duct either side, a lip that stands out
+      W.sweep(B.in('body'), [[-0.075, 0], [-0.09, 0.03], [-0.17, 0.05], [-0.19, 0.045], [-0.34, 0.075], [-0.43, 0.1], [-0.452, 0.095], [-0.455, 0]]);
+      W.sweep(B.in('trim'), [[-0.442, 0.1], [-0.45, 0.165], [-0.468, 0.165], [-0.472, 0.04]]);
+      slotY(-0.4, -0.225, c - 0.3, 0.074, 4);
+      W.pair(B.in('trim'), c - 0.25, c - 0.04, [-0.385, -0.37], [-0.225, -0.235], 0.074);
+      for (let k = 0; k < 2; k++) W.pair(B.in('body'), c - 0.24, c - 0.05, [-0.34 + k * 0.055, -0.33 + k * 0.05], [-0.325 + k * 0.055, -0.315 + k * 0.05], 0.09);
+      for (const s of [-1, 1]) W.panel(B.in('secondary'), s, c + 0.02, c + 0.2, [-0.36, -0.3], [-0.335, -0.275], 0.13); // side fins
+    } else {
+      // The tail is cut away under the lamps: mesh, and the exhausts in the open
+      W.sweep(B.in('body'), [[-0.05, 0], [-0.06, 0.03], [-0.17, 0.045], [-0.2, 0.035], [-0.21, 0]]);
+      W.pair(B.in('trim'), 0, c - 0.05, [-0.43, -0.43], [-0.2, -0.2], 0.012);
+      for (let k = 0; k < 6; k++) W.pair(B.in('rim'), 0, c - 0.07, [-0.405 + k * 0.034, -0.405 + k * 0.034], [-0.4 + k * 0.034, -0.4 + k * 0.034], 0.018);
+      W.sweep(B.in('body'), [[-0.4, 0.02], [-0.41, 0.05], [-0.445, 0.05], [-0.455, 0.0]]);
     }
   } else if (b.bumper === 'mould') {
     const low = carId === 'ferro';

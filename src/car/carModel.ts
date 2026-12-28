@@ -178,6 +178,8 @@ export function buildRim(rimId: string, mat: THREE.Material, radius: number, sca
     case 'rim-twin': ring(5, (a) => { spoke(a - 0.13, 0.05, 0.05, 0.2, 0.95, -0.04); spoke(a + 0.13, 0.05, 0.05, 0.2, 0.95, 0.04); }); break;
     case 'rim-tri': ring(3, (a) => spoke(a, 0.26, 0.2, 0.14, 0.95)); break;
     case 'rim-wire': ring(18, (a, i) => spoke(a, 0.016, 0.014, 0.2, 0.94, i % 2 === 0 ? 0.32 : -0.32)); break;
+    case 'rim-legend': ring(12, (a) => spoke(a, 0.05, 0.032, 0.2, 0.95)); ring(12, (a) => s.geo(new THREE.CylinderGeometry(r * 0.016, r * 0.016, 0.012, 6).rotateX(Math.PI / 2).translate(Math.cos(a + 0.26) * r * 0.965, Math.sin(a + 0.26) * r * 0.965, 0.012))); break;
+    case 'rim-turbine': ring(9, (a) => { spoke(a, 0.13, 0.05, 0.16, 0.95, 0.55); spoke(a + 0.35, 0.02, 0.05, 0.42, 0.95, 0.18); }); break;
     case 'rim-fan': ring(14, (a) => spoke(a, 0.075, 0.13, 0.22, 0.95, 0.22)); break;
     case 'rim-dish': s.discZ(r * 0.92, r * 0.5, 0.05, -0.03, 32); ring(10, (a) => s.geo(new THREE.CylinderGeometry(r * 0.05, r * 0.05, 0.004, 10).rotateX(Math.PI / 2).translate(Math.cos(a) * r * 0.62, Math.sin(a) * r * 0.62, -0.012))); break;
     default: ring(7, (a) => spoke(a, 0.115, 0.085, 0.16, 0.95)); break;
@@ -602,8 +604,9 @@ export function buildCarModel(carId: CarId, rimId: string, rimScale: number, kit
     const onRoof = hatch;
     const roofP = cab.roofAt(rr, 0);
     const wx = onRoof ? rr - 0.16 : xr + 0.14;
-    const wy = onRoof ? roofP[1] + 0.13 : Math.max(deck(xr + 0.2) + 0.3, roof - 0.13);
+    const wy = onRoof ? roofP[1] + 0.13 : Math.max(deck(xr + 0.2) + 0.3, roof - 0.13) + (carId === 'leggenda' ? 0.1 : 0);
     const wz = onRoof ? zRoof * 1.18 : hw * 0.96;
+    const works = carId === 'leggenda' && !onRoof; // stands taller, on plates that grow out of the hips
     const foil = (x: number, y: number, z: number, chord: number, mat: 'body' | 'secondary', tilt: number): void => {
       const top: Array<readonly [number, number]> = [[0.5, 0.0], [0.44, 0.045], [0.25, 0.085], [0, 0.09], [-0.3, 0.05], [-0.5, 0.0]];
       const under: Array<readonly [number, number]> = [[0.5, 0.0], [0.42, -0.035], [0.1, -0.03], [-0.25, -0.012], [-0.5, 0.0]];
@@ -612,10 +615,19 @@ export function buildCarModel(carId: CarId, rimId: string, rimScale: number, kit
       const row = (l: typeof top, zz: number): P3[] => l.map(([u, v]): P3 => [x + (u * cs - v * sn) * chord, y + (u * sn + v * cs) * chord, zz]);
       Q.in(mat).loft([row(top, -z), row(top, z)], () => [0, 1, 0]).loft([row(under, -z), row(under, z)], () => [0, -1, 0]);
     };
-    foil(wx, wy, wz, 0.36, 'body', -0.16);
+    foil(wx, wy, wz, works ? 0.44 : 0.36, 'body', works ? -0.2 : -0.16);
+    if (works) for (const s of [-1, 1]) {
+      // Swept plates, in the body colour, from the rear wings up to the wing
+      const z = s * wz;
+      const y0 = deck(xr + 0.35) - 0.02;
+      const pts: Array<readonly [number, number]> = [[xr + 0.78, y0], [xr + 0.1, y0], [wx - 0.27, wy + 0.1], [wx + 0.2, wy + 0.1]];
+      const at = (i: number, d: number): P3 => [pts[i]?.[0] ?? 0, pts[i]?.[1] ?? 0, z + d];
+      for (const [d, n] of [[0.013, 1], [-0.013, -1]] as const) Q.in('body').quad(at(0, d), at(1, d), at(2, d), at(3, d), [0, 0, n]);
+      Q.in('trim').quad(at(0, 0.013), at(3, 0.013), at(3, -0.013), at(0, -0.013), [1, 0.6, 0]).quad(at(1, 0.013), at(2, 0.013), at(2, -0.013), at(1, -0.013), [-1, 0, 0]).quad(at(2, 0.013), at(3, 0.013), at(3, -0.013), at(2, -0.013), [0, 1, 0]);
+    }
     Q.in('trim').box(0.012, 0.03, wz * 2, wx - 0.175, wy + 0.04, 0);
     if (sil.wing === 3) foil(wx - 0.06, wy + 0.19, wz, 0.28, 'secondary', -0.26);
-    for (const s of [-1, 1]) {
+    if (!works) for (const s of [-1, 1]) {
       Q.in('secondary').box(0.42, sil.wing === 3 ? 0.36 : 0.17, 0.016, wx - 0.02, wy + (sil.wing === 3 ? 0.09 : 0.005), s * wz);
       const foot = onRoof ? cab.roofAt(rr + 0.1, 0.6)[1] : topY(carId, wx + 0.14, hw * 0.55);
       const sz = s * (onRoof ? zRoof * 0.62 : hw * 0.58);
@@ -694,14 +706,23 @@ export function buildCarModel(carId: CarId, rimId: string, rimScale: number, kit
     const r = n === 2 ? 0.12 : 0.105;
     const gap = n === 2 ? 0.52 : 0.27;
     const drop = b.bumper === 'chin' && n === 4;
-    for (let k = 0; k < n; k++) {
+    const row = b.bumper === 'works' && n === 4; // on a bar low in front of the grille
+    if (row) {
+      const y = hy(hl - 0.02) - 0.215;
+      for (let k = 0; k < n; k++) {
+        const z = (k - (n - 1) / 2) * 0.25;
+        spotLamp(H, [px + 0.2 - Math.abs(z) * 0.06, y, z], 0.112);
+        H.in('trim').bar([px + 0.02, y + 0.02, z], [px + 0.14, y, z], 0.04, 0.05);
+      }
+      H.in('chrome').geo(new THREE.CylinderGeometry(0.014, 0.014, 1.16, 10).rotateX(Math.PI / 2).translate(px + 0.13, y - 0.112, 0));
+    } else for (let k = 0; k < n; k++) {
       const z = (k - (n - 1) / 2) * gap;
       const y0 = hy(hl - 0.02, z);
       const outer = drop && (k === 0 || k === n - 1);
       spotLamp(H, [px + (outer ? 0.12 : 0.05), y0 + (outer ? -0.1 : r + 0.012), z * (outer ? 1.02 : 1)], r);
       H.in('trim').bar([px - 0.08, y0 - 0.02, z], [px + 0.02, y0 + (outer ? -0.1 : 0.05), z], 0.03, 0.04);
     }
-    if (!drop) H.in('trim').box(0.024, 0.024, gap * (n - 1) + 0.1, px, hy(hl - 0.02) + 0.012, 0);
+    if (!drop && !row) H.in('trim').box(0.024, 0.024, gap * (n - 1) + 0.1, px, hy(hl - 0.02) + 0.012, 0);
   }
   H.addTo(hood, mats, c.wheelX, [hp.x, hp.y, hp.z]);
   sprung.add(hood);

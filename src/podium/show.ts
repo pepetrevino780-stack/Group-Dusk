@@ -2,6 +2,11 @@
 import './podium.css';
 import type { App, DrivePlan } from '../game/app';
 import { RIVALS } from '../game/grudge';
+import { winCount } from '../game/career';
+import { DIFFICULTY_LABEL } from '../game/difficulty';
+import type { CareerOutcome } from '../game/results';
+import { CAREER_IDS } from '../stage/stages';
+import { cup } from '../ui/cups';
 import { formatTime } from '../game/medals';
 import type { RaceResult } from '../game/session';
 import { h } from '../ui/dom';
@@ -24,6 +29,7 @@ export class PodiumShow {
   private readonly ceremony: Ceremony;
   private readonly top: readonly CastMember[];
   private readonly place: number;
+  private readonly career: CareerOutcome | null;
   private readonly onDone: () => void;
   private readonly openedAt = performance.now();
   private caption: HTMLElement | null = null;
@@ -31,8 +37,9 @@ export class PodiumShow {
   private over = false;
   private noise = 0;
 
-  constructor(app: App, plan: DrivePlan, r: RaceResult, onDone: () => void) {
+  constructor(app: App, plan: DrivePlan, r: RaceResult, career: CareerOutcome | null, onDone: () => void) {
     this.app = app;
+    this.career = career;
     this.onDone = onDone;
     const look = plan.setup.look;
     const list: Racer[] = [
@@ -42,7 +49,7 @@ export class PodiumShow {
     const cast = castOf(list, (id) => RIVALS[id].color);
     this.top = cast.top;
     this.place = cast.place;
-    this.ceremony = new Ceremony({ top: cast.top, beside: cast.beside, title: plan.params.name, biome: plan.params.def.biome, low: app.settings.quality === 'low', calm: app.settings.reduceMotion });
+    this.ceremony = new Ceremony({ top: cast.top, beside: cast.beside, title: plan.params.name, biome: plan.params.def.biome, low: app.settings.quality === 'low', calm: app.settings.reduceMotion, level: career?.difficulty ?? null });
   }
 
   /** The captions, over the 3D view. */
@@ -52,9 +59,15 @@ export class PodiumShow {
       enter: (root) => {
         root.classList.add('clear');
         const box = h('div', 'pod', '', root);
-        const head = h('div', 'pod-head', '', box);
-        h('b', '', this.place <= 3 ? `YOU FINISHED ${nth(this.place)}` : 'PODIUM', head);
-        if (this.place > 3) h('span', '', `YOU FINISHED ${nth(this.place)}`, head);
+        const c = this.career;
+        if (c) box.classList.add(`lv-${c.difficulty}`);
+        if (c?.won) this.victory(box, c);
+        else {
+          const head = h('div', 'pod-head', '', box);
+          h('b', '', this.place <= 3 ? `YOU FINISHED ${nth(this.place)}` : 'PODIUM', head);
+          if (this.place > 3) h('span', '', `YOU FINISHED ${nth(this.place)}`, head);
+          if (c) h('em', 'pod-lv', DIFFICULTY_LABEL[c.difficulty], head);
+        }
         this.caption = h('div', 'pod-cap', '', box);
         h('div', 'pod-skip', this.app.mobile ? 'TAP FOR THE RESULTS' : 'ANY KEY FOR THE RESULTS', box);
         window.addEventListener('keydown', this.onKey, true);
@@ -89,6 +102,16 @@ export class PodiumShow {
     this.ceremony.skip();
     this.ceremony.shift = -0.23;
     this.onDone();
+  }
+
+  /** A Career win, in the metal of its difficulty; on Hard with the count toward the whole Career. */
+  private victory(box: HTMLElement, c: CareerOutcome): void {
+    const v = h('div', 'pod-win', '', box);
+    cup(v, c.difficulty, true);
+    const t = h('div', '', '', v);
+    h('b', '', `${DIFFICULTY_LABEL[c.difficulty]} VICTORY`, t);
+    const n = winCount(this.app.save.data.career, c.difficulty);
+    h('span', '', c.difficulty === 'hard' ? `${c.first ? 'HARD ACHIEVEMENT · ' : ''}${n} OF ${CAREER_IDS.length} HARD WINS` : c.first ? `FIRST TIME · ${n} OF ${CAREER_IDS.length} RACES` : 'WON AGAIN', t);
   }
 
   private card(m: CastMember, big: boolean): HTMLElement {

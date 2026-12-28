@@ -77,12 +77,13 @@ export function careerDone(p: ProgressView): number {
 }
 
 /** The Career race to drive after `from`: the first open one still to finish, onward from there and then from the
- *  start. Everything finished: simply the next one round. */
-export function nextRace(p: ProgressView, from: string): string {
+ *  start. Everything finished: the next one not won yet (`won`), or simply the next one round. */
+export function nextRace(p: ProgressView, from: string, won?: (id: string) => boolean): string {
   const n = CAREER_IDS.length;
   const at = CAREER_IDS.indexOf(from);
   const id = (k: number): string => CAREER_IDS[(Math.max(0, at) + k) % n] ?? 'forest-01';
   for (let k = 0; k < n; k++) if (!raceDone(id(k), p) && stageUnlockedById(id(k), p)) return id(k);
+  if (won) for (let k = 1; k <= n; k++) if (!won(id(k)) && stageUnlockedById(id(k), p)) return id(k);
   for (let k = 1; k < n; k++) if (stageUnlockedById(id(k), p)) return id(k);
   return id(0);
 }

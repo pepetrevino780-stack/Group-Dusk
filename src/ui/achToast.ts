@@ -9,6 +9,7 @@ export class AchToasts {
   private readonly el: HTMLDivElement;
   private readonly queue: string[][] = [];
   private timer: ReturnType<typeof setTimeout> | null = null;
+  private held = false;
 
   constructor(parent: HTMLElement) {
     this.el = document.createElement('div');
@@ -30,8 +31,15 @@ export class AchToasts {
     if (this.timer === null) this.next();
   }
 
+  /** Nothing shows while another announcement has the screen. */
+  hold(on: boolean): void {
+    this.held = on;
+    this.el.style.visibility = on ? 'hidden' : '';
+    if (!on && this.timer === null && this.queue.length > 0) this.next();
+  }
+
   private next(): void {
-    const item = this.queue.shift();
+    const item = this.held ? undefined : this.queue.shift();
     if (!item) {
       this.el.classList.remove('on');
       this.timer = null;

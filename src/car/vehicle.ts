@@ -457,7 +457,7 @@ export class Vehicle {
     if (hb) this.slideOkS = E.driftHoldS;
     else this.slideOkS = Math.max(0, this.slideOkS - dt);
     const rearFix = easy ? Math.max(1, (c.gripFront * E.rearGripMin) / c.gripRear) : 1;
-    const traction = easy ? E.traction[c.drive] : 1.2;
+    const traction = (easy ? E.traction[c.drive] : 1.2) * this.mul.traction;
     let frontGrip = 0;
     for (let i = 0; i < 4; i++) {
       const w = this.def.wheels[i];

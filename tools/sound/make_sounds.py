@@ -52,6 +52,8 @@ ENGINES = {
     'blitz': dict(head='5 0 0.32 1.6 0.5 0.16 1.0', cyl=[(0, 0, .58), (144, 0, .72), (288, 0, .64), (432, 0, .8), (576, 0, .68)], ir=[('21', .8), ('13', .4)], rpm=(950, 7400), dry=.4),
     'zero': dict(head='4 0 0.38 1.1 0.55 0.2 1.1', cyl=[(0, 0, .45), (180, 0, .5), (360, 0, .48), (540, 0, .53)], ir=[('13', .8), ('22', .3)], rpm=(1050, 7800), dry=.45),
     'kaze': dict(head='4 0 0.3 1.8 0.45 0.16 0.95', cyl=[(0, 0, .55), (180, 0, 1.15), (360, 0, .6), (540, 0, 1.25)], ir=[('a16', .7), ('21', .5)], rpm=(900, 7300), dry=.4),
+    # The reward car: a hard, uneven four with short pipes, blower and turbo together
+    'leggenda': dict(head='4 0 0.43 1.0 0.28 0.18 1.5', cyl=[(0, 0, .42), (180, 0, .78), (360, 0, .46), (540, 0, .86)], ir=[('13', .75), ('a14', .5)], rpm=(1000, 8100), dry=.6),
 }
 POINTS = 7
 
@@ -231,7 +233,15 @@ def main():
                 parts.append((f"{'on' if on else 'off'}{i}", 'loop', run_engine(exe, e, r, on, 7 + i * 2 + on)))
         w = encode(f'engine-{car}', parts, 96)
         eng[car] = dict(rpm=pts, on=[w[f'on{i}'] for i in range(POINTS)], off=[w[f'off{i}'] for i in range(POINTS)])
-    if only: return
+    if only:  # new banks go into soundMap.ts on their own lines, everything else stays
+        p = f'{ROOT}/src/fx/soundMap.ts'; s = open(p).read()
+        j = lambda a: '[' + ', '.join(f'[{s}, {l}]' for s, l in a) + ']'
+        for c, b in eng.items():
+            line = f"  {c}: {{ rpm: {b['rpm']}, on: {j(b['on'])}, off: {j(b['off'])} }},\n"
+            i = s.find(f'  {c}: {{ rpm'); e = s.index('\n', i) + 1 if i >= 0 else s.index('};\n\nexport const WORLD')
+            s = s[:i if i >= 0 else e] + line + s[e:]
+        open(p, 'w').write(s)
+        return
     parts = [(k, kind, norm(x, db) if kind == 'loop' else x / np.abs(x).max() * 10 ** (db / 20)) for k, (kind, x, db) in world().items()]
     w = encode('world', parts, 112)
     kinds = {k: kind for k, kind, _ in parts}

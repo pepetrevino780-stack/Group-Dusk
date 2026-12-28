@@ -270,7 +270,7 @@ export const CONFIG = {
   /** Surface base friction (multiplies the tyre table); snow/ice is slippery whatever the tyre. */
   surfaceGrip: { gravel: 0.8, tarmac: 1.08, snow: 0.62 },
   /**
-   * The 6 cars (CLAUDE.md section 8). massKg / engineForce / vmax are the spec starting values.
+   * The cars (CLAUDE.md section 8). massKg / engineForce / vmax are the spec starting values.
    * layout MR => lower COM and COM 0.2 m rearward; shortWheelbase => wheels at +-1.1 m.
    */
   cars: {
@@ -353,6 +353,17 @@ export const CONFIG = {
       price: 8000,
       perk: { name: 'Tow hunter', text: 'Slipstream pulls twice as hard.', draft: 2, armour: 1, driftNitro: 1, nitroTank: 1, nitroPower: 1, launch: 1, launchBelow: 0, offroad: 1 },
       personality: 'Stable, fast everywhere',
+    },
+    /** Not for sale: the reward for winning every Career race on Hard. */
+    leggenda: {
+      name: 'Vesper Leggenda', layout: 'MR', drive: 'AWD',
+      engine: 'charged', steer: 1.22, engineBrake: 1.05, spring: 1.28, damper: 1.12, lean: 0.72, driftAngle: 1.14, driftGrip: 1.1, massKg: 1020, engineForce: 3750, vmax: 76.4,
+      turbo: true, supercharged: true, lagS: 0.25, lagMin: 0.72, wheelX: 1.3, eraMul: 3.0,
+      baseGrip: 1.68, gripFront: 1.0, gripRear: 0.95, driftMaxDeg: 27, rotation: 1.08, throttleRearLoss: 0.24, gravelMul: 1.03, brakeForce: 11900, handbrakeForce: 5600,
+      comOffsetY: -0.14, comShiftX: -0.2, dims: { hx: 2.0, hy: 0.3, hz: 0.86 }, track: 0.84,
+      price: 0,
+      perk: { name: 'Homologation special', text: 'Quicker off the line, more nitro from every slide, sure-footed off the road.', driftNitro: 1.5, launch: 1.15, launchBelow: 17, offroad: 1.1, armour: 1, nitroTank: 1, nitroPower: 1.1, draft: 1 },
+      personality: 'Pulls from any speed, slides on a thought, never lets go',
     },
   },
   vehicleExtra: {
@@ -746,6 +757,22 @@ export const CONFIG = {
     winnerS: 2.6, // ...and the winner
     hopS: 0.42,
     wideS: 5.5, // wide shot before the results open by themselves
+    /** Career: the podium wears the metal of the difficulty. */
+    levels: {
+      easy: { metal: '#c97a42', light: '#f0b184', dark: '#6e3818', beams: 1, beam: 0.07, confetti: 1, rays: 0, sparks: false },
+      normal: { metal: '#c3cbdd', light: '#ffffff', dark: '#5d6784', beams: 1, beam: 0.09, confetti: 1.15, rays: 0, sparks: false },
+      hard: { metal: '#ffc62e', light: '#fff0a8', dark: '#96600a', beams: 2, beam: 0.13, confetti: 1.7, rays: 14, sparks: true },
+    },
+  },
+  /** Unlock screens (ui/revealScene.ts). */
+  reveal: {
+    lightS: 0.75, // the light comes on...
+    textAfterS: 0.7, // ...then the name
+    lampsFromS: 1.5, // secret car: its lamps, one after another...
+    lampEveryS: 0.34,
+    legendLightS: 4.4, // ...then everything
+    spin: 0.22, // rad/s
+    land: { metal: '#ff9a3d', light: '#ffe0a8' }, // a land's livery: the game's own dusk
   },
   menuCam: {
     // Main-menu fly-by along the loaded stage
@@ -1226,11 +1253,50 @@ export const CONFIG = {
   },
   /** Catch-up: whoever is behind the leader (player or rival) gets more engine, nobody is moved. */
   catchUp: { freeM: 25, fullM: 230, rise: 0.7, fall: 1.4, engineAdd: 0.3, vmaxAdd: 0.1, nitroRefill: 1.8 },
+  /** Career difficulty (game/difficulty.ts). The player's car is never touched: `level` is what the rivals' cars are
+   *  worth against his own (model + upgrades), slowest to quickest driver; `shape` how far a car's strong and weak
+   *  points go; `topShare` of the difference goes into the top speed, the rest into the other four numbers (at 300 km/h
+   *  five per cent more top speed would be a wall nobody can drive through); `pace` how much of his car each driver uses (his skill), slowest to quickest, + perTier per star tier. */
+  difficulty: {
+    topShare: 0.25,
+    /** The best rival's time over the race's author time that each level aims for. The pace per race that gets there is
+     *  in game/paceTable.ts (`npm run probe -- balance`). */
+    target: { easy: 1.13, normal: 1.04, hard: 0.99 },
+    easy: { level: [0.95, 0.98], shape: 0.3, pace: [0.72, 0.85], perTier: 0.015 },
+    normal: { level: [0.97, 1.03], shape: 1, pace: [0.85, 0.96], perTier: 0.02 },
+    hard: { level: [1.05, 1.1], shape: 0.3, pace: [0.94, 1.02], perTier: 0.012 },
+    /** Strong and weak points of a car (sum 0: the overall level stays what it is). */
+    profiles: {
+      accel: { accel: 0.035, top: -0.028, handling: -0.012, brakes: -0.012, traction: 0.017 },
+      speed: { accel: -0.012, top: 0.03, handling: -0.012, brakes: 0.004, traction: -0.01 },
+      corners: { accel: -0.022, top: -0.022, handling: 0.03, brakes: 0.024, traction: -0.01 },
+      grip: { accel: 0.004, top: -0.026, handling: 0.012, brakes: -0.024, traction: 0.034 },
+      allround: { accel: 0, top: 0, handling: 0, brakes: 0, traction: 0 },
+    },
+  },
+  /** Career rewards (game/career.ts). Each is handed over once. */
+  career: {
+    hardWinCoins: [300, 450, 600], // first Hard win of a race, by its tier
+    /** Hard wins in total. */
+    milestones: [
+      { wins: 3, coins: 0, item: 'decal-laurel' },
+      { wins: 6, coins: 1500, item: '' },
+      { wins: 9, coins: 0, item: 'rim-turbine' },
+      { wins: 12, coins: 3000, item: '' },
+      { wins: 15, coins: 0, item: 'finish-flip' },
+      { wins: 25, coins: 5000, item: '' },
+      { wins: 40, coins: 8000, item: '' },
+      { wins: 60, coins: 12000, item: '' },
+    ],
+    landHardCoins: 1000, // every race of a land won on Hard; with it a second design of that land
+    liveryInstead: 1200, // all designs of a pool owned already
+    legendItem: 'rim-legend',
+    tryHarderS: 4, // won by this much: the results call it too easy
+    tryEasierS: 5, // this far behind: they offer the difficulty below
+  },
   /** Grids (game/field.ts). */
   field: {
     career: { high: 5, low: 3 }, // rivals on a Career stage, by quality
-    careerPace: [0.96, 1.06], // slowest .. fastest rival: how much of the car (the same as yours) they use
-    careerPacePerTier: 0.015,
     challengeCars: [4, 5, 6, 6, 8], // cars on the grid per tier, player included
     challengeLowMax: 5,
     fillerPace: [0.85, 0.95], // of the tier's own pace
@@ -1238,8 +1304,6 @@ export const CONFIG = {
     /** Cars of the rivals against the player's own (engine, top speed, grip, brakes). */
     levels: { above: [1.03, 1.02], below: [0.985, 0.975] },
     drift: [0.4, 0.9], // share of the tight bends a filler slides through
-    /** Rivals follow your form: up a step for a win, down for a bad day (save.form). */
-    form: { start: -5, veteran: 1, veteranRaces: 5, min: -6, max: 6, pace: 0.03, easyWinS: 3 },
     rowM: 7,
   },
   /** Rivals who remember (game/grudge.ts). */

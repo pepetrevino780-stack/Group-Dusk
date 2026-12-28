@@ -2,7 +2,7 @@
 import type { Drive } from '../car/carDefs';
 import type { ZoneKind } from '../stage/course';
 import type { WeatherId } from '../stage/weather';
-import type { Biome, Ground } from '../types';
+import type { Biome, Difficulty, Ground } from '../types';
 import type { RivalId } from './grudge';
 
 export interface TipContext {
@@ -29,6 +29,8 @@ export interface TipContext {
   line: boolean;
   /** Finished races so far. */
   races: number;
+  /** Career race against rivals. */
+  level?: Difficulty | undefined;
 }
 
 export interface Tip {
@@ -114,6 +116,9 @@ export const TIPS: readonly Tip[] = [
   { id: 'wren', tag: 'WREN TULLY', when: meets('wren'), text: 'Lost sight of Wren? She took a side path. Follow her once and you will know it too.' },
   { id: 'juno', tag: 'JUNO CALDER', when: meets('juno'), text: 'Juno hides in your slipstream. Move across before the straight and she has nothing to pull on.' },
   { id: 'greta', tag: 'GRETA MORHOLT', when: meets('greta'), text: 'Greta starts slowly and gets faster all race. Build your gap in the first half.' },
+  { id: 'level', tag: 'DIFFICULTY', when: (c) => c.level !== undefined && c.level !== 'hard', text: 'Rivals always drive your own car, a little weaker on Easy and a little stronger on Hard. Upgrades help you both.' },
+  { id: 'hard', tag: 'HARD', when: (c) => c.level === 'hard', text: 'They have more power, so do not race them on the straights. Take their slipstream, then pass where they brake.' },
+  { id: 'legend', tag: 'SECRET CAR', when: (c) => c.level === 'hard', text: 'Somebody in the garage is waiting for a driver who wins every Career race on Hard.' },
   { id: 'duel', tag: 'DUEL', when: (c) => c.duel, text: 'One against one. No pack to hide in, so a clean run beats a brave one.' },
 ];
 

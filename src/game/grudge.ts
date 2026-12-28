@@ -3,6 +3,7 @@
 import { CONFIG } from '../config';
 import type { CarId, CarKit } from '../types';
 import type { Personality } from './challenge';
+import type { ProfileId } from './difficulty';
 
 const G = CONFIG.grudge;
 
@@ -64,6 +65,8 @@ export interface RivalDef {
   pace: number;
   /** Share of the tight bends taken sideways. */
   drift: number;
+  /** What their car is good at. */
+  profile: ProfileId;
   home: string;
   prize: string;
 }
@@ -83,6 +86,7 @@ export const RIVALS: Readonly<Record<RivalId, RivalDef>> = {
     personality: { lineNoiseM: 0.6, mistakeChancePerCorner: 0.07, reactionDelayS: 0.22, aggression: 0.95 },
     pace: 0.55,
     drift: 0.75,
+    profile: 'accel',
     home: 'forest-02',
     prize: 'livery-roxy',
   },
@@ -100,6 +104,7 @@ export const RIVALS: Readonly<Record<RivalId, RivalDef>> = {
     personality: { lineNoiseM: 0.3, mistakeChancePerCorner: 0.03, reactionDelayS: 0.18, aggression: 0.45 },
     pace: 1,
     drift: 0.35,
+    profile: 'corners',
     home: 'forest-03',
     prize: 'livery-silas',
   },
@@ -117,6 +122,7 @@ export const RIVALS: Readonly<Record<RivalId, RivalDef>> = {
     personality: { lineNoiseM: 0.5, mistakeChancePerCorner: 0.05, reactionDelayS: 0.2, aggression: 0.55 },
     pace: 0.7,
     drift: 0.8,
+    profile: 'grip',
     home: 'forest-04',
     prize: 'livery-wren',
   },
@@ -134,6 +140,7 @@ export const RIVALS: Readonly<Record<RivalId, RivalDef>> = {
     personality: { lineNoiseM: 0.4, mistakeChancePerCorner: 0.05, reactionDelayS: 0.18, aggression: 0.7 },
     pace: 0.85,
     drift: 0.6,
+    profile: 'speed',
     home: 'desert-02',
     prize: 'livery-juno',
   },
@@ -151,6 +158,7 @@ export const RIVALS: Readonly<Record<RivalId, RivalDef>> = {
     personality: { lineNoiseM: 0.25, mistakeChancePerCorner: 0.02, reactionDelayS: 0.24, aggression: 0.5 },
     pace: 0.9,
     drift: 0.95,
+    profile: 'allround',
     home: 'snow-01',
     prize: 'livery-greta',
   },

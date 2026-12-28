@@ -59,6 +59,12 @@ export class LampGlow {
     this.size.needsUpdate = true;
   }
 
+  /** Only the first n front lamps glow (they are switched on one after another). */
+  setFrontLit(n: number, size = 1): void {
+    for (let i = 0; i < this.frontCount; i++) this.size.setX(i, i < n ? G.front * size : 0);
+    this.size.needsUpdate = true;
+  }
+
   dispose(): void {
     this.points.removeFromParent();
     this.geo.dispose();
