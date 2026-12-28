@@ -9,6 +9,7 @@ import type { PlantKind } from './flora';
 import type { MarkKind } from './scenery';
 import { beam, box, cone, cyl, stone } from './shapes';
 import * as A from './models/ancient';
+import * as Y from './models/city';
 import * as W from './models/frontier';
 import * as I from './models/ice';
 import { strata } from './landColor';
@@ -252,6 +253,17 @@ export function buildMark(k: Kit, kind: MarkKind, biome: Biome, r: number, gy: G
     case 'rescue': I.rescue(k, r); break;
     case 'arcticVillage': k.at(0, 0, 13, 0, () => I.arcticVillage(k, r, (x, z) => gy(x, z + 13))); break;
     case 'shards': for (let q = 0; q < 14; q++) I.shard(k, rng.signed() * r * 0.7, -0.6, rng.signed() * r * 0.5, rng.range(3, q ? 11 : 17), rng.range(0.7, 1.9), rng.signed() * 0.3, rng.float() * 6); k.glow(0, 4, 3, 7, 0x6ad0ff, 0.5); break;
+    case 'skyTower': Y.skyTower(k, rng.range(88, 104)); break;
+    case 'plazaCity': Y.plazaCity(k, r); break;
+    case 'wheelBig': Y.wheelBig(k, r, rng.pick([0xff5ac0, 0x5ae0ff])); break;
+    case 'factory': Y.factory(k, r); break;
+    case 'gasWorks': Y.gasWorks(k, r); break;
+    case 'site': Y.site(k, r, rng.int(7, 10)); break;
+    case 'docks': Y.docks(k, r); break;
+    case 'theatre': Y.theatre(k, rng.pick(['CINEMA', 'JAZZ'] as const), rng.pick([0xff5a8a, 0x5ae0ff])); break;
+    case 'parkingDeck': Y.parkingDeck(k, 25, 16, 5); break;
+    case 'oldSquare': Y.oldSquare(k, r, gy); break;
+    case 'carLot': Y.carLot(k); break;
     case 'falls':
     case 'icefall': {
       const ice = kind === 'icefall';

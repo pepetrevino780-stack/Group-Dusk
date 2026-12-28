@@ -64,14 +64,15 @@ function hex(c: number): string {
 }
 
 /** Gravel/tarmac/snow strip: base colour, darker wheel tracks, seeded specks. */
-function roadTexture(surface: Ground, seed: number): THREE.CanvasTexture {
-  const [w, h] = L.roadTexPx;
+function roadTexture(surface: Ground, seed: number, painted: (typeof L.street)[keyof typeof L.street] | undefined): THREE.CanvasTexture {
+  const [w0, h] = L.roadTexPx;
+  const w = painted ? w0 * 2 : w0;
   const cv = document.createElement('canvas');
   cv.width = w;
   cv.height = h;
   const g = cv.getContext('2d');
   if (!g) throw new Error('2D canvas unavailable');
-  const c = L.road[surface];
+  const c = painted ?? L.road[surface];
   g.fillStyle = hex(c.base);
   g.fillRect(0, 0, w, h);
   g.fillStyle = hex(c.track);
@@ -81,11 +82,18 @@ function roadTexture(surface: Ground, seed: number): THREE.CanvasTexture {
   for (let i = 0; i < (w * h) / 40; i++) g.fillRect(Math.floor(rng.float() * w), Math.floor(rng.float() * h), 1, 1);
   g.fillStyle = hex(c.track);
   for (let i = 0; i < (w * h) / 60; i++) g.fillRect(Math.floor(rng.float() * w), Math.floor(rng.float() * h), 1, 1);
+  if (painted) {
+    // Lines: solid at the edges, dashed in the middle (one dash per 10 m of road)
+    g.fillStyle = hex(painted.line);
+    for (const u of [0.08, 0.92]) g.fillRect(Math.round(w * u) - 1, 0, 2, h);
+    g.fillStyle = hex(painted.mid);
+    g.fillRect(w / 2 - 1, Math.round(h * 0.1), 3, Math.round(h * 0.46));
+  }
   const t = new THREE.CanvasTexture(cv);
   t.wrapS = THREE.ClampToEdgeWrapping;
   t.wrapT = THREE.RepeatWrapping;
   t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 4;
+  t.anisotropy = painted ? 8 : 4;
   return t;
 }
 
@@ -101,7 +109,7 @@ export function buildStageVisual(scene: THREE.Scene, st: StagePhysics, treeDensi
   const roadMat = (s: Ground): THREE.MeshStandardMaterial => {
     let m = roadMats.get(s);
     if (!m) {
-      m = own.mat(new THREE.MeshStandardMaterial({ map: own.tex(roadTexture(s, d.params.def.seed)), vertexColors: true, roughness: s === 'mud' ? 0.42 : 1, metalness: 0 }));
+      m = own.mat(new THREE.MeshStandardMaterial({ map: own.tex(roadTexture(s, d.params.def.seed, s === 'tarmac' && (biome === 'city' || biome === 'coast') ? L.street[biome] : undefined)), vertexColors: true, roughness: s === 'mud' ? 0.42 : 1, metalness: 0 }));
       roadMats.set(s, m);
     }
     return m;

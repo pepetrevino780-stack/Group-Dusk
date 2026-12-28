@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import type { Tower } from './towers';
 
 const BIN = 260;
+const ROOFS = [0x9a4a3c, 0x7a3e3a, 0xa85a44, 0x8a4438, 0xb0644a];
 
 export class TowersVisual {
   readonly group = new THREE.Group();
@@ -16,7 +17,33 @@ export class TowersVisual {
     parent.add(this.group);
   }
 
+  /** Pitched roofs of the old houses. */
+  private roofs(list: readonly Tower[], shadows: boolean): void {
+    const old = list.filter((b) => b.style === 5);
+    if (!old.length) return;
+    // A prism: ridge along x, eaves a little over the walls
+    const p = [-0.5, 0, 0.5, 0.5, 0, 0.5, 0.5, 1, 0, -0.5, 0, 0.5, 0.5, 1, 0, -0.5, 1, 0, 0.5, 0, -0.5, -0.5, 0, -0.5, -0.5, 1, 0, 0.5, 0, -0.5, -0.5, 1, 0, 0.5, 1, 0, 0.5, 0, 0.5, 0.5, 0, -0.5, 0.5, 1, 0, -0.5, 0, -0.5, -0.5, 0, 0.5, -0.5, 1, 0];
+    const g = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
+    g.computeVertexNormals();
+    const mat = new THREE.MeshStandardMaterial({ roughness: 0.92, flatShading: true });
+    const im = new THREE.InstancedMesh(g, mat, old.length);
+    const [m, q, up, c] = [new THREE.Matrix4(), new THREE.Quaternion(), new THREE.Vector3(0, 1, 0), new THREE.Color()];
+    old.forEach((b, i) => {
+      // Gable to the street or eaves to the street
+      const turn = b.seed > 0.5;
+      const [w, d] = turn ? [b.d, b.w] : [b.w, b.d];
+      im.setMatrixAt(i, m.compose(new THREE.Vector3(b.x, b.y + b.h - 0.1, b.z), q.setFromAxisAngle(up, b.yaw + (turn ? Math.PI / 2 : 0)), new THREE.Vector3(w + 0.9, 2.2 + d * 0.3, d + 1.3)));
+      im.setColorAt(i, c.setHex(ROOFS[Math.floor(b.seed * 97) % ROOFS.length] ?? 0x9a4a3c));
+    });
+    im.computeBoundingSphere();
+    im.castShadow = shadows;
+    im.name = 'tower_roofs';
+    this.own.push(g, mat, im);
+    this.group.add(im);
+  }
+
   private build(list: readonly Tower[], night: number, shadows: boolean): void {
+    this.roofs(list, shadows);
     const mat = new THREE.MeshStandardMaterial({ roughness: 0.62, metalness: 0.04 });
     this.own.push(mat);
     const time = this.time;
@@ -46,7 +73,8 @@ export class TowersVisual {
             float n = max(1.0, floor((W - 0.8) / fw)); float pw = (W - 0.8) / n;
             vec2 q = vec2((u - 0.4) / pw, v / fh);
             vec2 id = floor(q); vec2 f = fract(q);
-            float seed = vT.y * 91.7 + (side ? 17.0 : 3.0) + vF.x * 5.0 + vF.z * 11.0;
+            // Rounded: a value that wobbles from pixel to pixel would give noise instead of windows
+            float seed = floor(vT.y * 997.0 + 0.5) * 0.173 + (side ? 17.0 : 3.0) + floor(vF.x + 0.5) * 5.0 + floor(vF.z + 0.5) * 11.0;
             float r = h2(id + seed);
             vec2 m = st == 0.0 ? vec2(0.06, 0.1) : st == 3.0 ? vec2(0.2, 0.52) : st == 5.0 ? vec2(0.27, 0.24) : vec2(0.2, 0.22);
             float top = st == 3.0 ? 0.86 : 1.0 - m.y * 0.7;
@@ -54,12 +82,14 @@ export class TowersVisual {
             float win = smoothstep(m.x - aa * 0.5, m.x + aa * 0.5, f.x) * smoothstep(1.0 - m.x + aa * 0.5, 1.0 - m.x - aa * 0.5, f.x) * smoothstep(m.y - aa * 0.5, m.y + aa * 0.5, f.y) * smoothstep(top + aa * 0.5, top - aa * 0.5, f.y);
             win *= step(0.4, u) * step(u, W - 0.4) * step(0.0, v) * step(v, vD.y - vT.z - 0.9);
             // Far away the grid melts into an even shimmer
-            win = mix(win, 0.42, smoothstep(0.45, 1.1, aa) * step(0.0, v));
+            float blur = smoothstep(0.22, 0.62, aa) * step(0.0, v);
+            win = mix(win, 0.42, blur);
             // Slabs between the floors, corner posts
             diffuseColor.rgb *= 1.0 - 0.16 * step(f.y, 0.07) * step(0.0, v);
             if (st == 5.0) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.42, 0.3, 0.26), (1.0 - win) * step(0.84, f.x + 0.0) * 0.35);
             float share = st == 0.0 ? 0.36 : st == 3.0 ? 0.3 : st == 5.0 ? 0.5 : 0.42;
             float lit = step(1.0 - share - 0.28 * uNight, r);
+            lit = mix(lit, share + 0.28 * uNight, blur);
             vec3 warm = mix(vec3(1.0, 0.72, 0.36), vec3(1.0, 0.88, 0.62), h2(id * 1.7 + seed));
             if (st == 0.0) warm = mix(warm, vec3(0.62, 0.86, 1.0), step(0.55, vT.y));
             vec3 glass = st == 0.0 ? mix(vec3(0.1, 0.16, 0.26), vec3(0.2, 0.34, 0.46), f.y * 0.5 + 0.5 * h2(id + 3.0)) : vec3(0.09, 0.09, 0.16);

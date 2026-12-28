@@ -14,7 +14,7 @@ const P = {
   bands: [c(0xa04c3a), c(0xc2684a), c(0xdc9468), c(0xb25a44), c(0xcf7c56), c(0x8e443a), c(0xe6b088)],
   snow: c(0xeef2ff), snowShade: c(0xc2ccf0), snowBlue: c(0xaabbe8), cliff: c(0x666c94), cliffDark: c(0x474c74), cliffWarm: c(0x7c7494), ice: c(0xa4c8ee), track: c(0x9c9cbc),
   jungle: c(0x3f7a34), jungleDeep: c(0x2c5c30), redEarth: c(0x9a5a3a),
-  pave: c(0x6c6a7a), paveDark: c(0x545266), lawn: c(0x5a8a48), kerb: c(0x8a889a),
+  pave: c(0x8c8a9c), paveDark: c(0x716f82), lawn: c(0x5a8a48), kerb: c(0x8a889a),
   cave: c(0x4c4256), caveDark: c(0x342c40), caveWarm: c(0x6a5458), caveWet: c(0x3a4a62),
   beach: c(0xf4dca8), beachWet: c(0xc8a878), turf: c(0x86b04a), turfDeep: c(0x4f8a44), chalk: c(0xd8c4a4), chalkDark: c(0xa89078),
   ash: c(0x4a424c), ashPale: c(0x6e646c), basalt: c(0x2c262e), rust: c(0x7a3e30), glow: c(0xff6a20),

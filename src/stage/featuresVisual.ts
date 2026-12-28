@@ -294,7 +294,7 @@ export class FeaturesVisual {
     k.snow = biome === 'snow';
     houses.forEach((h, n) => {
       const word = h.sign >= 0 ? (['JAZZ', 'HOTEL', 'OPEN', 'PIZZA', '24H', 'CAFE'] as const)[h.sign % 6] : undefined;
-      k.at(h.x, h.y - h.hy, h.z, h.yaw + (h.side > 0 ? Math.PI : 0), () => villageHouse(k, biome, h.hx * 2, h.hz * 2, h.floors, n + Math.floor(h.tint * 3), h.tint > 0.36, word, 0.6));
+      k.at(h.x, h.y - h.hy, h.z, h.yaw + (h.side > 0 ? Math.PI : 0), () => villageHouse(k, st.scenery.scene.houses ?? biome, h.hx * 2, h.hz * 2, h.floors, n + Math.floor(h.tint * 3), h.tint > 0.36, word, 0.6));
     });
     const solid: Painted[] = [];
     const lights: Painted[] = [];

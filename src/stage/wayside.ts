@@ -19,6 +19,8 @@ export const PROPS = {
   obelisk: 3, colRow: 6.5, sandWall: 6, pots: 2.6, statueSit: 4.6, camel: 4, westHouse: 6, wagonBit: 4, barrelBit: 2.6, windmill: 4.6, tankTower: 4, corral: 6.5, skull: 3.4, minecart: 4.6, poles: 6, tentRow: 5.5, redRock: 6, cactusPatch: 5,
   // the far north
   iceShards: 5, iglooBit: 5, cabinSnow: 6, sledBit: 3.4, snowman: 2.4, flagLine: 6, lanternPost: 2, bearSmall: 4.6, iceBlockWall: 6, snowDriftRock: 5, baseBox: 5.5, fishRack: 3.6, frozenTree: 3.6,
+  // streets
+  lampPair: 4, lampNeon: 1.6, carsParked: 7, busStop: 6, billboard: 4.8, vendRow: 3.4, neonShop: 6.4, containers: 6.8, forklift: 3.8, pipeRack: 7, silos: 5.6, smokeStack: 5.6, oldHouse: 6, marketStalls: 6, statueCity: 2.6, treeTubs: 5, palmPlanter: 2.4, subway: 4, scaffold: 6, digger: 5.4, roadWorks: 5, mixer: 4.4, towerRest: 6.4, cityBlock: 7.2, hallSmall: 7.6, truck: 6,
 } as const;
 export type PropKind = keyof typeof PROPS;
 
@@ -27,6 +29,7 @@ export const OVERS = {
   templeGate: 11, rootArch: 12, ropeBridge: 13, ruinArch: 11, logGantry: 10,
   rockArch: 13, trestle: 12, sandGate: 12, bones: 12, wireLine: 10,
   iceSpan: 12, snowPines: 11, cableLine: 13, lampString: 9.5,
+  flyover: 11, skybridge: 13, monorail: 11.4, signGantry: 9.6, neonArch: 12, pipeBridge: 10.6, oldBridge: 10.5, craneBeam: 11, scaffoldGate: 10,
 } as const;
 export type OverKind = keyof typeof OVERS;
 

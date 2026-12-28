@@ -122,4 +122,37 @@ export const SIDE_ROADS: Readonly<Record<string, readonly SideRoadDef[]>> = {
   'snow-09': [
     { kind: 'loop', from: 1821, to: 2031, bulge: 26 },
   ],
+  'city-01': [
+    { kind: 'cut', from: 563, to: 803, jump: 0.4 },
+    { kind: 'loop', from: 1695, to: 1905, bulge: 26 },
+  ],
+  'city-02': [
+    { kind: 'cut', from: 845, to: 1055, jump: 0.6 },
+  ],
+  'city-03': [
+    { kind: 'loop', from: 1614, to: 1809, bulge: 26 },
+  ],
+  'city-04': [
+    { kind: 'cut', from: 1643, to: 1853 },
+  ],
+  'city-05': [
+    { kind: 'loop', from: 268, to: 478, bulge: 26 },
+    { kind: 'loop', from: 1039, to: 1234, bulge: 26 },
+    { kind: 'loop', from: 1820, to: 2030, bulge: -26 },
+  ],
+  'city-06': [
+    { kind: 'cut', from: 1104, to: 1284 },
+    { kind: 'loop', from: 1662, to: 1887, bulge: -31 },
+  ],
+  'city-07': [
+    { kind: 'cut', from: 1107, to: 1272 },
+  ],
+  'city-08': [
+    { kind: 'loop', from: 533, to: 743, bulge: 26 },
+    { kind: 'cut', from: 1323, to: 1518 },
+  ],
+  'city-09': [
+    { kind: 'cut', from: 1141, to: 1351, jump: 0.4 },
+    { kind: 'loop', from: 1756, to: 1951, bulge: -26 },
+  ],
 };

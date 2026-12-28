@@ -21,6 +21,7 @@ export type MarkKind =
   | 'temple' | 'templeSmall' | 'face' | 'faces' | 'gate' | 'plaza' | 'arches' | 'kapok' | 'ruins' | 'lostCity'
   | 'pyramid' | 'pyramids' | 'sphinx' | 'pylon' | 'hall' | 'buried' | 'sunkHall' | 'westTown' | 'station' | 'mine'
   | 'bearUp' | 'bearWalk' | 'iceArch' | 'iceCastle' | 'cathedral' | 'polarBase' | 'rescue' | 'arcticVillage' | 'shards'
+  | 'skyTower' | 'plazaCity' | 'wheelBig' | 'factory' | 'gasWorks' | 'site' | 'docks' | 'theatre' | 'parkingDeck' | 'oldSquare' | 'carLot'
   | 'lodge' | 'alpine' | 'icefall' | 'igloos' | 'chapel' | 'glacier' | 'beacon' | 'ship' | 'huts' | 'skijump' | 'gondola' | 'lake';
 
 interface MarkSpec {
@@ -87,6 +88,17 @@ export const MARKS: Readonly<Record<MarkKind, MarkSpec>> = {
   rescue: { r: 22, blend: 16, far: 28, lift: 3 },
   arcticVillage: { r: 34, blend: 16, far: 10 },
   shards: { r: 14, blend: 12, far: 22 },
+  skyTower: { r: 15, blend: 8, far: 18 },
+  plazaCity: { r: 24, blend: 8, far: 8 },
+  wheelBig: { r: 22, blend: 8, far: 14 },
+  factory: { r: 34, blend: 10, far: 12 },
+  gasWorks: { r: 28, blend: 10, far: 14 },
+  site: { r: 28, blend: 8, far: 10 },
+  docks: { r: 38, blend: 10, far: 10 },
+  theatre: { r: 16, blend: 8, far: 8 },
+  parkingDeck: { r: 18, blend: 8, far: 8 },
+  oldSquare: { r: 28, blend: 10, far: 8 },
+  carLot: { r: 14, blend: 8, far: 8 },
   lodge: { r: 21, blend: 16, far: 28, lift: 2 },
   alpine: { r: 30, blend: 16, far: 30 },
   icefall: { r: 20, blend: 12, far: 38 },
@@ -131,6 +143,8 @@ export interface Scene {
   over?: readonly Over[];
   /** Blocks of houses along the whole road. */
   town?: TownSpec;
+  /** Its villages look like those of another land. */
+  houses?: Biome;
 }
 /** The colours of a land's sky and light (CONFIG.sky). */
 export type SkyColors = Record<keyof (typeof CONFIG.sky)['forest'], number>;

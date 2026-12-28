@@ -180,13 +180,13 @@ export class KitVisual {
     const t = this.time.value;
     for (const m of this.turning) {
       const q = m.o.userData['yaw'] as THREE.Quaternion;
-      const a = m.kind === 'nod' ? Math.sin(t * m.speed + m.base.x) * m.amount : t * m.speed;
+      const a = m.kind === 'nod' || m.kind === 'sway' ? Math.sin(t * m.speed + m.base.x) * m.amount : t * m.speed;
       if (m.kind === 'cable' && m.way) {
         const l = m.way.length();
         const f = (((t * m.speed) / l + m.at) % 1 + 1) % 1;
         m.o.position.copy(m.base).addScaledVector(m.way, f);
       } else if (m.kind === 'bob') m.o.position.y = m.base.y + Math.sin(t * m.speed + m.base.x) * m.amount;
-      else m.o.quaternion.copy(q).multiply(_q.setFromAxisAngle(m.kind === 'spinX' ? _x : m.kind === 'spinY' ? _y : _z, a));
+      else m.o.quaternion.copy(q).multiply(_q.setFromAxisAngle(m.kind === 'spinX' ? _x : m.kind === 'spinY' || m.kind === 'sway' ? _y : _z, a));
     }
   }
 
@@ -237,7 +237,7 @@ export function buildSceneryVisual(parent: THREE.Object3D, st: StagePhysics, sha
   st.scenery.back.forEach((b, q) => {
     back.at(b.x, b.y, b.z, b.yaw, () => {
       if (b.floors > 3) block(back, b.w, b.d, b.floors, [0x8a7a98, 0xa86a5a, 0x7a8aa0, 0xb08a70][q % 4] ?? 0x8a7a98, 0xe8dcd8, q % 5 === 1 ? 'HOTEL' : q % 5 === 3 ? 'CINEMA' : undefined);
-      else villageHouse(back, def.biome, b.w, b.d, b.floors, q, false, undefined, 2.5);
+      else villageHouse(back, st.scenery.scene.houses ?? def.biome, b.w, b.d, b.floors, q, false, undefined, 2.5);
     });
   });
   if (st.scenery.back.length) v.put(back, def.biome, 'back_streets');

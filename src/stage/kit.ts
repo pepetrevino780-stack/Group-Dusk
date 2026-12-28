@@ -18,7 +18,7 @@ export interface Mover {
   parts: Painted[];
   /** World place and heading of the pivot. */
   m: THREE.Matrix4;
-  kind: 'spinX' | 'spinY' | 'spinZ' | 'nod' | 'bob' | 'cable';
+  kind: 'spinX' | 'spinY' | 'spinZ' | 'nod' | 'sway' | 'bob' | 'cable';
   speed: number;
   amount: number;
   /** Cable cars: the way they go (world metres), and where along it they start. */

@@ -1019,6 +1019,8 @@ export const CONFIG = {
     sideTint: { loose: 0xe0c8b0, ice: 0xd8ecff, gravel: 0xd8b8a0, tarmac: 0xd0c8d8, snow: 0xc4ccec, dirt: 0xf0d0b0, sand: 0xffe8cc, mud: 0xffffff },
     shoulderShade: 0.62, // vertex colour at the outer shoulder edge
     roadTexPx: [64, 256],
+    /** Asphalt with painted lines, in the lands that have real roads. */
+    street: { city: { base: 0x646276, track: 0x565468, speck: 0x7c7a90, line: 0xe8e4dc, mid: 0xffd070 }, coast: { base: 0x6e6a78, track: 0x605c6a, speck: 0x8a8694, line: 0xf4f0e4, mid: 0xffd070 } },
     bale: 0xe0b85a,
   },
   tutorial: {
