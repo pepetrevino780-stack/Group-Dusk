@@ -209,7 +209,7 @@ export function buildSceneryVisual(parent: THREE.Object3D, st: StagePhysics, sha
     k.snow = def.biome === 'snow';
     const [c, s] = [Math.cos(m.yaw), Math.sin(m.yaw)];
     const gy = (x: number, z: number): number => terrainHeightAt(st.terrain, m.x + x * c + z * s, m.z - x * s + z * c) - m.y;
-    k.at(m.x, m.y, m.z, m.yaw, () => buildMark(k, m.kind, def.biome, m.r, gy));
+    k.at(m.x, m.y, m.z, m.yaw, () => buildMark(k, m.kind, def.biome, m.r, gy, m.up));
     v.put(k, def.biome, `mark_${m.kind}`, st.scenery.scene.fluid);
   }
   // Groups beside the road: one mesh per stretch, so what is far behind is not drawn

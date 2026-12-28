@@ -78,7 +78,7 @@ export const MAP_TABLE: Readonly<Record<string, readonly [number, number]>> = {
   'savanna-05': [1543, 42500],
   'savanna-06': [1189, 96000],
   'savanna-07': [1481, 39500],
-  'savanna-08': [1537, 40500],
+  'savanna-08': [1537, 41500],
   'savanna-09': [1949, 39000],
   'savanna-10': [1937, 51500],
 };

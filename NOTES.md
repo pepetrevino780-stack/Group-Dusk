@@ -1155,3 +1155,15 @@ Looks, camera and sound only: the tow (`CONFIG.draft`, `mods.draft`) and the boo
 - **Podium**: bronze, silver or gold by difficulty (`CONFIG.podium.levels`): frame, sign over the winner, step frames, beams, confetti, victory banner; Hard adds black-and-gold steps, laurels, a sunburst and gold fountains.
 - **Screens**: `ui/career.ts` (lands, overview, difficulty picker, secret car), `ui/cups.ts` (E/N/H cups; medals are for times, cups for winning), `ui/reveal.ts` + `ui/revealScene.ts` (unlocks, after the podium or on the way into the menu; `career.unseen`).
 - The private test page (`groupDuskAllOpen`) has two extra buttons in the garage: the unlock scene and a test drive of the secret car. Neither gives it.
+
+## The world: 8 lands, 80 maps (27-28 Dec; requested by the owner)
+
+- **One entry per map** in `src/stage/maps/<land>.ts` (`MapDef`: name, stars, road, laps, width, ground, weather, night, scene). Nothing is built from it before the map is driven; `stages.ts` turns it into `StageParams` and compiles the road when first asked. Length and author time: `maps/table.ts` (`npm run probe -- table`), rival pace: `game/paceTable.ts` (`balance`), side paths: `sideRoadTable.ts` (`sideroads`; six maps have no room for one), picture: `src/assets/maps/<id>.webp`.
+- **Roads** are written leg by leg (`course.ts`) and fitted so they never come near themselves (`npm run probe -- fit`): `maps/roads*.ts`.
+- **Three sizes of scenery**: `scene.marks` (landmarks, placed where the driver looks at them, sight lines kept free by `glades()`), `scene.along` (groups beside parts of the road, `wayside.ts`) with `scene.over` (arches, bridges), and plants (`flora.ts`). Parts of the road that are not named in `along` stay wild on purpose.
+- **Lands**: `stage/biomes.ts` (names, colours, tier) and one branch each in `landColor.ts`, `flora.ts`, `CONFIG.sky`, `CONFIG.ambience`, `CONFIG.stageLook.roadOf`, `CONFIG.groundFx`, `ui/loadingArt.ts`, `car/liveriesLands.ts`.
+- **City** (`towers.ts`): blocks along the road, instanced, windows in the shader. **Tunnels** (`cave.ts`): a roof mesh over the whole land, things hanging from it, lamp light baked into the colours (`lightBake.ts`). **Coast** (`land.ts` `SeaSpec`): one water sheet, the land falls to it on one side (or all round an island), deep or shallow; the verge on that side lies up to 3.2 m lower so the water is seen from the car. **Volcano**: the same sea as a river with a far bank, a crater lake or an open side, filled with lava; the great mountain is on the horizon (`render/backdrop.ts`, `skyline: 'volcano'`, `peakAt`). **Savanna**: round huts and mud houses in the villages (`models/hot.ts`).
+- **New weather** `ashfall` (volcano): grey flakes and haze; grip like fog.
+- **Opening maps**: the first map of a land by medals or by finishing the land before; then each map when the one two places before it is finished. Whatever was open or finished before stays open.
+- All old maps keep their ids, roads and times (`LAYOUT_VERSION` 4).
+- Tests: `tests/maps.test.ts` (ten per land, own names, own roads, tables, pictures), `tests/scenery.test.ts` runs over all 80.

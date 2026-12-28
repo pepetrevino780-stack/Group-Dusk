@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { ALL_BIOMES, BIOME_INFO } from '../src/stage/biomes';
 import { compileCourse } from '../src/stage/course';
-import { ALL_MAPS, LANDS } from '../src/stage/maps';
+import { ALL_MAPS, findMap, LANDS } from '../src/stage/maps';
 import { MAP_TABLE } from '../src/stage/maps/table';
 import { MARKS } from '../src/stage/scenery';
 import { PACE_TABLE } from '../src/game/paceTable';
@@ -13,6 +13,7 @@ import { BIOMES, STAGES, careerStages, getStage } from '../src/stage/stages';
 describe('maps', () => {
   it('every land has ten maps with names, ids and lines of their own', () => {
     expect(BIOMES).toEqual(ALL_BIOMES.slice(0, BIOMES.length));
+    expect(ALL_MAPS.length).toBe(80);
     for (const l of LANDS) if (FULL.has(l.biome)) expect(l.maps.length, l.biome).toBe(10);
     for (const pick of ['id', 'name', 'character'] as const) expect(new Set(ALL_MAPS.map((m) => m[pick])).size, pick).toBe(ALL_MAPS.length);
     for (const m of ALL_MAPS) expect(m.character.length, m.id).toBeLessThan(80);
@@ -39,7 +40,7 @@ describe('maps', () => {
       expect(kmh, m.id).toBeGreaterThan(85);
       expect(kmh, m.id).toBeLessThan(260);
       expect(PACE_TABLE[m.id], `${m.id}: npm run probe -- balance`).toBeDefined();
-      expect(SIDE_ROADS[m.id]?.length ?? 0, `${m.id}: npm run probe -- sideroads`).toBeGreaterThan(m.id === 'loop-stadium' ? -1 : 0);
+      expect(SIDE_ROADS[m.id]?.length ?? 0, `${m.id}: npm run probe -- sideroads`).toBeGreaterThan(NO_SIDE.has(m.id) ? -1 : 0);
     }
   });
 
@@ -50,7 +51,9 @@ describe('maps', () => {
       expect(new Set(list.map((p) => p.stars)).size, b).toBeGreaterThanOrEqual(3);
       const km = list.map((p) => p.def.lengthM * p.def.laps);
       expect(Math.max(...km) / Math.min(...km), b).toBeGreaterThan(1.3);
-      expect(new Set(list.map((p) => `${p.weather} ${Math.round((p.night ?? 0) * 3)}`)).size, b).toBeGreaterThanOrEqual(3);
+      // Under the ground there is no weather: there the light tells them apart
+      if (b === 'tunnel') expect(new Set(list.map((p) => findMap(p.def.id)?.scene.sky?.fog)).size, b).toBe(list.length);
+      else expect(new Set(list.map((p) => `${p.weather} ${Math.round((p.night ?? 0) * 3)}`)).size, b).toBeGreaterThanOrEqual(3);
     }
   });
 
@@ -76,4 +79,6 @@ describe('maps', () => {
 });
 
 /** Lands that are finished. */
-const FULL = new Set<string>(['forest', 'desert', 'snow']);
+const FULL = new Set<string>(ALL_BIOMES);
+/** No room for a second road beside the first (walls, lava, villages). */
+const NO_SIDE = new Set(['loop-stadium', 'tunnel-05', 'tunnel-06', 'tunnel-08', 'volcano-05', 'savanna-07']);

@@ -7,7 +7,7 @@ import { hashArrays } from '../src/core/rng';
 import { dailyRallyParams, dailyRecordParams } from '../src/game/daily';
 import { carveZones } from '../src/stage/features';
 import { LOW, TALL } from '../src/stage/flora';
-import { freeFrom, LandBase } from '../src/stage/land';
+import { freeFrom, hasShore, LandBase } from '../src/stage/land';
 import { makeRoadHit } from '../src/stage/roadIndex';
 import { ALL_MAPS, findMap } from '../src/stage/maps';
 import { MARKS } from '../src/stage/scenery';
@@ -49,7 +49,12 @@ describe('scenery', () => {
       const diff = Math.abs(terrainHeightAt(plain, x, z) - terrainHeightAt(g.terrain, x, z));
       if (edgeOf(g, x, z) <= CONFIG.boundary.resetM + 0.5) {
         inside++;
-        expect(diff).toBeLessThan(1e-4);
+        // Beside the sea the verge falls away toward the water, but never at the road itself and never by a step
+        const down = terrainHeightAt(plain, x, z) - terrainHeightAt(g.terrain, x, z);
+        if (g.scenery.sea && hasShore(g.scenery.sea) && edgeOf(g, x, z) > 1.5) {
+          expect(down).toBeGreaterThan(-0.05);
+          expect(down).toBeLessThan(3.3);
+        } else expect(diff).toBeLessThan(g.scenery.sea ? 0.15 : 1e-4);
       } else if (diff > 2) raised++;
     }
     expect(inside).toBeGreaterThan(200);
@@ -115,7 +120,8 @@ describe('scenery', () => {
       for (const s of [-1, 1]) expect(edgeOf(g, o.x + Math.cos(o.yaw) * o.half * s, o.z - Math.sin(o.yaw) * o.half * s), o.kind).toBeGreaterThan(limit);
     }
     const scene = findMap(id)?.scene;
-    const built = (scene?.along ?? []).reduce((a, s) => a + s.to - s.from, 0);
+    // (parts that lie over each other count once: street lamps along the whole city)
+    const built = Array.from({ length: 200 }, (_, q) => (q + 0.5) / 200).filter((f) => (scene?.along ?? []).some((s) => f > s.from && f < s.to)).length / 200;
     expect(built).toBeLessThan(BUILT_MOST[g.data.params.def.biome]);
     if (scene?.over?.length) expect(g.scenery.overs.length, 'arches found a place').toBeGreaterThanOrEqual(Math.ceil(scene.over.length / 2));
   });

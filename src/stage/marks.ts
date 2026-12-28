@@ -191,7 +191,7 @@ function jungle(k: Kit, r: number, gy: GroundAt, n: number): void {
   }
 }
 
-export function buildMark(k: Kit, kind: MarkKind, biome: Biome, r: number, gy: GroundAt): void {
+export function buildMark(k: Kit, kind: MarkKind, biome: Biome, r: number, gy: GroundAt, up = 0): void {
   const rng = k.rng;
   const round = (n: number, from: number, to: number, f: (x: number, z: number, q: number) => void): void => {
     for (let q = 0; q < n; q++) {
@@ -278,10 +278,10 @@ export function buildMark(k: Kit, kind: MarkKind, biome: Biome, r: number, gy: G
     case 'fishTown': Q.fishTown(k, r, gy); break;
     case 'stiltHuts': Q.stiltHuts(k, r); break;
     case 'resort': Q.resort(k, r); break;
-    case 'seaArch': Q.seaArch(k, 22, 17); break;
+    case 'seaArch': Q.seaArch(k, 22 + up * 0.35, 17 + up); break;
     case 'wreck': Q.wreck(k, 30); break;
     case 'beachClub': Q.beachClub(k, r); break;
-    case 'seaFort': Q.seaFort(k, r); break;
+    case 'seaFort': Q.seaFort(k, r, up); break;
     case 'sailBoats': for (let q = 0; q < 6; q++) Q.moored(k, Math.cos(q * 2.4) * r * 0.36 * Math.sqrt(q + 0.4), Math.sin(q * 2.4) * r * 0.34 * Math.sqrt(q + 0.4), rng.float() * 6.3, rng.range(6, 11), Q.of(Q.HULL, q), q % 3 === 2 ? { cabin: true } : { sail: Q.of([0xfcf8f0, 0xff8a5a, 0xffc04a, 0x4ab0c0], q) }); break;
     case 'crystalGiant': U.crystalGiant(k, r, true); break;
     case 'crystalPinkGiant': U.crystalGiant(k, r, false); break;

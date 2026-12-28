@@ -3,6 +3,7 @@
 .gd-load { position: fixed; inset: 0; z-index: 90; overflow: hidden; color: #fff4e0; font-family: 'Russo One', system-ui, sans-serif; cursor: pointer; --lb: clamp(56px, 13vh, 120px); transition: opacity 0.4s; }
 .gd-load .art { position: absolute; inset: 0; background: linear-gradient(180deg, var(--top) 0%, var(--mid) 46%, var(--horizon) 74%, var(--ground) 74.1%); transition: opacity 0.45s; animation: load-in 0.25s both; }
 .gd-load .sun { position: absolute; width: 34vh; height: 34vh; right: 16vw; top: 32vh; border-radius: 50%; background: repeating-linear-gradient(180deg, var(--sun) 0 3.4vh, color-mix(in srgb, var(--sun) 76%, var(--horizon)) 3.4vh 4.1vh); }
+.gd-load.lb-tunnel .sun { display: none; }
 .gd-load .strip { position: absolute; left: 0; width: 100%; }
 .gd-load .strip > div { display: flex; width: 200%; min-width: 2400px; height: 100%; will-change: transform; animation: load-slide var(--s) linear infinite; }
 .gd-load .strip svg { flex: none; width: 50%; height: 100%; display: block; }

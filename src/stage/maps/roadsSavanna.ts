@@ -38,7 +38,7 @@ export const RED_EARTH: readonly Leg[] = [
   S(40, { flex: true }), L(120, 50), S(70, { flex: true }), L(70, 80),
 ];
 
-/** From village to village: past the market, over the ford, through the gate. */
+/** From village to village: past the market, through the river, through the gate. */
 export const TRIBAL_VILLAGE: readonly Leg[] = [
   S(118), L(70, 60), S(64, { zone: 'village' }), R(90, 32, { zone: 'village', bank: 0 }), S(56), L(60, 56), S(28, { dh: -1.6 }), S(42, { zone: 'wade' }), S(32, { dh: 1.6 }),
   R(110, 38, { bales: 'L' }), S(80, { hump: 2.2 }), L(90, 46), S(64, { zone: 'village' }), L(70, 40, { zone: 'village' }), S(50), R(120, 36), S(116, { jump: 0.9, at: 0.3 }), L(60, 80), S(132),

@@ -39,7 +39,7 @@ export const VOLCANO: LandMaps = {
       scene: {
         marks: ['drillRig', 'obsidianCrown', 'ventField'], leaf: 0.6, meadow: 0.2, land: { hillsM: 12, ridgeM: 60, dunesM: 5, steps: 0 }, skyline: 'peaks',
         sky: { top: 0x5a5660, mid: 0x8a8488, horizon: 0xc8b8ac, fog: 0xa09894, sunLight: 0xe8dcd0, hemiSky: 0xd0c8cc, hemiGround: 0x7a7074 },
-        along: [{ from: 0.04, to: 0.4, props: ['charTrunks', 'steamVent', 'charTrunks'], every: 46 }, { from: 0.5, to: 0.9, props: ['charTrunks', 'sensorMast', 'basaltRow'], every: 50 }],
+        along: [{ from: 0.04, to: 0.36, props: ['charTrunks', 'steamVent', 'charTrunks'], every: 46 }, { from: 0.54, to: 0.86, props: ['charTrunks', 'sensorMast', 'basaltRow'], every: 50 }],
         over: [{ at: 0.36, kind: 'ribArch' }, { at: 0.7, kind: 'pipeGantry' }],
       },
     },

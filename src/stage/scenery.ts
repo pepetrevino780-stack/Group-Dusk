@@ -43,6 +43,10 @@ interface MarkSpec {
   sea?: 'shore' | 'in';
   /** Takes the ground as it is. */
   free?: boolean;
+  /** By the sea only the front half stands on land; the rest is water. */
+  quay?: boolean;
+  /** A rock in the sea that may be as tall as the cliff beside it. */
+  grow?: boolean;
 }
 
 export const MARKS: Readonly<Record<MarkKind, MarkSpec>> = {
@@ -103,7 +107,7 @@ export const MARKS: Readonly<Record<MarkKind, MarkSpec>> = {
   factory: { r: 34, blend: 10, far: 12 },
   gasWorks: { r: 28, blend: 10, far: 14 },
   site: { r: 28, blend: 8, far: 10 },
-  docks: { r: 38, blend: 10, far: 10 },
+  docks: { r: 38, blend: 10, far: 10, sea: 'shore', lift: 2.2, quay: true },
   theatre: { r: 16, blend: 8, far: 8 },
   parkingDeck: { r: 18, blend: 8, far: 8 },
   oldSquare: { r: 28, blend: 10, far: 8 },
@@ -142,10 +146,10 @@ export const MARKS: Readonly<Record<MarkKind, MarkSpec>> = {
   fishTown: { r: 27, blend: 5, far: 14, sea: 'shore', lift: 1.7 },
   stiltHuts: { r: 22, blend: 6, far: 34, sea: 'in' },
   resort: { r: 30, blend: 14, far: 14 },
-  seaArch: { r: 18, blend: 6, far: 44, sea: 'in' },
+  seaArch: { r: 18, blend: 6, far: 34, sea: 'in', grow: true },
   wreck: { r: 17, blend: 6, far: 34, sea: 'in' },
   beachClub: { r: 20, blend: 10, far: 12, sea: 'shore', lift: 1.4 },
-  seaFort: { r: 20, blend: 6, far: 60, sea: 'in' },
+  seaFort: { r: 20, blend: 6, far: 44, sea: 'in', grow: true },
   sailBoats: { r: 26, blend: 6, far: 50, sea: 'in' },
   lodge: { r: 21, blend: 16, far: 28, lift: 2 },
   alpine: { r: 30, blend: 16, far: 30 },
@@ -255,6 +259,8 @@ export interface Placed {
   yaw: number;
   r: number;
   seed: number;
+  /** Rocks in the sea grow by this much, so that they reach over the edge of a cliff (m). */
+  up?: number;
 }
 
 /** A house behind a village's front row. */
@@ -459,10 +465,15 @@ export function buildScenery(t: TerrainData, d: StageData, index: RoadIndex, sid
     good.sort((a, b) => b.k - a.k);
     // The best place from which the land does not hide it
     let best: (typeof spots)[number] | null = null;
+    const upAt = (x: number, z: number): number => {
+      if (!M.grow || !sea) return 0;
+      base.at(x, z);
+      return Math.min(26, Math.max(0, base.h - sea.y - 3));
+    };
     let most = -1;
     if (scene.cave) best = good[0]?.s ?? null;
     else for (const g of good.slice(0, 14)) {
-      const m = sightM({ data: d, terrain: t }, { x: g.s.x, y: g.s.h + (M.lift ?? 0), z: g.s.z, r: M.r }, 260);
+      const m = sightM({ data: d, terrain: t }, { x: g.s.x, y: (M.sea === 'in' && sea ? sea.y : g.s.h) + (M.lift ?? 0), z: g.s.z, r: M.r, up: upAt(g.s.x, g.s.z) }, 260);
       if (m > most) [most, best] = [m, g.s];
       if (m >= 130) break;
     }
@@ -470,13 +481,18 @@ export function buildScenery(t: TerrainData, d: StageData, index: RoadIndex, sid
     const floor = scene.cave ? floorAt(d, index, best.x, best.z) : null;
     const y = (floor?.y ?? (sea && M.sea ? sea.y + (M.lift ?? 0) : best.h + (M.lift ?? 0))) - (M.lake ? 1.2 : 0);
     if (floor) for (let f = M.free ? 1 : 0.2; f < 0.95; f += 0.16) stampPad(t, { x: best.x + (floor.x - best.x) * f, z: best.z + (floor.z - best.z) * f, r: M.r * 0.86, blend: 9, y: floor.y });
-    if (!M.free && M.sea !== 'in') stampPad(t, { x: best.x, z: best.z, r: M.r, blend: M.blend, y });
+    const quay = M.quay && sea && hasShore(sea);
+    if (quay) {
+      const l = Math.hypot(best.lx - best.x, best.lz - best.z) || 1;
+      const [fx, fz] = [(best.lx - best.x) / l, (best.lz - best.z) / l];
+      for (const a of [-0.72, -0.36, 0, 0.36, 0.72]) stampPad(t, { x: best.x + (fx * 0.42 + fz * a) * M.r, z: best.z + (fz * 0.42 - fx * a) * M.r, r: M.r * 0.42, blend: 5, y });
+    } else if (!M.free && M.sea !== 'in') stampPad(t, { x: best.x, z: best.z, r: M.r, blend: M.blend, y });
     if (M.lake) {
       const l: Lake = { x: best.x, z: best.z, y: y - 0.2, r: M.lake * 0.82, k: seed % 7 + n };
       digLake(t, l);
       lakes.push(l);
     }
-    marks.push({ kind, x: best.x, y: M.sea === 'in' && sea ? sea.y : M.free ? y : terrainHeightAt(t, best.x, best.z), z: best.z, yaw: Math.atan2(best.lx - best.x, best.lz - best.z), r: M.r, seed: rng.int(1, 1e6) });
+    marks.push({ kind, x: best.x, y: M.sea === 'in' && sea ? sea.y : M.free || quay ? y : terrainHeightAt(t, best.x, best.z), z: best.z, yaw: Math.atan2(best.lx - best.x, best.lz - best.z), r: M.r, seed: rng.int(1, 1e6), ...(M.grow && sea ? { up: upAt(best.x, best.z) } : {}) });
     clear.push({ x: best.x, z: best.z, r: M.r + 2 });
     glades(t, clear, views, best.x, best.z, M.r, y + (M.lift ?? 0) + 6);
   }

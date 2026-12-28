@@ -9,6 +9,7 @@ import { carShot } from '../render/carShot';
 import { EGGS } from '../stage/eggs';
 import { skyOf } from '../stage/scenery';
 import { terrainHeightAt } from '../stage/terrain';
+import { screenSky } from '../ui/loadingArt';
 import { LoadingScreen, type LoadingRival } from '../ui/loadingScreen';
 import type { Ground, Surface } from '../types';
 import type { App, DrivePlan } from './app';
@@ -42,7 +43,7 @@ export class RaceIntro {
     const s = app.save.data;
     const st = app.settings;
     const biome = p.def.biome;
-    const sky = { ...CONFIG.sky[biome], ...skyOf(p.def.id) };
+    const sky = screenSky(biome, skyOf(p.def.id));
     this.wantShots = st.intro && !plan.tutorial && !plan.testDrive;
     const ids: readonly RivalId[] = plan.duel ? [plan.duel] : plan.mode === 'career' && !plan.tutorial && st.rivals ? app.rivalsHere() : [];
     const cr = plan.challenge ? challengeRace(plan.challenge.tier, plan.challenge.race) : null;

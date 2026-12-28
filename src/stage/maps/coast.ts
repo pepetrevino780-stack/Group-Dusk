@@ -53,7 +53,7 @@ export const COAST: LandMaps = {
     {
       id: 'coast-05', name: 'Ocean Cliffs', character: 'A narrow road cut into the cliff', stars: 4, road: N.OCEAN_CLIFFS, widthM: 13.5, treeDensity: 0.3, weather: 'clear',
       scene: {
-        marks: ['seaFort', 'seaArch', 'wreck', 'seaArch'], leaf: 0.5, meadow: 0.8, jungle: 0, land: { ...HIGH, hillsM: 30, ridgeM: 110, steps: 0.8, stepM: 14 }, sea: { dir: 90, below: 24, at: 17, slope: 7 },
+        marks: ['seaFort', 'seaArch', 'lighthouse', 'seaArch'], leaf: 0.5, meadow: 0.8, jungle: 0, land: { ...HIGH, hillsM: 30, ridgeM: 110, steps: 0.8, stepM: 14 }, sea: { dir: 90, below: 24, at: 17, slope: 7 },
         cloud: 0xe8ecee,
         sky: { top: 0x2a5a8a, mid: 0x88b0c0, horizon: 0xe8e4d0, fog: 0xb0c8cc, sunLight: 0xfff4e0, hemiSky: 0xc8dce4 },
         along: [{ from: 0.08, to: 0.24, props: ['seaRocks', 'watchTower'], every: 70 }, { from: 0.72, to: 0.88, props: ['seaRocks', 'hedgeFlowers'], every: 70 }],
@@ -83,7 +83,7 @@ export const COAST: LandMaps = {
     {
       id: 'coast-08', name: 'Stormfront', character: 'Wet gravel, flooded dips and a jump into the wind', stars: 4, road: N.STORMFRONT, widthM: 14.5, treeDensity: 0.45, weather: 'storm', night: 0.35,
       scene: {
-        marks: ['lighthouse', 'wreck', 'wreck', 'seaArch'], leaf: 0.7, meadow: 0.75, jungle: 0, land: { ...HIGH, ridgeM: 60 }, sea: { dir: 300, below: 7, at: 20, slope: 10 },
+        marks: ['lighthouse', 'wreck', 'wreck', 'seaArch'], leaf: 0.7, meadow: 0.75, jungle: 0, land: { ...HIGH, ridgeM: 60 }, sea: { dir: 300, below: 4.4, at: 20, slope: 8 },
         sky: { top: 0x1a2438, mid: 0x46586a, horizon: 0x8a96a0, fog: 0x5a6a78, sunLight: 0xb8c8d8, hemiSky: 0x9ab0c4 },
         along: [{ from: 0.05, to: 0.2, props: ['seaRocks', 'boatShore', 'buoys'], every: 55 }, { from: 0.44, to: 0.6, props: ['whiteHouse', 'crabPots', 'seaRocks'], every: 55 }],
         over: [{ at: 0.34, kind: 'cliffArch' }, { at: 0.78, kind: 'dockCrane' }],
@@ -96,7 +96,7 @@ export const COAST: LandMaps = {
         town: { styles: [5, 5, 1], near: [7, 13], far: [10, 26], front: [9, 14], fill: 0.72, walls: [0xffe4cc, 0xfcf4e8, 0xf8c8b0, 0xbfe4e0, 0xffd890, 0xf4b8b8], rows: 4 }, leaf: 0.05, meadow: 0.8, jungle: 0.7, land: { ...LOW, hillsM: 4, ridgeM: 40 }, sea: { dir: 105, below: 2.4, at: 24, slope: 30 },
         cloud: 0xffffff,
         sky: { top: 0x2a4ab0, mid: 0x6ab8f0, horizon: 0xffe8b8, fog: 0xc0e0f0, sunLight: 0xffeccc },
-        along: [{ from: 0, to: 0.24, props: ['parasols', 'iceCream', 'palmTrio', 'beachHut'], every: 26 }, { from: 0.28, to: 0.6, props: ['whiteHouse', 'hedgeFlowers', 'whiteHouse', 'palmTrio'], every: 28 }, { from: 0.66, to: 0.98, props: ['lifeguard', 'surfRack', 'parasols', 'palmTrio'], every: 30 }],
+        along: [{ from: 0, to: 0.24, props: ['parasols', 'iceCream', 'palmTrio', 'beachHut'], every: 26 }, { from: 0.3, to: 0.56, props: ['whiteHouse', 'hedgeFlowers', 'whiteHouse', 'palmTrio'], every: 28 }, { from: 0.68, to: 0.94, props: ['lifeguard', 'surfRack', 'parasols', 'palmTrio'], every: 30 }],
         over: [{ at: 0.02, kind: 'sailRope' }, { at: 0.4, kind: 'coastViaduct' }, { at: 0.8, kind: 'palmGate' }],
       },
     },

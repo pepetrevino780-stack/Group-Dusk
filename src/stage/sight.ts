@@ -4,7 +4,7 @@ import type { Placed } from './scenery';
 import type { StagePhysics } from './stagePhysics';
 import { terrainHeightAt } from './terrain';
 
-export function sightM(st: Pick<StagePhysics, 'data' | 'terrain'>, m: Pick<Placed, 'x' | 'y' | 'z' | 'r'>, reach: number): number {
+export function sightM(st: Pick<StagePhysics, 'data' | 'terrain'>, m: Pick<Placed, 'x' | 'y' | 'z' | 'r' | 'up'>, reach: number): number {
   const d = st.data;
   const step = 6;
   let n = 0;
@@ -17,7 +17,7 @@ export function sightM(st: Pick<StagePhysics, 'data' | 'terrain'>, m: Pick<Place
     const t = Math.hypot(d.tan[k] ?? 1, d.tan[k + 2] ?? 0) || 1;
     // Inside the picture: about 40 degrees to either side
     if ((dx * (d.tan[k] ?? 1) + dz * (d.tan[k + 2] ?? 0)) / (l * t) < 0.77) continue;
-    const top = m.y + 6;
+    const top = m.y + (m.up ?? 0) + 6;
     let clear = true;
     for (let s = 12; s < l - m.r * 0.6 && clear; s += 6) {
       const f = s / l;

@@ -66,7 +66,7 @@ export const CITY: LandMaps = {
     {
       id: 'city-06', name: 'Harbor City', character: 'Quay after quay between containers and cranes', stars: 3, road: N.HARBOR, widthM: 15.5, treeDensity: 0.1, weather: 'storm', night: 0.3,
       scene: {
-        marks: ['docks', 'docks', 'gasWorks', 'carLot'], leaf: 0.2,
+        marks: ['docks', 'docks', 'gasWorks', 'carLot'], leaf: 0.2, sea: { dir: 90, below: 2.6, at: 27, slope: 3 },
         sky: { top: 0x142a4a, mid: 0x3a6a80, horizon: 0xe8b078, fog: 0x6a8a98 },
         town: { styles: [3, 1, 3], near: [7, 14], far: [12, 40], front: [15, 26], fill: 0.5, walls: [0xa85a4a, 0x5a7a92, 0x8a8a7a, 0xb0704a], rows: 4 },
         along: [LAMPS, { from: 0.02, to: 0.98, props: ['containers', 'hallSmall', 'containers', 'truck', 'forklift'], every: 36 }],

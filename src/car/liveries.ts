@@ -3,6 +3,7 @@
 // All original, with the game's own invented sponsors. No DOM here: the caller hands over the canvas pens.
 
 import type { Biome } from '../types';
+import { LAND_ART } from './liveriesLands';
 
 /** Every land has its own designs. */
 export type LiveryPool = Biome;
@@ -572,6 +573,7 @@ export const LIVERY_ART: readonly Livery[] = [
       for (let i = 0; i < 12; i++) for (const j of [0, 1]) if ((i + j) % 2 === 0) p.poly([[i * 0.088, 0.41 + j * 0.09], [i * 0.088 + 0.088, 0.41 + j * 0.09], [i * 0.088 + 0.088, 0.5 + j * 0.09], [i * 0.088, 0.5 + j * 0.09]], '#fff4e0');
     },
   },
+  ...LAND_ART,
 ];
 
 const BY_ID = new Map(LIVERY_ART.map((l) => [l.id, l]));

@@ -118,6 +118,32 @@ export function hotOver(k: Kit, kind: string, half: number, feet: readonly [numb
         if (q > 4 && q < 16) k.add(of(PALE, q), stone(rng, 0, s * 1.3, 0.7, s * 1.3, 0.08).translate(c * (half + 1.6), y + s * 0.95 + 0.6, 0));
       }
       break;
+    case 'driftArch': {
+      // Two dead giants the last flood left leaning against each other over the bed
+      const P = [0xe0ccb0, 0xd0baa0, 0xc4ac90];
+      for (const [s, y] of F) {
+        const z = s * 1.3;
+        const q = (f: number): readonly [number, number, number] => [s * (half + 1.6 - f * (half + 5)), y - 0.6 + (18.2 - y) * f ** 0.72, z * (1 - f)];
+        for (let e = 0; e < 6; e++) k.add(of(P, e), beam(...q(e / 6), ...q((e + 1) / 6), 2.7 - e * 0.32));
+        for (let e = 0; e < 7; e++) k.add(of(P, e), beam(s * (half + 1.4), y + 0.6, z, s * (half + 1.4) + Math.cos(e * 0.9) * 3.6, y + 0.8 + Math.sin(e * 0.9) * 3.2, z + s * 1.8, 0.62));
+        for (const [f, l, up] of [[0.42, 4.6, 4.2], [0.58, 3.8, 3.4], [0.74, 3.4, 2.6], [0.3, 3.4, 4.4]] as const) { const a = q(f); k.add(of(P, up), beam(...a, a[0] + s * l * 0.5, a[1] + up, a[2] + s * l * 0.6, 0.56), beam(a[0] + s * l * 0.3, a[1] + up * 0.6, a[2] + s * l * 0.36, a[0] - s * l * 0.2, a[1] + up * 1.1, a[2] + s * l * 0.5, 0.3)); }
+      }
+      break;
+    }
+    case 'hangBridge': {
+      // A plank bridge on ropes between two rock towers
+      for (const [s, y] of F) for (let q = 0; q < 6; q++) { const h = (17.4 - y) / 6; k.add(of(RED, q), stone(rng, 0, 3.6 - q * 0.26, h * 0.74, 3.8 - q * 0.26, 0.14).translate(s * (half + 3), y + (q + 0.4) * h, rng.signed() * 0.4)); if (q === 5) k.add(of(PALE, 1), stone(rng, 0, 3, 0.7, 3, 0.1).translate(s * (half + 3), 17, 0)); }
+      const n = Math.ceil((half * 2 + 3) / 1.05);
+      const L = half * 2 + 3;
+      const f = (v: number): number => 16.2 - 2.6 * (1 - ((2 * v) / n - 1) ** 2);
+      for (let q = 0; q < n; q++) {
+        const x = (q / n - 0.5) * L;
+        if (q % 9 !== 5) k.add(of(WOOD, q), box(0.84, 0.16, 2.4).rotateZ((f(q + 1) - f(q)) * 0.8).translate(x + 0.5, f(q + 0.5), 0));
+        for (const z of [-1.15, 1.15]) { k.add(0xc8a870, beam(x, f(q) + 1.5, z, x + L / n, f(q + 1) + 1.5, z, 0.12)); if (q % 2 === 0) k.add(0xc8a870, beam(x, f(q), z, x, f(q) + 1.5, z, 0.07)); }
+        if (q % 3 === 1) k.add(of([0xe8503a, 0xf0b040, 0x2f8a8a], q), box(0.5, 0.8, 0.06, x, f(q) + 1.05, 1.2));
+      }
+      break;
+    }
     case 'clothLine':
       for (const [s, y] of F) k.add(of(WOOD, 0), cyl(0.24, 0.4, 16 - y, s * half, (16 + y) / 2, 0, 6)).add(0xf0b040, stone(rng, 0, 0.7, 0.7, 0.7, 0.04).translate(s * half, 16.4, 0));
       for (const z of [-0.8, 0.8]) for (let q = 0; q < 16; q++) {

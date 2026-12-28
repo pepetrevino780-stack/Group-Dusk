@@ -40,7 +40,7 @@ export const OVERS = {
   flyover: 11, skybridge: 13, monorail: 11.4, signGantry: 9.6, neonArch: 12, pipeBridge: 10.6, oldBridge: 10.5, craneBeam: 11, scaffoldGate: 10,
   timberFrame: 11, concreteRing: 11.6, brickArch: 11.4, crystalArch: 12, dripArch: 11.6, chainBridge: 11.8, pipeCross: 11, steelFrame: 10.4, labRing: 11.8, lavaFall: 12,
   cliffArch: 12, palmGate: 12, sailRope: 10, coastViaduct: 11.6, dockCrane: 11,
-  basaltArch: 12, glassGate: 9, ribArch: 11, pipeGantry: 11, branchGate: 11, redArch: 12, clothLine: 9, treeRoof: 11.4,
+  basaltArch: 12, glassGate: 9, ribArch: 11, pipeGantry: 11, branchGate: 11, redArch: 12, clothLine: 9, driftArch: 11, hangBridge: 12, treeRoof: 11.4,
 } as const;
 export type OverKind = keyof typeof OVERS;
 

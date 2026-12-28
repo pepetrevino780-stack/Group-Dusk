@@ -363,7 +363,7 @@ export function stall(k: Kit, q: number): void {
 export { hut, WOOD, THATCH, MUD, GLASS, LAVA, HOT };
 
 /** What lines the road in a savanna village: round thatched huts and low mud houses with beams through the walls,
- *  painted bands and cloth awnings. Fills the same w x d as any other house. */
+ *  painted bands and cloth awnings. Fills the same w x d as the other houses. */
 export function savannaHouse(k: Kit, w: number, d: number, n: number, shop: boolean, sink: number): void {
   if (!shop && n % 3 !== 0) {
     const s = Math.min(w, d) / 5.6;

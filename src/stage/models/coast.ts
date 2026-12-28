@@ -193,7 +193,16 @@ export function beachClub(k: Kit, r: number): void {
 }
 
 /** Long bridge out to an island with a little fort. */
-export function seaFort(k: Kit, r: number): void {
+export function seaFort(k: Kit, r: number, up = 0): void {
+  if (up > 1) {
+    // On a stack of rock as high as the cliff
+    for (let q = 0; q < Math.ceil(up / 3.4) + 1; q++) for (let e = 0; e < 5; e++) {
+      const w = r * (0.42 - 0.02 * q);
+      k.add(of(ROCK, q * 2 + e), stone(k.rng, 0, w * 0.8, 2.8, w * 0.8, 0.16).translate(Math.cos(e * 1.257 + q * 0.5) * w * 0.62, -2 + q * 3.4, Math.sin(e * 1.257 + q * 0.5) * w * 0.62));
+    }
+    k.at(0, up, 0, 0, () => seaFort(k, r));
+    return;
+  }
   for (let q = 0; q < 9; q++) k.add(of(ROCK, q), stone(k.rng, 0, 5, 4, 5, 0.2).translate(Math.cos(q * 0.7) * r * 0.6, -0.6, Math.sin(q * 0.7) * r * 0.55));
   const S = [0xd8c4a0, 0xc4ae8a, 0xe4d2b0];
   k.add(S[1] ?? 0, cyl(r * 0.56, r * 0.62, 7, 0, 3, 0, 8)).add(of(GREEN, 1), cyl(r * 0.5, r * 0.5, 0.4, 0, 6.6, 0, 8));
