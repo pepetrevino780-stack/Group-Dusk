@@ -5,7 +5,7 @@ import type { Biome } from '../types';
 export type WeatherId = 'clear' | 'rain' | 'storm' | 'fog' | 'snowfall' | 'blizzard' | 'sandstorm' | 'night' | 'aurora' | 'ashfall';
 
 export const WEATHER_LABEL: Readonly<Record<WeatherId, string>> = {
-  clear: 'Clear dusk',
+  clear: 'Clear',
   rain: 'Rain',
   storm: 'Thunderstorm',
   fog: 'Fog',
