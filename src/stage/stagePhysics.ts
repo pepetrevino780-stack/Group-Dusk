@@ -11,7 +11,7 @@ import { buildRoadChunks, createRoadColliders, type RoadChunk } from './road';
 import { makeRoadHit, RoadIndex } from './roadIndex';
 import { generateStage, poseAtSample, type StageData } from './stageGen';
 import type { StageParams } from './stages';
-import { blendEdges, buildTerrain, createTerrainCollider, type TerrainData } from './terrain';
+import { blendEdges, buildTerrain, createTerrainCollider, terrainHeightAt, type TerrainData } from './terrain';
 import { eggSpot } from './eggs';
 import { placeFar, placeLow, type Plants } from './flora';
 import { placeEvents, type Events } from './events';
@@ -82,7 +82,7 @@ export function generateStageGeometry(params: StageParams): Omit<StagePhysics, '
   const trees = scatterTrees(data, index, terrain, seed, sides, features, scenery);
   const hit = makeRoadHit();
   // Houses, water, bridges, tunnels, landmarks and secrets keep their ground
-  const taken = (trees: boolean) => (x: number, z: number): boolean => scenery.clear.some((c) => (trees || !c.soft) && Math.abs(c.x - x) < c.r && Math.hypot(c.x - x, c.z - z) < c.r) || (index.nearest(x, z, 60, hit) ? zoneBlocks(features, hit.s, hit.dist - hit.width / 2, x, z) : features.houses.some((h) => Math.hypot(h.x - x, h.z - z) < Math.max(h.hx, h.hz) + 1.5));
+  const taken = (trees: boolean) => (x: number, z: number): boolean => (scenery.sea !== null && terrainHeightAt(terrain, x, z) < scenery.sea.y + 0.7) || scenery.clear.some((c) => (trees || !c.soft) && Math.abs(c.x - x) < c.r && Math.hypot(c.x - x, c.z - z) < c.r) || (index.nearest(x, z, 60, hit) ? zoneBlocks(features, hit.s, hit.dist - hit.width / 2, x, z) : features.houses.some((h) => Math.hypot(h.x - x, h.z - z) < Math.max(h.hx, h.hz) + 1.5));
   const lowPlants = placeLow(terrain, data, scenery, taken(false), (x, z, m) => (index.nearest(x, z, 60, hit) ? hit.dist - hit.width / 2 : 60) > m && sideEdge(sides, x, z, 20) > m);
   const farPlants = placeFar(terrain, data, scenery, taken(true));
   const bales = placeBales(data, index);

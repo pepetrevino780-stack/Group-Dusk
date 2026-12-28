@@ -1,6 +1,5 @@
 // Draws the roadside dressing (roadside.ts): instanced per 200 m of stage so culling works.
 // Posts topple when a car clips them; spectators bob, cheer and step away from cars.
-import { baseOf } from './biomes';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CONFIG } from '../config';
@@ -37,7 +36,7 @@ function join(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
 
 function tuftGeometry(biome: Biome): THREE.BufferGeometry {
   const parts: THREE.BufferGeometry[] = [];
-  if (baseOf(biome) === 'forest') {
+  if (biome === 'forest' || biome === 'coast' || biome === 'savanna') {
     for (let k = 0; k < 5; k++) {
       const a = k * 2.4;
       parts.push(part(new THREE.ConeGeometry(0.07, 0.55 + (k % 3) * 0.14, 3).translate(0, 0.28, 0).rotateZ(0.35).rotateY(a).translate(Math.cos(a) * 0.08, 0, -Math.sin(a) * 0.08), 0xffffff));
@@ -94,7 +93,7 @@ export class RoadsideVisual {
 
   constructor(parent: THREE.Object3D, data: Roadside, biome: Biome, density: number) {
     this.posts = data.posts;
-    const look = R.look[baseOf(biome)];
+    const look = R.look[biome];
     const std = (o: THREE.MeshStandardMaterialParameters = {}): THREE.MeshStandardMaterial => {
       const m = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.9, metalness: 0, ...o });
       this.mats.push(m);

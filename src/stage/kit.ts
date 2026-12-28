@@ -2,6 +2,7 @@
 // points. Everything ends up in a few merged meshes. Local axes of a model: +Z faces the road, y up from the ground.
 import * as THREE from 'three';
 import type { Rng } from '../core/rng';
+import type { Fluid } from './scenery';
 import { box, type Painted } from './shapes';
 
 /** Invented, generic words only. */
@@ -33,6 +34,7 @@ export interface Fall {
   h: number;
   out: number;
   ice: boolean;
+  fluid?: Fluid | undefined;
 }
 
 interface Sign {
@@ -119,8 +121,8 @@ export class Kit {
     return this;
   }
 
-  fall(x: number, y: number, z: number, w: number, h: number, out: number, ice: boolean): this {
-    this.falls.push({ m: this.m.clone().multiply(new THREE.Matrix4().makeTranslation(x, y, z)), w, h, out, ice });
+  fall(x: number, y: number, z: number, w: number, h: number, out: number, ice: boolean, fluid?: Fluid): this {
+    this.falls.push({ m: this.m.clone().multiply(new THREE.Matrix4().makeTranslation(x, y, z)), w, h, out, ice, fluid });
     return this;
   }
 

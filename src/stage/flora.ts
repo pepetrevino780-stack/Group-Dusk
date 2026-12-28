@@ -225,6 +225,7 @@ export function placeLow(t: TerrainData, d: StageData, scenery: Scenery, blocked
           if (roll < 0.3) some('bush', rng.int(1, 3), 2.2, 0.6, 1.1);
           else if (roll < 0.5) some('flowers', rng.int(3, 6), 2.4, 0.7, 1.2);
         } else if (biome === 'tunnel') {
+          if (slope > 0.45) continue;
           if (roll < 0.62) some('caveStone', rng.int(2, 6), 3.4, 0.3, 1.7);
           else if (roll < 0.62 + leaf * 0.8) some('crystalBit', rng.int(2, 6), 2.4, 0.5, 1.8);
           else if (rng.float() < jungle * 1.6) some('mushBit', rng.int(3, 7), 2.6, 0.5, 1.8);
@@ -269,7 +270,7 @@ export function placeLow(t: TerrainData, d: StageData, scenery: Scenery, blocked
     const z = (d.pos[k + 2] ?? 0) + (d.right[k + 2] ?? 0) * off + rng.signed();
     const roll = rng.float();
     const patch = 0.5 + 0.5 * valueNoise2(x / 17, z / 17, seed + 231);
-    if (roll > near.share[biome] * (0.35 + patch)) continue;
+    if (roll > near.share[biome] * (0.35 + patch) * (biome === 'tunnel' ? jungle * 2 : 1)) continue;
     if (!clearOf(x, z, near.fromM - 0.3) || blocked(x, z)) continue;
     const kind: PlantKind = NEAR_KIND[biome](roll);
     const s = kind === 'drift' ? rng.range(0.3, 0.62) : kind === 'bush' || kind === 'snowBush' || kind === 'scrub' ? rng.range(0.4, 0.75) : rng.range(0.7, 1.35);
@@ -304,7 +305,7 @@ export function placeFar(t: TerrainData, d: StageData, scenery: Scenery, blocked
     out.add(px, terrainHeightAt(t, px, pz) - 0.25, pz, s, treeKindAt(biome, leaf, seed, px, pz, slope, t.wet[i] ?? 0, false, r2, scenery.scene.jungle));
   }
   crags(out, rng, t, biome, blocked);
-  outerWoods(out, rng, scenery.outer, biome, leaf, meadow, seed, scenery.scene.jungle ?? 0);
+  outerWoods(out, rng, scenery.outer, biome, leaf, meadow, seed, scenery.scene.jungle ?? 0, scenery.sea ? scenery.sea.y + 0.8 : -Infinity);
   return out.done();
 }
 
@@ -334,15 +335,18 @@ function crags(out: Build, rng: Rng, t: TerrainData, biome: Biome, blocked: (x: 
       const r = Math.round((cz - t.minZ) / t.cell);
       if (c < 1 || r < 1 || c >= t.ncols || r >= t.nrows) continue;
       if ((t.edge[hIndex(t, r, c)] ?? 0) < CONFIG.boundary.resetM + t.cell + 5 + k * 6 || [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]].some(([a = 0, b = 0]) => blocked(cx + a * k * 5, cz + b * k * 5)) || done.some((o) => Math.hypot(o[0] - cx, o[1] - cz) < o[2] + k * 4)) continue;
+      // Nothing hangs on the wall of a cave
+      const h0 = terrainHeightAt(t, cx, cz);
+      if (biome === 'tunnel' && Math.max(...[[1, 0], [-1, 0], [0, 1], [0, -1]].map(([a = 0, b = 0]) => Math.abs(terrainHeightAt(t, cx + a * k * 3, cz + b * k * 3) - h0))) > 2.2 * k + 1) continue;
       const kind: PlantKind = CRAG[biome](rng.chance(0.62));
-      out.add(cx, terrainHeightAt(t, cx, cz) - 0.8 * k, cz, k, kinds.indexOf(kind));
+      out.add(cx, h0 - 0.8 * k, cz, k, kinds.indexOf(kind));
       done.push([cx, cz, k * 4]);
     }
   }
 }
 
 /** Scattered over the big triangles of the outer land, by area, thinner with distance. */
-function outerWoods(out: Build, rng: Rng, o: OuterLand, biome: Biome, leaf: number, meadow: number, seed: number, jungle: number): void {
+function outerWoods(out: Build, rng: Rng, o: OuterLand, biome: Biome, leaf: number, meadow: number, seed: number, jungle: number, dryFrom: number): void {
   const p = o.positions;
   for (let k = o.around * 6; k + 2 < o.indices.length; k += 3) {
     const [a, b, c] = [o.indices[k] ?? 0, o.indices[k + 1] ?? 0, o.indices[k + 2] ?? 0];
@@ -370,6 +374,7 @@ function outerWoods(out: Build, rng: Rng, o: OuterLand, biome: Biome, leaf: numb
       const roll = rng.float();
       if (roll > woodsAt(biome, meadow, seed, x, z, slope)) continue;
       const y = (p[a * 3 + 1] ?? 0) + uy * s + vy * w;
+      if (y < dryFrom) continue;
       // Further out one stands for a few: bigger
       out.add(x, y - 0.4, z, rng.range(1.2, 2) * (1 + ring * 0.09), treeKindAt(biome, leaf, seed, x, z, slope, 0, false, rng.float(), jungle));
     }

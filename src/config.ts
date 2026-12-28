@@ -517,6 +517,12 @@ export const CONFIG = {
     forest: { count: 220, a: 0xe89a3a, b: 0xc8502a, size: 0.13, alpha: 0.9, leaf: 1, wind: [0.9, -0.75, 0.5], sway: 0.6 },
     desert: { count: 520, a: 0xffc898, b: 0xe08a58, size: 0.05, alpha: 0.6, leaf: 0, wind: [7, -0.3, 3], sway: 0.2 },
     snow: { count: 1100, a: 0xffffff, b: 0xc8d4ff, size: 0.085, alpha: 0.85, leaf: 0, wind: [1, -2, 0.6], sway: 0.35 },
+    /** Lands whose air is not that of their base land. */
+    city: { count: 0, a: 0xffffff, b: 0xffffff, size: 0.05, alpha: 0, leaf: 0, wind: [1, 0, 0], sway: 0 },
+    tunnel: { count: 170, a: 0xfff0d8, b: 0xb8c8ff, size: 0.045, alpha: 0.55, leaf: 0, wind: [0.4, -0.25, 0.3], sway: 0.5 },
+    coast: { count: 90, a: 0xffffff, b: 0xffe0d0, size: 0.09, alpha: 0.8, leaf: 1, wind: [2.6, -0.4, 1.2], sway: 0.6 },
+    volcano: { count: 420, a: 0xff9a4a, b: 0xb0a8b0, size: 0.06, alpha: 0.85, leaf: 0, wind: [1.4, 0.7, 0.6], sway: 0.5 },
+    savanna: { count: 260, a: 0xffe0a0, b: 0xe0b060, size: 0.05, alpha: 0.6, leaf: 0, wind: [3.4, 0.1, 1.4], sway: 0.4 },
   },
   /** Weather (stage/weather.ts; drawn by render/weatherFx.ts). tint: colour the sky and the fog lean toward,
    *  `haze` = how much. sun / hemi: x the light. fog: [starts, ends] in metres (null: the biome's own, x
@@ -1020,7 +1026,7 @@ export const CONFIG = {
     shoulderShade: 0.62, // vertex colour at the outer shoulder edge
     roadTexPx: [64, 256],
     /** Asphalt with painted lines, in the lands that have real roads. */
-    street: { city: { base: 0x646276, track: 0x565468, speck: 0x7c7a90, line: 0xe8e4dc, mid: 0xffd070 }, coast: { base: 0x6e6a78, track: 0x605c6a, speck: 0x8a8694, line: 0xf4f0e4, mid: 0xffd070 } },
+    street: { city: { base: 0x646276, track: 0x565468, speck: 0x7c7a90, line: 0xe8e4dc, mid: 0xffd070 }, tunnel: { base: 0x7c7e8c, track: 0x6a6c7a, speck: 0x9698a6, line: 0xf0ead0, mid: 0xffc060 }, coast: { base: 0x6e6a78, track: 0x605c6a, speck: 0x8a8694, line: 0xf4f0e4, mid: 0xffd070 } },
     bale: 0xe0b85a,
   },
   tutorial: {
@@ -1415,6 +1421,11 @@ export const CONFIG = {
       forest: { tuftA: 0x6a7a3a, tuftB: 0xc58a4a },
       desert: { tuftA: 0xb06a50, tuftB: 0xe0a070 },
       snow: { tuftA: 0xd8d4f4, tuftB: 0x8a86b0 },
+      city: { tuftA: 0x8a889a, tuftB: 0x6a687a },
+      tunnel: { tuftA: 0x7a6a80, tuftB: 0x5a4e66 },
+      coast: { tuftA: 0x7aa04a, tuftB: 0xc8c070 },
+      volcano: { tuftA: 0x3a323c, tuftB: 0x6a5a62 },
+      savanna: { tuftA: 0xe0b850, tuftB: 0xb88a3a },
     },
   },
   challenge: {
@@ -1568,7 +1579,7 @@ export const CONFIG = {
     desert: { top: 0x3a0a2a, mid: 0xa4204d, horizon: 0xff8aa2, ground: 0x3a1430, sun: 0xffe08a, sunLight: 0xffa080, hemiSky: 0xffb0a0, hemiGround: 0x4a1a3a, fog: 0xd0607a, sunIntensity: 2.7, hemiIntensity: 1.1, exposure: 1.0 },
     snow: { top: 0x070a2a, mid: 0x2a2470, horizon: 0xb04cc0, ground: 0x1a1640, sun: 0xffc0e0, sunLight: 0xd8a0ff, hemiSky: 0xa0a8ff, hemiGround: 0x2a2050, fog: 0x6a3a90, sunIntensity: 1.9, hemiIntensity: 1.1, exposure: 0.95 },
     city: { top: 0x0e0a30, mid: 0x43207c, horizon: 0xff5a9a, ground: 0x1a1030, sun: 0xffb0d0, sunLight: 0xff9ac0, hemiSky: 0xb0a0ff, hemiGround: 0x2a1a4a, fog: 0x7a3a8a, sunIntensity: 1.7, hemiIntensity: 1.35, exposure: 1.0 },
-    tunnel: { top: 0x07060e, mid: 0x0c0a1a, horizon: 0x1a1430, ground: 0x07060e, sun: 0x1a1430, sunLight: 0xb0a8ff, hemiSky: 0x9a90c8, hemiGround: 0x3a2a3a, fog: 0x171226, sunIntensity: 0.55, hemiIntensity: 1.25, exposure: 1.1 },
+    tunnel: { top: 0x07060e, mid: 0x0c0a1a, horizon: 0x1a1430, ground: 0x07060e, sun: 0x1a1430, sunLight: 0xb0a8ff, hemiSky: 0x9a90c8, hemiGround: 0x3a2a3a, fog: 0x171226, sunIntensity: 1.1, hemiIntensity: 2.6, exposure: 1.12 },
     coast: { top: 0x123a8a, mid: 0x3a9ad0, horizon: 0xffd09a, ground: 0x1a4a6a, sun: 0xfff0c0, sunLight: 0xffdcae, hemiSky: 0xd0ecff, hemiGround: 0x4a5a5a, fog: 0xa8cce0, sunIntensity: 2.9, hemiIntensity: 1.35, exposure: 1.0 },
     volcano: { top: 0x140810, mid: 0x4a141c, horizon: 0xff6428, ground: 0x1a0a0e, sun: 0xffc070, sunLight: 0xff9a68, hemiSky: 0xe0a0a0, hemiGround: 0x5a1a14, fog: 0x8a3428, sunIntensity: 2.1, hemiIntensity: 1.15, exposure: 1.0 },
     savanna: { top: 0x2a3a8a, mid: 0xd0783a, horizon: 0xffdc7a, ground: 0x5a3418, sun: 0xfff0b0, sunLight: 0xffcf8a, hemiSky: 0xffe0b0, hemiGround: 0x5a3a24, fog: 0xe0a060, sunIntensity: 2.8, hemiIntensity: 1.25, exposure: 1.0 },

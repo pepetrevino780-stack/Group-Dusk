@@ -15,7 +15,7 @@ const P = {
   snow: c(0xeef2ff), snowShade: c(0xc2ccf0), snowBlue: c(0xaabbe8), cliff: c(0x666c94), cliffDark: c(0x474c74), cliffWarm: c(0x7c7494), ice: c(0xa4c8ee), track: c(0x9c9cbc),
   jungle: c(0x3f7a34), jungleDeep: c(0x2c5c30), redEarth: c(0x9a5a3a),
   pave: c(0x8c8a9c), paveDark: c(0x716f82), lawn: c(0x5a8a48), kerb: c(0x8a889a),
-  cave: c(0x4c4256), caveDark: c(0x342c40), caveWarm: c(0x6a5458), caveWet: c(0x3a4a62),
+  cave: c(0x7c6e88), caveDark: c(0x584c66), caveWarm: c(0x96807e), caveWet: c(0x4a6480),
   beach: c(0xf4dca8), beachWet: c(0xc8a878), turf: c(0x86b04a), turfDeep: c(0x4f8a44), chalk: c(0xd8c4a4), chalkDark: c(0xa89078),
   ash: c(0x4a424c), ashPale: c(0x6e646c), basalt: c(0x2c262e), rust: c(0x7a3e30), glow: c(0xff6a20),
   gold: c(0xdcae4a), goldPale: c(0xf0cc74), goldDeep: c(0xb8843a), red: c(0xb4583a), redDark: c(0x8a3e2c), redPale: c(0xd88a5c), green2: c(0x9aa850),
@@ -26,8 +26,10 @@ export class GroundPaint {
   private readonly seed: number;
   private readonly meadow: number;
   private readonly jungle: number;
+  private readonly tones: readonly [THREE.Color, THREE.Color] | null;
 
-  constructor(biome: Biome, seed: number, meadow: number, jungle = 0) {
+  constructor(biome: Biome, seed: number, meadow: number, jungle = 0, tones?: readonly [number, number]) {
+    this.tones = tones ? [new THREE.Color(tones[0]), new THREE.Color(tones[1])] : null;
     this.jungle = jungle;
     this.biome = biome;
     this.seed = seed;
@@ -63,7 +65,9 @@ export class GroundPaint {
       out.lerp(P.lawn, smoothstep(0.6, 0.72, big) * 0.85 * smoothstep(16, 26, edge)).lerp(P.bank, smoothstep(0.4, 0.9, wet) * 0.6);
       out.lerp(P.kerb, verge * 0.6);
     } else if (this.biome === 'tunnel') {
-      out.copy(P.cave).lerp(P.caveDark, smoothstep(0.4, 0.8, big + grain * 0.5) * 0.8).lerp(P.caveWarm, smoothstep(0.55, 0.85, small + grain * 0.4) * 0.5);
+      // The rock of the roof, on the ground too
+      const [dark, light] = this.tones ?? [P.caveDark, P.cave];
+      out.copy(light).lerp(dark, smoothstep(0.4, 0.8, big + grain * 0.5) * 0.75).lerp(P.caveWarm, smoothstep(0.55, 0.85, small + grain * 0.4) * (this.tones ? 0.18 : 0.5));
       out.lerp(P.caveWet, smoothstep(0.3, 0.8, wet)).lerp(P.caveWarm, verge * 0.4);
     } else if (this.biome === 'coast') {
       out.copy(P.turf).lerp(P.turfDeep, smoothstep(0.5, 0.15, big) * 0.8).lerp(P.grassWarm, smoothstep(0.55, 0.85, big + grain * 0.6) * 0.45);

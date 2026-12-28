@@ -8,6 +8,7 @@ import { Kit, signAtlas, signGeometry } from './kit';
 import { buildMark, villageHouse } from './marks';
 import { buildOver, buildProp } from './models/wayside';
 import { paint, type Painted } from './shapes';
+import type { Fluid } from './scenery';
 import type { StagePhysics } from './stagePhysics';
 import { terrainHeightAt } from './terrain';
 import { lightWater, waterMaterial } from './waterVisual';
@@ -60,7 +61,7 @@ export class KitVisual {
   }
 
   /** Bakes a finished tray into meshes. */
-  put(k: Kit, biome: Biome, name: string): void {
+  put(k: Kit, biome: Biome, name: string, fluid?: Fluid): void {
     const s = this.mesh(k.solid, this.solid, k.rng, 0.1);
     if (s) {
       s.castShadow = this.shadows;
@@ -96,7 +97,7 @@ export class KitVisual {
         flow.set([p.getX(i) * 3.1, down * f.h * 0.42, 0.3 + side * 0.7, f.ice ? 0 : 0.42], i * 4);
       }
       g.setAttribute('aFlow', new THREE.BufferAttribute(flow, 4));
-      const mat = this.keep(waterMaterial(biome, this.time, 1, f.ice ? 0 : 0.3, f.ice ? 1 : 0));
+      const mat = this.keep(waterMaterial(biome, this.time, 1, f.ice ? 0 : 0.3, f.ice ? 1 : 0, f.fluid ?? fluid));
       this.falling.push(mat);
       mat.side = THREE.DoubleSide;
       const m = new THREE.Mesh(g, mat);
@@ -209,7 +210,7 @@ export function buildSceneryVisual(parent: THREE.Object3D, st: StagePhysics, sha
     const [c, s] = [Math.cos(m.yaw), Math.sin(m.yaw)];
     const gy = (x: number, z: number): number => terrainHeightAt(st.terrain, m.x + x * c + z * s, m.z - x * s + z * c) - m.y;
     k.at(m.x, m.y, m.z, m.yaw, () => buildMark(k, m.kind, def.biome, m.r, gy));
-    v.put(k, def.biome, `mark_${m.kind}`);
+    v.put(k, def.biome, `mark_${m.kind}`, st.scenery.scene.fluid);
   }
   // Groups beside the road: one mesh per stretch, so what is far behind is not drawn
   const bins = new Map<number, Kit>();

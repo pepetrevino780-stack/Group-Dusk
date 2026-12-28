@@ -1,6 +1,5 @@
 // Weather in the air around the camera: falling snow, drifting leaves, blowing sand. Fixed in the
 // world and wrapped round the camera in the shader, so it also streams past at speed. One draw call.
-import { baseOf } from '../stage/biomes';
 import * as THREE from 'three';
 import { CONFIG } from '../config';
 import { mulberry32 } from '../core/rng';
@@ -44,7 +43,7 @@ export class Ambience {
   private readonly cam = new THREE.Vector3();
 
   constructor(scene: THREE.Scene, biome: Biome, density: number) {
-    const look = A[baseOf(biome)];
+    const look = A[biome];
     const n = Math.round(look.count * density);
     const rand = mulberry32(0xa1b1e);
     const seed = new Float32Array(n * 4);

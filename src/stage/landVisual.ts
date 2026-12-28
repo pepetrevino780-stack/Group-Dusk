@@ -7,7 +7,7 @@ import type { StagePhysics } from './stagePhysics';
 import { GroundPaint } from './landColor';
 import { makeRoadHit } from './roadIndex';
 import { hIndex, type TerrainData } from './terrain';
-import { lightWater, openWater, waterMaterial } from './waterVisual';
+import { lightWater, openWater, seaSheet, waterMaterial } from './waterVisual';
 
 const PAVING = { forest: 0x8a7e94, desert: 0xd8b494, snow: 0xc4c8e4, city: 0x7e7a8e, tunnel: 0x5a5262, coast: 0xd8c8ae, volcano: 0x4a424a, savanna: 0xc8885a } as const;
 
@@ -16,22 +16,31 @@ export class LandVisual {
   readonly group = new THREE.Group();
   readonly time = { value: 0 };
   readonly waterMat: THREE.ShaderMaterial | null = null;
+  private readonly seaMat: THREE.ShaderMaterial | null = null;
 
   constructor(parent: THREE.Object3D, st: StagePhysics) {
     this.group.name = 'land';
     const def = st.data.params.def;
-    const paint = new GroundPaint(def.biome, def.seed, st.scenery.scene.meadow ?? 0.3, st.scenery.scene.jungle);
+    const paint = new GroundPaint(def.biome, def.seed, st.scenery.scene.meadow ?? 0.3, st.scenery.scene.jungle, st.scenery.scene.cave?.tone);
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 1, metalness: 0 });
     this.own.push(mat);
     this.fine(st, paint, def.seed, mat);
     this.outer(st, paint, mat);
     const w = openWater(st.scenery);
     if (w) {
-      this.waterMat = waterMaterial(def.biome, this.time, 1, 0.16, def.biome === 'snow' ? 0.82 : 0);
+      this.waterMat = waterMaterial(def.biome, this.time, 1, 0.16, def.biome === 'snow' ? 0.82 : 0, st.scenery.scene.fluid);
       const m = new THREE.Mesh(w, this.waterMat);
       m.name = 'open_water';
       m.receiveShadow = false;
       this.own.push(w, this.waterMat);
+      this.group.add(m);
+    }
+    const sea = st.scenery.sea;
+    if (sea) {
+      const m = new THREE.Mesh(seaSheet(sea, st.terrain), (this.seaMat = waterMaterial(def.biome, this.time, 1, 0.05, 0, st.scenery.scene.fluid)));
+      if (this.seaMat.uniforms['uSea']) this.seaMat.uniforms['uSea'].value = 1;
+      m.name = 'sea';
+      this.own.push(m.geometry, this.seaMat);
       this.group.add(m);
     }
     parent.add(this.group);
@@ -134,6 +143,7 @@ export class LandVisual {
 
   setSky(sky: THREE.Color, light: THREE.Color): void {
     if (this.waterMat) lightWater(this.waterMat, sky, light);
+    if (this.seaMat) lightWater(this.seaMat, sky, light);
   }
 
   update(dt: number): void {

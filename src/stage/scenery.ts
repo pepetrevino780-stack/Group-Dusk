@@ -4,12 +4,13 @@
 import type { CONFIG } from '../config';
 import { Rng, hashString } from '../core/rng';
 import { findMap } from './maps';
+import { caveRoof, placeHangs, type CaveRoof, type CaveSpec, type Hang } from './cave';
 import { placeTowers, type Tower, type TownSpec } from './towers';
 import { placeOvers, placeProps, type Over, type PlacedOver, type PlacedProp, type Section } from './wayside';
 import type { Biome } from '../types';
 import type { Features } from './features';
-import { buildOuter, carveRivers, digLake, freeFrom, lakeRadius, shapeLand, stampPad, type Lake, type Land, type LandBase, type OuterLand, type River } from './land';
-import type { RoadIndex } from './roadIndex';
+import { buildOuter, carveRivers, digLake, freeFrom, lakeRadius, makeSea, seaward, shapeLand, stampPad, type Lake, type Land, type LandBase, type OuterLand, type River, type Sea, type SeaSpec } from './land';
+import { makeRoadHit, type RoadIndex } from './roadIndex';
 import { sightM } from './sight';
 import type { SideRoad } from './sideRoads';
 import { sampleAtDist, type StageData } from './stageGen';
@@ -22,6 +23,8 @@ export type MarkKind =
   | 'pyramid' | 'pyramids' | 'sphinx' | 'pylon' | 'hall' | 'buried' | 'sunkHall' | 'westTown' | 'station' | 'mine'
   | 'bearUp' | 'bearWalk' | 'iceArch' | 'iceCastle' | 'cathedral' | 'polarBase' | 'rescue' | 'arcticVillage' | 'shards'
   | 'skyTower' | 'plazaCity' | 'wheelBig' | 'factory' | 'gasWorks' | 'site' | 'docks' | 'theatre' | 'parkingDeck' | 'oldSquare' | 'carLot'
+  | 'crystalGiant' | 'crystalPinkGiant' | 'shroomGrove' | 'hoist' | 'platform' | 'deadStation' | 'blastDoor' | 'dripstone' | 'outfall' | 'abyssPillar' | 'labDome' | 'reactor'
+  | 'lighthouse' | 'fishTown' | 'stiltHuts' | 'resort' | 'seaArch' | 'wreck' | 'beachClub' | 'seaFort' | 'sailBoats'
   | 'lodge' | 'alpine' | 'icefall' | 'igloos' | 'chapel' | 'glacier' | 'beacon' | 'ship' | 'huts' | 'skijump' | 'gondola' | 'lake';
 
 interface MarkSpec {
@@ -34,6 +37,10 @@ interface MarkSpec {
   lift?: number;
   /** On the ice or water of a lake. */
   lake?: number;
+  /** Only at the sea: on the shore, or standing in the water. */
+  sea?: 'shore' | 'in';
+  /** Takes the ground as it is. */
+  free?: boolean;
 }
 
 export const MARKS: Readonly<Record<MarkKind, MarkSpec>> = {
@@ -99,6 +106,27 @@ export const MARKS: Readonly<Record<MarkKind, MarkSpec>> = {
   parkingDeck: { r: 18, blend: 8, far: 8 },
   oldSquare: { r: 28, blend: 10, far: 8 },
   carLot: { r: 14, blend: 8, far: 8 },
+  crystalGiant: { r: 16, blend: 8, far: 8 },
+  crystalPinkGiant: { r: 16, blend: 8, far: 8 },
+  shroomGrove: { r: 16, blend: 8, far: 8 },
+  hoist: { r: 20, blend: 8, far: 8 },
+  platform: { r: 24, blend: 6, far: 6 },
+  deadStation: { r: 26, blend: 6, far: 6 },
+  blastDoor: { r: 20, blend: 6, far: 8 },
+  dripstone: { r: 20, blend: 8, far: 8 },
+  outfall: { r: 20, blend: 6, far: 8 },
+  abyssPillar: { r: 14, blend: 4, far: 26, free: true },
+  labDome: { r: 20, blend: 6, far: 8 },
+  reactor: { r: 17, blend: 6, far: 8 },
+  lighthouse: { r: 13, blend: 6, far: 20, sea: 'shore', lift: 3 },
+  fishTown: { r: 27, blend: 8, far: 14, sea: 'shore', lift: 1.6 },
+  stiltHuts: { r: 22, blend: 6, far: 34, sea: 'in' },
+  resort: { r: 30, blend: 14, far: 14 },
+  seaArch: { r: 18, blend: 6, far: 44, sea: 'in' },
+  wreck: { r: 17, blend: 6, far: 34, sea: 'in' },
+  beachClub: { r: 20, blend: 10, far: 12, sea: 'shore', lift: 1.4 },
+  seaFort: { r: 20, blend: 6, far: 60, sea: 'in' },
+  sailBoats: { r: 26, blend: 6, far: 50, sea: 'in' },
   lodge: { r: 21, blend: 16, far: 28, lift: 2 },
   alpine: { r: 30, blend: 16, far: 30 },
   icefall: { r: 20, blend: 12, far: 38 },
@@ -143,8 +171,30 @@ export interface Scene {
   over?: readonly Over[];
   /** Blocks of houses along the whole road. */
   town?: TownSpec;
+  /** Open water beside the whole road. */
+  sea?: SeaSpec;
+  /** A roof of rock over everything. */
+  cave?: CaveSpec;
+  /** What runs in its rivers and lakes. */
+  fluid?: Fluid;
+  /** Colours of its bridges and tight tunnels, where they differ from the land's. */
+  tube?: Partial<TubeLook>;
   /** Its villages look like those of another land. */
   houses?: Biome;
+}
+export type Fluid = 'water' | 'lava' | 'slime' | 'glow';
+/** Colours of bridges, rock walls and tunnels (featuresVisual.ts). */
+export interface TubeLook {
+  deck: number;
+  deck2: number;
+  rail: number;
+  post: number;
+  rock: number;
+  top: number;
+  inside: number;
+  frame: number;
+  /** Light of the lamps in a tunnel. */
+  lamp?: number;
 }
 /** The colours of a land's sky and light (CONFIG.sky). */
 export type SkyColors = Record<keyof (typeof CONFIG.sky)['forest'], number>;
@@ -212,9 +262,13 @@ export interface Scenery {
   props: PlacedProp[];
   overs: PlacedOver[];
   towers: Tower[];
+  cave: { roof: CaveRoof; hangs: Hang[] } | null;
+  sea: Sea | null;
   back: BackHouse[];
   clear: Clear[];
 }
+
+const near = makeRoadHit();
 
 interface View {
   x: number;
@@ -254,6 +308,13 @@ function seen(views: readonly View[], x: number, z: number): { score: number; lx
   return score > 0 ? { score, lx: lx / score, lz: lz / score } : { score: 0, lx: x, lz: z };
 }
 
+/** The nearest point of the road. */
+function floorAt(d: StageData, index: RoadIndex, x: number, z: number): { x: number; y: number; z: number } | null {
+  if (!index.nearest(x, z, 160, near)) return null;
+  const i = near.i * 3;
+  return { x: d.pos[i] ?? 0, y: d.pos[i + 1] ?? 0, z: d.pos[i + 2] ?? 0 };
+}
+
 /** Clears lines of sight through the trees: from the landmark to the places along the road it is best seen from. */
 function glades(t: TerrainData, clear: Clear[], views: readonly View[], x: number, z: number, r: number, top: number): void {
   const reach = r + 170;
@@ -287,8 +348,11 @@ export function buildScenery(t: TerrainData, d: StageData, index: RoadIndex, sid
   const scene = sceneOf(id, biome);
   const land: Land = { ...LAND[biome], ...scene.land };
   const rng = new Rng((seed ^ 0x5ce2) >>> 0);
-  shapeLand(t, base, sides, land, seed);
-  const { rivers, lakes } = carveRivers(t, index, sides, features.waters, biome, seed);
+  let lowest = Infinity;
+  for (let i = 0; i < d.count; i++) lowest = Math.min(lowest, d.pos[i * 3 + 1] ?? Infinity);
+  const sea = scene.sea ? makeSea(scene.sea, lowest) : null;
+  shapeLand(t, base, sides, land, seed, sea);
+  const { rivers, lakes } = carveRivers(t, index, sides, features.waters, biome, seed, sea);
   const clear: Clear[] = [];
   for (const r of rivers) for (let k = 0; k < r.x.length; k++) clear.push({ x: r.x[k] ?? 0, z: r.z[k] ?? 0, r: (r.half[k] ?? 8) + 3 });
   for (const l of lakes) clear.push({ x: l.x, z: l.z, r: l.r * 1.25 });
@@ -326,7 +390,7 @@ export function buildScenery(t: TerrainData, d: StageData, index: RoadIndex, sid
   const views = viewsOf(d);
   const from = freeFrom(t.cell);
   const step = Math.max(3, Math.round(15 / t.cell));
-  const spots: Array<{ x: number; z: number; e: number; h: number; rough: number; score: number; lx: number; lz: number }> = [];
+  const spots: Array<{ x: number; z: number; e: number; h: number; rough: number; score: number; lx: number; lz: number; sea: number }> = [];
   for (let c = step; c < t.ncols - step; c += step) for (let r = step; r < t.nrows - step; r += step) {
     const i = hIndex(t, r, c);
     const e = t.edge[i] ?? 0;
@@ -338,7 +402,12 @@ export function buildScenery(t: TerrainData, d: StageData, index: RoadIndex, sid
     const h = t.heights[i] ?? 0;
     let rough = 0;
     for (const [a, b] of [[-step, 0], [step, 0], [0, -step], [0, step]] as const) rough = Math.max(rough, Math.abs((t.heights[hIndex(t, r + a, c + b)] ?? h) - h));
-    spots.push({ x, z, e, h, rough, score: v.score, lx: v.lx, lz: v.lz });
+    let out = 0;
+    if (sea) {
+      base.at(x, z);
+      out = seaward(sea, base.outX, base.outZ, base.open);
+    }
+    spots.push({ x, z, e, h, rough, score: v.score, lx: v.lx, lz: v.lz, sea: out });
   }
   const marks: Placed[] = [];
   const width = t.ncols * t.cell;
@@ -352,10 +421,13 @@ export function buildScenery(t: TerrainData, d: StageData, index: RoadIndex, sid
       const pad = M.r + M.blend * 0.6;
       if (s.x < t.minX + pad || s.z < t.minZ + pad || s.x > t.minX + width - pad || s.z > t.minZ + depth - pad) continue;
       if (clear.some((q) => !q.soft && Math.hypot(q.x - s.x, q.z - s.z) < q.r + M.r + 3)) continue;
+      // What belongs in the water goes there, everything else stays dry
+      if (sea?.dir !== undefined && (M.sea === 'in' ? s.h > sea.y - 1.4 || s.sea < 0.7 : M.sea === 'shore' ? s.sea < 0.55 || s.h > sea.y + 14 : s.h < sea.y + 1.2)) continue;
       let k = Math.min(s.score, 9) / 9;
       const gap = s.e - M.r;
       k *= gap < M.far ? 0.35 + 0.65 * Math.max(0, gap - from) / Math.max(1, M.far - from) : Math.max(0.15, 1 - (gap - M.far) / 95);
-      k *= 1 / (1 + s.rough / (M.lift ? 22 : 11));
+      // (in a cave the hall for it is cut into the rock)
+      if (!scene.cave && !M.sea) k *= 1 / (1 + s.rough / (M.lift ? 22 : 11));
       // Spread along the stage
       for (const m of marks) k *= Math.min(1, 0.12 + Math.hypot(m.x - s.x, m.z - s.z) / 260);
       good.push({ s, k });
@@ -364,35 +436,44 @@ export function buildScenery(t: TerrainData, d: StageData, index: RoadIndex, sid
     // The best place from which the land does not hide it
     let best: (typeof spots)[number] | null = null;
     let most = -1;
-    for (const g of good.slice(0, 14)) {
+    if (scene.cave) best = good[0]?.s ?? null;
+    else for (const g of good.slice(0, 14)) {
       const m = sightM({ data: d, terrain: t }, { x: g.s.x, y: g.s.h + (M.lift ?? 0), z: g.s.z, r: M.r }, 260);
       if (m > most) [most, best] = [m, g.s];
       if (m >= 130) break;
     }
     if (!best) continue;
-    const y = best.h + (M.lift ?? 0) - (M.lake ? 1.2 : 0);
-    stampPad(t, { x: best.x, z: best.z, r: M.r, blend: M.blend, y });
+    const floor = scene.cave ? floorAt(d, index, best.x, best.z) : null;
+    const y = (floor?.y ?? (sea && M.sea ? sea.y + (M.lift ?? 0) : best.h + (M.lift ?? 0))) - (M.lake ? 1.2 : 0);
+    if (floor) for (let f = M.free ? 1 : 0.2; f < 0.95; f += 0.16) stampPad(t, { x: best.x + (floor.x - best.x) * f, z: best.z + (floor.z - best.z) * f, r: M.r * 0.86, blend: 9, y: floor.y });
+    if (!M.free && M.sea !== 'in') stampPad(t, { x: best.x, z: best.z, r: M.r, blend: M.blend, y });
     if (M.lake) {
       const l: Lake = { x: best.x, z: best.z, y: y - 0.2, r: M.lake * 0.82, k: seed % 7 + n };
       digLake(t, l);
       lakes.push(l);
     }
-    marks.push({ kind, x: best.x, y: terrainHeightAt(t, best.x, best.z), z: best.z, yaw: Math.atan2(best.lx - best.x, best.lz - best.z), r: M.r, seed: rng.int(1, 1e6) });
+    marks.push({ kind, x: best.x, y: M.sea === 'in' && sea ? sea.y : M.free ? y : terrainHeightAt(t, best.x, best.z), z: best.z, yaw: Math.atan2(best.lx - best.x, best.lz - best.z), r: M.r, seed: rng.int(1, 1e6) });
     clear.push({ x: best.x, z: best.z, r: M.r + 2 });
     glades(t, clear, views, best.x, best.z, M.r, y + (M.lift ?? 0) + 6);
   }
-  const g = { t, d, index, sides, clear, lakes };
+  const g = { t, d, index, sides, clear, lakes, flat: scene.cave !== undefined };
   const overs = placeOvers(g, new Rng((seed ^ 0x0e12) >>> 0), scene.over ?? []);
   const props = placeProps(g, new Rng((seed ^ 0x9a0b) >>> 0), scene.along ?? []);
   const towers = scene.town ? placeTowers(g, new Rng((seed ^ 0x70e4) >>> 0), scene.town) : [];
-  const outer = buildOuter(t, base, land, seed);
+  let cave: Scenery['cave'] = null;
+  if (scene.cave) {
+    const roof = caveRoof(scene.cave, d, index, sides, marks, seed);
+    cave = { roof, hangs: placeHangs(scene.cave, roof, d, t, new Rng((seed ^ 0xca7e) >>> 0)) };
+  }
+  // Nobody sees the land outside a cave
+  const outer: OuterLand = scene.cave ? { positions: new Float32Array(0), indices: new Uint32Array(0), edge: new Float32Array(0), rings: 0, around: 0 } : buildOuter(t, base, land, seed, sea);
   t.minH = Infinity;
   t.maxH = -Infinity;
   for (const h of t.heights) {
     if (h < t.minH) t.minH = h;
     if (h > t.maxH) t.maxH = h;
   }
-  return { scene, outer, rivers, lakes, marks, props, overs, towers, back, clear };
+  return { scene, outer, rivers, lakes, marks, props, overs, towers, cave, sea, back, clear };
 }
 
 /** Inside a lake (with `pad` metres of shore)? */

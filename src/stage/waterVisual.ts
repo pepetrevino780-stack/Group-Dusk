@@ -3,8 +3,9 @@
 import * as THREE from 'three';
 import { CONFIG } from '../config';
 import type { Biome } from '../types';
-import type { Scenery } from './scenery';
-import { lakeRadius } from './land';
+import type { Fluid, Scenery } from './scenery';
+import { lakeRadius, type Sea } from './land';
+import { terrainHeightAt, type TerrainData } from './terrain';
 
 const vert = /* glsl */ `
 #include <common>
@@ -22,7 +23,7 @@ void main() {
 const frag = /* glsl */ `
 #include <common>
 #include <fog_pars_fragment>
-uniform float uTime; uniform vec3 uA; uniform vec3 uB; uniform vec3 uSky; uniform float uAlpha; uniform float uFlow; uniform float uIce; uniform vec3 uLight;
+uniform float uTime; uniform vec3 uA; uniform vec3 uB; uniform vec3 uSky; uniform float uAlpha; uniform float uFlow; uniform float uIce; uniform float uHot; uniform float uSea; uniform vec3 uLight;
 varying vec4 vFlow; varying float vCos;
 float tri(vec2 p) { vec2 q = abs(fract(p) - 0.5); return q.x + q.y; }
 float cell(vec2 p) { return floor(tri(p + tri(p.yx * 0.7) * 1.3) * 5.0) / 5.0; }
@@ -35,6 +36,14 @@ void main() {
   vec3 col = mix(uB, uA, a);
   col = mix(col, uSky, pow(1.0 - clamp(vCos, 0.0, 1.0), 2.0) * 0.36);
   col += glint * uSky * 0.16;
+  if (uSea > 0.0) {
+    // Deep and dark outside, bright over the sand; long swells that roll in
+    col = mix(uB * 0.82, mix(uB, uA, 0.35 + 0.65 * a), smoothstep(0.0, 0.75, vFlow.z));
+    float swell = tri(at * vec2(0.021, 0.034) + vec2(uTime * 0.02, -uTime * 0.035) + 0.6 * tri(at * 0.009));
+    col += (step(0.72, swell) * 0.05 + step(0.86, swell) * 0.07) * uSky;
+    col = mix(col, uSky, pow(1.0 - clamp(vCos, 0.0, 1.0), 3.0) * 0.5);
+    col += step(0.93, tri(at * 0.11 + vec2(uTime * 0.09, -uTime * 0.06))) * uSky * 0.3;
+  }
   // White along the banks and over rapids
   float edge = tri(at * vec2(0.35, 0.21) - vec2(0.0, run * 1.4));
   float foam = step(1.02 - 0.34 * smoothstep(0.72, 1.0, vFlow.z) - 0.55 * vFlow.w, edge * 0.62 + 0.38 * tri(at * 0.83 - vec2(0.0, run * 3.0)));
@@ -53,7 +62,14 @@ void main() {
     float open = step(1.0 - uIce, 0.18 + 0.82 * r) ;
     col = mix(col, plate, open);
   }
-  gl_FragColor = vec4(col * uLight, uAlpha);
+  if (uHot > 0.0) {
+    // Its own light; plates of crust drift on it, thicker at the banks
+    vec3 own = mix(uB, uA, a) * (0.9 + 0.25 * sin(uTime * 1.3 + a * 9.0));
+    float crust = step(1.16 - 0.5 * smoothstep(0.55, 1.0, vFlow.z), tri(at * 0.075 - vec2(0.0, run * 0.45)) * 0.75 + 0.4 * tri(at * 0.21 + vec2(0.3, -run * 0.5)));
+    own = mix(own, uB * 0.12, crust * step(0.9, uHot));
+    col = mix(col * uLight, own, uHot);
+  } else col *= uLight;
+  gl_FragColor = vec4(col, uAlpha);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
   #include <fog_fragment>
@@ -70,7 +86,16 @@ export const WATER: Readonly<Record<Biome, { a: number; b: number }>> = {
   savanna: { a: 0x7a9a6a, b: 0x4a6a4a },
 };
 
-export function waterMaterial(biome: Biome, time: { value: number }, alpha: number, flow: number, ice: number): THREE.ShaderMaterial {
+/** Other things than water. `hot`: shines by itself, with a dark crust drifting on it. */
+const FLUID: Readonly<Record<Exclude<Fluid, 'water'>, { a: number; b: number; hot: number }>> = {
+  lava: { a: 0xffc04a, b: 0xe8380a, hot: 1 },
+  slime: { a: 0x9ae04a, b: 0x2f7a3a, hot: 0.55 },
+  glow: { a: 0x7afff0, b: 0x1a6ae0, hot: 0.7 },
+};
+
+export function waterMaterial(biome: Biome, time: { value: number }, alpha0: number, flow: number, ice: number, fluid: Fluid = biome === 'volcano' ? 'lava' : 'water'): THREE.ShaderMaterial {
+  const F = fluid === 'water' ? { ...WATER[biome], hot: 0 } : FLUID[fluid];
+  const alpha = F.hot > 0.9 ? 1 : alpha0;
   return new THREE.ShaderMaterial({
     vertexShader: vert,
     fragmentShader: frag,
@@ -79,12 +104,14 @@ export function waterMaterial(biome: Biome, time: { value: number }, alpha: numb
     uniforms: {
       ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog),
       uTime: time,
-      uA: { value: new THREE.Color(WATER[biome].a) },
-      uB: { value: new THREE.Color(WATER[biome].b) },
+      uA: { value: new THREE.Color(F.a) },
+      uB: { value: new THREE.Color(F.b) },
       uSky: { value: new THREE.Color(CONFIG.sky[biome].horizon) },
       uAlpha: { value: alpha },
       uFlow: { value: flow },
       uIce: { value: ice },
+      uHot: { value: F.hot },
+      uSea: { value: 0 },
       uLight: { value: new THREE.Color(1, 1, 1) },
     },
   });
@@ -103,6 +130,44 @@ export function waterSheet(along: number, across: number): THREE.BufferGeometry 
   const f = new Float32Array(p.count * 4);
   for (let i = 0; i < p.count; i++) f.set([p.getX(i), p.getZ(i), Math.abs(p.getX(i)) / (along / 2), 0], i * 4);
   g.setAttribute('aFlow', new THREE.BufferAttribute(f, 4));
+  return g;
+}
+
+/** The sea out to the haze: fine squares near the land (so foam can follow the shore), big ones further out. */
+export function seaSheet(sea: Sea, t: TerrainData): THREE.BufferGeometry {
+  const line = (from: number, to: number): number[] => {
+    const out: number[] = [];
+    for (const f of [2600, 1500, 850, 450, 200, 80]) out.push(from - f);
+    const n = Math.ceil((to - from) / 11);
+    for (let k = 0; k <= n; k++) out.push(from + ((to - from) * k) / n);
+    for (const f of [80, 200, 450, 850, 1500, 2600]) out.push(to + f);
+    return out;
+  };
+  const xs = line(t.minX, t.minX + t.ncols * t.cell);
+  const zs = line(t.minZ, t.minZ + t.nrows * t.cell);
+  const ground = (x: number, z: number): number => (x < t.minX || z < t.minZ || x > t.minX + t.ncols * t.cell || z > t.minZ + t.nrows * t.cell ? sea.y - 6 : terrainHeightAt(t, x, z));
+  const pos: number[] = [];
+  const flow: number[] = [];
+  const high: boolean[] = [];
+  for (const x of xs) for (const z of zs) {
+    const h = ground(x, z);
+    pos.push(x, sea.y, z);
+    // Water runs toward the land
+    flow.push(x, z, Math.max(0, Math.min(1, 1 - (sea.y - h) / 6)), 0);
+    high.push(h > sea.y + 2.5);
+  }
+  const idx: number[] = [];
+  const n = zs.length;
+  for (let i = 0; i + 1 < xs.length; i++) for (let k = 0; k + 1 < n; k++) {
+    const v = i * n + k;
+    if (high[v] && high[v + 1] && high[v + n] && high[v + n + 1]) continue;
+    idx.push(v, v + 1, v + n, v + 1, v + n + 1, v + n);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('aFlow', new THREE.Float32BufferAttribute(flow, 4));
+  g.setIndex(idx);
+  g.computeBoundingSphere();
   return g;
 }
 

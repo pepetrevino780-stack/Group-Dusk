@@ -9,13 +9,14 @@ import { Kit } from './kit';
 import { villageHouse } from './marks';
 import { KitVisual } from './sceneryVisual';
 import { box, paint, place, type Painted } from './shapes';
+import type { TubeLook } from './scenery';
 import type { StagePhysics } from './stagePhysics';
 import { sampleAtDist, zoneAt } from './stageGen';
 import { terrainHeightAt } from './terrain';
 import { lightWater, waterMaterial, waterSheet } from './waterVisual';
 
 const F = CONFIG.features;
-const LOOK: Readonly<Record<Biome, { deck: number; deck2: number; rail: number; post: number; rock: number; top: number; inside: number; frame: number }>> = {
+const LOOK: Readonly<Record<Biome, TubeLook>> = {
   forest: { deck: 0x7a5236, deck2: 0x8a5f40, rail: 0xc8794a, post: 0x5a3a2a, rock: 0x6a6070, top: 0x3f5f3e, inside: 0x4a4256, frame: 0x8a8296 },
   desert: { deck: 0x8a5a3a, deck2: 0x9c6844, rail: 0xe0a05a, post: 0x6a4028, rock: 0xa0523a, top: 0xb8643f, inside: 0x6a3a34, frame: 0xc87a4e },
   snow: { deck: 0x8a7c84, deck2: 0x9c90a0, rail: 0xe8604c, post: 0x4a3f48, rock: 0x6a6a8a, top: 0xeef0ff, inside: 0x4c5478, frame: 0x9aa4cc },
@@ -38,6 +39,7 @@ export class FeaturesVisual {
   }
   /** How much of the list is this class's own; landmarks further out add theirs behind it. */
   private own7 = 0;
+  private readonly look: TubeLook;
   private readonly own: Array<{ dispose(): void }> = [];
   private readonly time = { value: 0 };
   private readonly kits: KitVisual[] = [];
@@ -46,11 +48,12 @@ export class FeaturesVisual {
   constructor(parent: THREE.Object3D, st: StagePhysics, shadows: boolean) {
     this.group.name = 'features';
     const biome = st.data.params.def.biome;
+    this.look = { ...LOOK[biome], ...st.scenery.scene.tube };
     const rng = new Rng((st.data.params.def.seed ^ 0xb21d) >>> 0);
     const f = st.features;
     this.rocks([...st.rocks, ...f.boulders], biome, rng);
-    this.bridges(st, biome, rng);
-    this.tunnels(st, biome, rng);
+    this.bridges(st, rng);
+    this.tunnels(st, rng);
     this.water(st, biome);
     this.village(st, rng, shadows);
     this.chevrons(st);
@@ -99,15 +102,15 @@ export class FeaturesVisual {
         const q = (v: number): number => Math.sign(v) * Math.abs(v) ** 0.72;
         p.setXYZ(i, q(p.getX(i)) * k, q(p.getY(i)) * k, q(p.getZ(i)) * k);
       }
-      parts.push([place(g.scale(b.hx, b.hy, b.hz), b.x, b.y, b.z, b.yaw), LOOK[biome].rock]);
+      parts.push([place(g.scale(b.hx, b.hy, b.hz), b.x, b.y, b.z, b.yaw), this.look.rock]);
       if (biome === 'snow') parts.push([place(new THREE.IcosahedronGeometry(1, 0).scale(b.hx * 0.86, b.hy * 0.3, b.hz * 0.86), b.x, b.y + b.hy * 0.95, b.z, b.yaw + 0.4), 0xf2f5ff]);
     }
     this.mesh(parts, 0.34, rng);
   }
 
-  private bridges(st: StagePhysics, biome: Biome, rng: Rng): void {
+  private bridges(st: StagePhysics, rng: Rng): void {
     const d = st.data;
-    const c = LOOK[biome];
+    const c = this.look;
     const parts: Painted[] = [];
     const inBridge = (b: Box): boolean => b.hz < 0.2;
     for (const b of st.features.rails.filter(inBridge)) {
@@ -155,16 +158,16 @@ export class FeaturesVisual {
   }
 
   /** A rock (or snow shed) over the road: inside walls with baked lamp light, a rough hill outside. */
-  private tunnels(st: StagePhysics, biome: Biome, rng: Rng): void {
+  private tunnels(st: StagePhysics, rng: Rng): void {
     const d = st.data;
-    const c = LOOK[biome];
+    const c = this.look;
     const inside: number[] = [];
     const insideCol: number[] = [];
     const shell: Painted[] = [];
     const lamps: Painted[] = [];
     const T = F.tunnel;
     const base = new THREE.Color(c.inside);
-    const lit = new THREE.Color(0xffc47a);
+    const lit = new THREE.Color(c.lamp ?? 0xffc47a);
     const tmp = new THREE.Color();
     for (const z of d.zones) {
       if (z.kind !== 'tunnel') continue;
@@ -274,7 +277,7 @@ export class FeaturesVisual {
   private water(st: StagePhysics, biome: Biome): void {
     for (const w of st.features.waters) {
       const wade = w.zone.kind === 'wade';
-      const mat = this.keep(waterMaterial(biome, this.time, wade ? 0.74 : 1, wade ? 0.2 : 0.16, biome === 'snow' && !wade ? 0.62 : 0));
+      const mat = this.keep(waterMaterial(biome, this.time, wade ? 0.74 : 1, wade ? 0.2 : 0.16, biome === 'snow' && !wade ? 0.62 : 0, st.scenery.scene.fluid));
       this.waterMats.push(mat);
       const m = new THREE.Mesh(this.keep(waterSheet(w.along, w.across)), mat);
       m.position.set(w.x, w.y, w.z);

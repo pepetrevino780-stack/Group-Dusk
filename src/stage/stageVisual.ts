@@ -17,6 +17,8 @@ import { AirVisual } from './airVisual';
 import { EventsVisual } from './eventsVisual';
 import { FeaturesVisual } from './featuresVisual';
 import { buildSceneryVisual } from './sceneryVisual';
+import { CaveVisual } from './caveVisual';
+import { bakeLight } from './lightBake';
 import { TowersVisual } from './towersVisual';
 
 const L = CONFIG.stageLook;
@@ -109,7 +111,7 @@ export function buildStageVisual(scene: THREE.Scene, st: StagePhysics, treeDensi
   const roadMat = (s: Ground): THREE.MeshStandardMaterial => {
     let m = roadMats.get(s);
     if (!m) {
-      m = own.mat(new THREE.MeshStandardMaterial({ map: own.tex(roadTexture(s, d.params.def.seed, s === 'tarmac' && (biome === 'city' || biome === 'coast') ? L.street[biome] : undefined)), vertexColors: true, roughness: s === 'mud' ? 0.42 : 1, metalness: 0 }));
+      m = own.mat(new THREE.MeshStandardMaterial({ map: own.tex(roadTexture(s, d.params.def.seed, s === 'tarmac' && (biome === 'city' || biome === 'coast' || biome === 'tunnel') ? L.street[biome] : undefined)), vertexColors: true, roughness: s === 'mud' ? 0.42 : 1, metalness: 0 }));
       roadMats.set(s, m);
     }
     return m;
@@ -139,6 +141,7 @@ export function buildStageVisual(scene: THREE.Scene, st: StagePhysics, treeDensi
   const flora = new FloraVisual(group, st, treeDensity, treeShadows);
   const scenery = buildSceneryVisual(group, st, treeShadows);
   const towers = new TowersVisual(group, st.scenery.towers, Math.max(st.data.params.night ?? 0, 0.25), treeShadows);
+  const cave = new CaveVisual(group, st);
   const air = new AirVisual(group, st);
   const events = new EventsVisual(group, st.events, biome, d.params.def.seed, treeShadows, treeDensity > 0.6);
   const mtx = new THREE.Matrix4();
@@ -172,7 +175,9 @@ export function buildStageVisual(scene: THREE.Scene, st: StagePhysics, treeDensi
   const roadside = new RoadsideVisual(group, buildRoadside(st), biome, treeDensity);
   const extras = new ExtrasVisual(group, st, roadMat);
   const features = new FeaturesVisual(group, st, treeShadows);
-  features.glows.push(...scenery.glows, ...events.glows);
+  features.glows.push(...scenery.glows, ...cave.glows, ...events.glows);
+  if (st.scenery.scene.cave) bakeLight(group, features.glows, ['terrain_', 'cave_roof', 'road_'], 0.85);
+  else if ((d.params.night ?? 0) >= 0.3) bakeLight(group, features.glows, ['terrain_', 'road_'], 0.4);
   const boundary = new BoundaryVisual(group, buildBoundary(st));
   scene.add(group);
   return {
@@ -191,6 +196,7 @@ export function buildStageVisual(scene: THREE.Scene, st: StagePhysics, treeDensi
       land.update(dt);
       scenery.update(dt);
       towers.update(dt);
+      cave.update(dt);
       events.update(dt);
       air.update(dt);
       flora.update(dt, camera);
@@ -199,6 +205,7 @@ export function buildStageVisual(scene: THREE.Scene, st: StagePhysics, treeDensi
       land.dispose();
       scenery.dispose();
       towers.dispose();
+      cave.dispose();
       events.dispose();
       air.dispose();
       flora.dispose();

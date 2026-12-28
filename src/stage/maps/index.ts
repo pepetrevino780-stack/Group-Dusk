@@ -4,11 +4,12 @@ import { CITY } from './city';
 import { DESERT } from './desert';
 import { FOREST } from './forest';
 import { SNOW } from './snow';
+import { TUNNEL } from './tunnel';
 import type { LandMaps, MapDef } from './types';
 
 export type { LandMaps, MapDef } from './types';
 
-export const LANDS: readonly LandMaps[] = [FOREST, DESERT, SNOW, CITY];
+export const LANDS: readonly LandMaps[] = [FOREST, DESERT, SNOW, CITY, TUNNEL];
 
 const BY_ID = new Map<string, MapDef & { biome: Biome }>();
 for (const l of LANDS) for (const m of l.maps) BY_ID.set(m.id, { ...m, biome: l.biome });

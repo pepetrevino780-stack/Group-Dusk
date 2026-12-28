@@ -21,6 +21,10 @@ export const PROPS = {
   iceShards: 5, iglooBit: 5, cabinSnow: 6, sledBit: 3.4, snowman: 2.4, flagLine: 6, lanternPost: 2, bearSmall: 4.6, iceBlockWall: 6, snowDriftRock: 5, baseBox: 5.5, fishRack: 3.6, frozenTree: 3.6,
   // streets
   lampPair: 4, lampNeon: 1.6, carsParked: 7, busStop: 6, billboard: 4.8, vendRow: 3.4, neonShop: 6.4, containers: 6.8, forklift: 3.8, pipeRack: 7, silos: 5.6, smokeStack: 5.6, oldHouse: 6, marketStalls: 6, statueCity: 2.6, treeTubs: 5, palmPlanter: 2.4, subway: 4, scaffold: 6, digger: 5.4, roadWorks: 5, mixer: 4.4, towerRest: 6.4, cityBlock: 7.2, hallSmall: 7.6, truck: 6,
+  // under the ground
+  crystalsBlue: 4.6, crystalsPink: 4.6, shrooms: 5, dripPair: 4, poolGlow: 4.4, mineProps: 5.4, cartTrack: 5.4, drill: 5, crates: 3.4, metroWagon: 7.4, tilePanel: 6, signalRed: 1.4, brickNiche: 5.4, lavaPool: 4.6, basaltRow: 5, lockers: 5, generator: 4.4, fanWall: 4, pipeStack: 5, grate: 4.4, valves: 3.4, tankBright: 2.6, consoles: 4.6, labWall: 6, caveRocks: 5, caveLamp: 1.6, torchRing: 3.4,
+  // by the sea
+  palmTrio: 5, parasols: 5, boatShore: 4.6, surfRack: 3.4, beachHut: 6.4, netRack: 3.4, crabPots: 3, whiteHouse: 6.4, iceCream: 3.2, seaRocks: 5, lifeguard: 3.4, anchorBit: 2.4, buoys: 3, hedgeFlowers: 5, watchTower: 3.4,
 } as const;
 export type PropKind = keyof typeof PROPS;
 
@@ -30,6 +34,8 @@ export const OVERS = {
   rockArch: 13, trestle: 12, sandGate: 12, bones: 12, wireLine: 10,
   iceSpan: 12, snowPines: 11, cableLine: 13, lampString: 9.5,
   flyover: 11, skybridge: 13, monorail: 11.4, signGantry: 9.6, neonArch: 12, pipeBridge: 10.6, oldBridge: 10.5, craneBeam: 11, scaffoldGate: 10,
+  timberFrame: 11, concreteRing: 11.6, brickArch: 11.4, crystalArch: 12, dripArch: 11.6, chainBridge: 11.8, pipeCross: 11, steelFrame: 10.4, labRing: 11.8, lavaFall: 12,
+  cliffArch: 12, palmGate: 12, sailRope: 10, coastViaduct: 11.6, dockCrane: 11,
 } as const;
 export type OverKind = keyof typeof OVERS;
 
@@ -83,6 +89,8 @@ interface Ground {
   sides: readonly SideRoad[];
   clear: Clear[];
   lakes: readonly Lake[];
+  /** Level with the road, cut into the rock where needed (caves). */
+  flat?: boolean;
 }
 
 const hit = makeRoadHit();
@@ -157,9 +165,10 @@ export function placeProps(g: Ground, rng: Rng, sections: readonly Section[]): P
           hi = Math.max(hi, h);
           sum += h / 8;
         }
-        if (hi - lo > r * 1.15) continue;
+        if (g.flat) sum = p.y;
+        else if (hi - lo > r * 1.15) continue;
         // A little ledge of its own
-        stampPad(t, { x: p.x, z: p.z, r: r * 0.85, blend: r * 0.7 + 2, y: sum });
+        stampPad(t, { x: p.x, z: p.z, r: r * (g.flat ? 1.1 : 0.85), blend: r * 0.7 + 2, y: sum });
         out.push({ kind, x: p.x, y: terrainHeightAt(t, p.x, p.z), z: p.z, yaw: p.yaw + rng.signed() * 0.35, r, seed, s });
         g.clear.push({ x: p.x, z: p.z, r: r + 0.6 });
         // Nothing big between it and the road

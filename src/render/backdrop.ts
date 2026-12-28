@@ -61,10 +61,19 @@ class Mesher {
   readonly n: number[] = [];
   readonly f: number[] = [];
   readonly l: number[] = [];
+  /** Direction of open water (radians): the land on the horizon sinks toward it. */
+  sea: number | null = null;
   private readonly t = new THREE.Color();
   /** Points are (angle, height as a tangent, distance 0..1). */
   tri(a: readonly number[], b: readonly number[], c: readonly number[], color: THREE.Color, fade: number, lit = 0): void {
-    const at = (q: readonly number[]): THREE.Vector3 => new THREE.Vector3(Math.cos(q[0] ?? 0) * (q[2] ?? 1), q[1] ?? 0, Math.sin(q[0] ?? 0) * (q[2] ?? 1));
+    const at = (q: readonly number[]): THREE.Vector3 => {
+      let y = q[1] ?? 0;
+      if (this.sea !== null && y > 0) {
+        const d = Math.abs(Math.atan2(Math.sin((q[0] ?? 0) - this.sea), Math.cos((q[0] ?? 0) - this.sea)));
+        y = y * Math.min(1, Math.max(0, (d - 1.05) / 0.5)) - 0.02 * Math.max(0, 1.3 - d);
+      }
+      return new THREE.Vector3(Math.cos(q[0] ?? 0) * (q[2] ?? 1), y, Math.sin(q[0] ?? 0) * (q[2] ?? 1));
+    };
     const [A, B, C] = [at(a), at(b), at(c)];
     const nn = B.clone().sub(A).cross(C.clone().sub(A)).normalize();
     // Facing the viewer in the middle
@@ -236,8 +245,9 @@ export class Backdrop {
     this.mesh.name = 'backdrop';
   }
 
-  build(kind: Skyline, biome: Biome, seed: number): void {
+  build(kind: Skyline, biome: Biome, seed: number, sea: number | null = null): void {
     const m = new Mesher();
+    m.sea = sea;
     const rng = new Rng((seed ^ 0xbacd) >>> 0);
     const L = LOOKS[biome];
     // Farthest first: later ones cover it

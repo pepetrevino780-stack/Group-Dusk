@@ -155,4 +155,30 @@ export const SIDE_ROADS: Readonly<Record<string, readonly SideRoadDef[]>> = {
     { kind: 'cut', from: 1141, to: 1351, jump: 0.4 },
     { kind: 'loop', from: 1756, to: 1951, bulge: -26 },
   ],
+  'tunnel-01': [
+    { kind: 'cut', from: 622, to: 787 },
+    { kind: 'cut', from: 1201, to: 1366 },
+  ],
+  'tunnel-02': [
+    { kind: 'cut', from: 1453, to: 1663, jump: 0.48 },
+    { kind: 'cut', from: 1770, to: 1980 },
+  ],
+  'tunnel-03': [
+    { kind: 'loop', from: 1078, to: 1303, bulge: 26 },
+    { kind: 'loop', from: 1879, to: 2104, bulge: -26 },
+  ],
+  'tunnel-04': [
+    { kind: 'cut', from: 1119, to: 1314 },
+  ],
+  'tunnel-07': [
+    { kind: 'loop', from: 313, to: 478, bulge: -26 },
+    { kind: 'loop', from: 1409, to: 1604, bulge: -26 },
+  ],
+  'tunnel-09': [
+    { kind: 'cut', from: 825, to: 1050 },
+    { kind: 'cut', from: 1408, to: 1603 },
+  ],
+  'tunnel-10': [
+    { kind: 'cut', from: 1405, to: 1615, jump: 0.58 },
+  ],
 };
