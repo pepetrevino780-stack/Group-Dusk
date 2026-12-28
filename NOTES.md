@@ -1132,3 +1132,12 @@ Brief: more angle, tighter hairpins, speed kept, no surprise reverse, smooth rec
 - Physics version 8: older ghosts show as legacy; times, medals and saves stay.
 - Tests A-K of the brief: `tests/slide.test.ts`. SPORT handling still has no held slide; it got the reverse fix.
 
+## The slipstream you can see (27 Dec; requested by the owner)
+
+The tow itself is unchanged (`CONFIG.draft`: 3.5-34 m behind a car, within 2 m of its line, full after 0.6 s). What is new is how it shows (`fx/slipstream.ts`, `CONFIG.draftFx`):
+- Ribbons of air stream off the car ahead along a curve between the two cars. Faint and short while a car is only within reach (46 m, 6.5 m to the side), so the player sees where to tuck in; with the tow they grow stronger, faster and close around his car.
+- Pulling out with 60% tow or more bursts them open once, with a whoosh. The speed streaks turn cyan with the tow.
+- The display has a meter under SLIPSTREAM; it glows at full tow. CATCH-UP BOOST moved up so the two no longer overlap.
+- `pack.findTow` picks the car (same rule as `inTow` for the rivals, tested against it); in a pack the effect stays with one car for 0.3 s before it changes over.
+- One draw call, curve in the vertex shader. "Reduce motion": fainter, slower, no burst. Not shown in the replay, after the finish or before the start.
+- Tests: `tests/slipstream.test.ts`.

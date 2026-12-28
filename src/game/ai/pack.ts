@@ -84,6 +84,33 @@ export function inTow(cars: readonly PackCar[], me: number): boolean {
   return false;
 }
 
+/** The car whose slipstream matters to cars[me]: the nearest one giving a tow, else the nearest one in front that
+ *  it could tuck in behind (hint 0..1). car = -1: none. */
+export function findTow(cars: readonly PackCar[], me: number, out: { car: number; on: boolean; hint: number }): void {
+  const D = CONFIG.draft;
+  const F = CONFIG.draftFx;
+  out.car = -1;
+  out.on = false;
+  out.hint = 0;
+  const a = cars[me];
+  if (!a || a.speed <= D.minSpeed) return;
+  let near = Infinity;
+  for (let i = 0; i < cars.length; i++) {
+    const b = cars[i];
+    if (!b || i === me || b.speed <= D.minSpeed * 0.7) continue;
+    const du = b.u - a.u;
+    const side = Math.abs(b.lat - a.lat);
+    if (du <= D.minM || du >= F.hintM || side >= F.hintWideM) continue;
+    const on = du < D.maxM && side < D.widthM;
+    if (on === out.on ? du >= near : out.on) continue;
+    near = du;
+    out.car = i;
+    out.on = on;
+    const far = du > D.maxM ? (F.hintM - du) / (F.hintM - D.maxM) : 1;
+    out.hint = on ? 1 : far * Math.min(1, (F.hintWideM - side) / (F.hintWideM - D.widthM));
+  }
+}
+
 /** Metres to the nearest car in front of and behind cars[me], along the road. */
 export function gaps(cars: readonly PackCar[], me: number, out: { ahead: number; behind: number }): void {
   out.ahead = Infinity;

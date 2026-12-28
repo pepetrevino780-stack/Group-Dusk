@@ -84,6 +84,8 @@ export class Hud {
   private readonly respawnMsg: HTMLDivElement;
   private readonly call: HTMLDivElement;
   private readonly draftMsg: HTMLDivElement;
+  private readonly draftFill: HTMLElement;
+  private draftPct = -1;
   private readonly limitMsg: HTMLDivElement;
   private limitOn = false;
   private draftOn = false;
@@ -158,7 +160,9 @@ export class Hud {
     this.nitroFill = el('i', '', bar);
     this.hintEl = el('div', 'panel hint', this.root);
     this.call = el('div', 'call', this.root);
-    this.draftMsg = el('div', 'draft', this.root, 'SLIPSTREAM');
+    this.draftMsg = el('div', 'draft', this.root);
+    el('span', '', this.draftMsg, 'SLIPSTREAM');
+    this.draftFill = el('i', '', el('div', 'bar', this.draftMsg));
     this.catchMsg = el('div', 'catch', this.root, '▲ CATCH-UP BOOST');
     this.dmgBox = el('div', 'panel dmg', this.root);
     // Top view, nose up: our own simple outline.
@@ -252,7 +256,14 @@ export class Hud {
     this.limitMsg.classList.toggle('on', on);
   }
 
-  setDraft(on: boolean): void {
+  /** Slipstream: shown while it pulls, with how much of it there is (0..1). */
+  setDraft(on: boolean, level: number): void {
+    const pct = Math.round(level * 20) * 5;
+    if (pct !== this.draftPct) {
+      this.draftPct = pct;
+      this.draftFill.style.transform = `scaleX(${pct / 100})`;
+      this.draftMsg.classList.toggle('full', pct >= 100);
+    }
     if (on === this.draftOn) return;
     this.draftOn = on;
     this.draftMsg.classList.toggle('on', on);

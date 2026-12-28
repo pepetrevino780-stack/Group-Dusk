@@ -11,6 +11,7 @@ import type { SaveStore } from '../core/saveStore';
 import { putGhost, touchGhost } from '../core/save';
 import type { Platform } from '../platform/platform';
 import { Vehicle, type Pose } from '../car/vehicle';
+import { getCarDef } from '../car/carDefs';
 import { CarVisual } from '../car/carVisual';
 import { CarDamage, type DamageSystem } from '../car/damage';
 import { DamageVisual } from '../car/damageVisual';
@@ -20,13 +21,14 @@ import { Skidmarks } from '../fx/skidmarks';
 import { CarFx } from '../fx/carFx';
 import { DriftFx } from '../fx/driftFx';
 import { RivalFx } from '../fx/rivalFx';
+import { SlipstreamFx, type TowView } from '../fx/slipstream';
 import { DriftScore, driftRating } from './driftScore';
 import { Ambience } from '../fx/ambience';
 import { WeatherSound } from '../fx/weatherSound';
 import { WeatherFx, type LitCar } from '../render/weatherFx';
 import { RaceLine, type LineSource } from '../stage/raceLine';
 import { WindStreaks } from '../fx/windStreaks';
-import { catchUp, defend, gaps, inTow, packMove, type PackCar, type PackMove } from './ai/pack';
+import { catchUp, defend, findTow, gaps, inTow, packMove, type PackCar, type PackMove } from './ai/pack';
 import { TimeFx } from '../fx/timeFx';
 import { SmokeFx } from '../fx/smoke';
 import { CarSound, type AudioEngine, type NearRival } from '../fx/audio';
@@ -234,6 +236,9 @@ export class RaceSession {
   private readonly rivalFx: RivalFx;
   private readonly drift = new DriftScore();
   private readonly streaks: WindStreaks;
+  private readonly slip: SlipstreamFx;
+  private readonly tow = { car: -1, on: false, hint: 0 };
+  private readonly towView: TowView;
   /** Leaves and motes; not in weather that brings its own. */
   private readonly ambience2: Ambience | null;
   readonly weather: WeatherFx;
@@ -334,6 +339,8 @@ export class RaceSession {
     this.ambience2 = CONFIG.weather[sky].fall ? null : new Ambience(rc.scene, stage.params.def.biome, density);
     if (opts.raceLine) this.line = new RaceLine(rc.scene, d, opts.raceLine);
     this.streaks = new WindStreaks(rc.scene, density);
+    this.slip = new SlipstreamFx(rc.scene, density);
+    this.towView = { lead: null, leadHalfLen: 2, me: this.visual.root, vel: this.vehicle.vel, level: 0, hint: 0 };
     this.hoodOverlay = new HoodOverlay(deps.uiRoot);
     this.skid = new Skidmarks(rc.scene);
     this.hud = new Hud(deps.uiRoot);
@@ -416,6 +423,7 @@ export class RaceSession {
       this.smoke.clear();
       this.carFx.clear();
       this.streaks.mesh.visible = false;
+      this.slip.clear();
       if (this.line) this.line.mesh.visible = false;
       this.carSound?.silence();
     }
@@ -643,7 +651,6 @@ export class RaceSession {
     me.u = this.playerU;
     me.lat = this.race.progress.hit.lateral;
     me.speed = v.speed;
-    let tow = false;
     let lead = this.finished ? 0 : this.playerU;
     for (let i = 0; i < this.opponents.length; i++) {
       const o = this.opponents[i];
@@ -653,15 +660,14 @@ export class RaceSession {
       p.u = o.ghost || o.finished ? -1e6 : o.u;
       p.lat = o.lateral;
       p.speed = o.speed;
-      const du = p.u - me.u;
-      if (du > D.minM && du < D.maxM && Math.abs(p.lat - me.lat) < D.widthM && v.speed > D.minSpeed && p.speed > D.minSpeed * 0.7) tow = true;
     }
+    findTow(this.pack, 0, this.tow);
     const m = v.mods;
     this.leaderU = lead;
     const help = this.race.running ? catchUp(lead - this.playerU) : 0;
     const C = CONFIG.catchUp;
     m.catchUp = help > m.catchUp ? Math.min(help, m.catchUp + C.rise * dt) : Math.max(help, m.catchUp - C.fall * dt);
-    m.draft = Math.max(0, Math.min(1, m.draft + (tow && this.race.running ? D.rise : -D.fall) * dt));
+    m.draft = Math.max(0, Math.min(1, m.draft + (this.tow.on && this.race.running ? D.rise : -D.fall) * dt));
     for (let i = 0; i < this.opponents.length; i++) {
       const o = this.opponents[i];
       if (!o || o.ghost) continue;
@@ -1234,7 +1240,7 @@ export class RaceSession {
         this.posHold = 0;
       }
     } else this.posHold = 0;
-    this.hud.setDraft(this.vehicle.mods.draft > 0.35 && !playerDone);
+    this.hud.setDraft(this.vehicle.mods.draft > (this.tow.on ? 0.08 : 0.35) && !playerDone, this.vehicle.mods.draft);
   }
 
   /** Drift read-out next to the car. */
@@ -1312,7 +1318,8 @@ export class RaceSession {
     this.hoodOverlay.update(hoodLoose, hoodLoose ? this.damageVisual.hoodOpen() : 0, v.setup.look.primary);
     this.camTarget.speed = Math.abs(v.speed);
     this.deps.rig.update(dt, this.camTarget);
-    this.streaks.update(dt, this.deps.rc.camera.position, v.vel, this.speedFeel);
+    this.streaks.update(dt, this.deps.rc.camera.position, v.vel, this.speedFeel, v.mods.draft);
+    this.drawTow(dt * scale);
     const p = this.visual.root.position;
     this.deps.rc.followShadow(p.x, p.y, p.z);
     this.ensureSound();
@@ -1415,6 +1422,18 @@ export class RaceSession {
     return Math.min(1, speedLevel(this.vehicle.vel.length()) + 0.25 * this.vehicle.mods.draft + 0.35 * this.camTarget.boost);
   }
 
+  /** The air behind the car ahead, as strong as the tow it gives. */
+  private drawTow(dt: number): void {
+    const o = this.opponents[this.tow.car - 1];
+    const racing = this.race.running && !this.finished;
+    this.slip.calm = this.deps.settings.reduceMotion;
+    this.towView.lead = racing && o ? o.root : null;
+    this.towView.leadHalfLen = o ? getCarDef(o.setup.carId).cfg.dims.hx : 2;
+    this.towView.level = racing ? this.vehicle.mods.draft : 0;
+    this.towView.hint = racing ? this.tow.hint : 0;
+    if (this.slip.update(dt, this.towView)) this.deps.audio.whoosh(0.55);
+  }
+
   /** A rival going past close by: whoosh. */
   private passBy(i: number, o: Opponent): void {
     const side = Math.sign(o.u - this.playerU);
@@ -1499,6 +1518,7 @@ export class RaceSession {
     this.carFx.clear();
     this.driftFx.clear();
     this.rivalFx.clear();
+    this.slip.clear();
     this.drift.reset();
     this.hud.drift.clear();
     this.visual.motion.reset();
@@ -1534,7 +1554,7 @@ export class RaceSession {
     this.passSide.fill(0);
     this.posHold = 0;
     this.shownPos = 0;
-    this.hud.setDraft(false);
+    this.hud.setDraft(false, 0);
     this.ghostCar?.update(0);
     this.visual.updateFromVehicle(this.vehicle, 1);
     for (const o of this.opponents) o.render(1);
@@ -1585,6 +1605,7 @@ export class RaceSession {
     this.weatherSound?.dispose();
     this.line?.dispose();
     this.streaks.dispose();
+    this.slip.dispose();
     this.skid.dispose();
     this.visual.dispose();
     this.vehicle.dispose();
