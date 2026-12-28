@@ -84,7 +84,7 @@ export class CarVisual {
       if (m.iridescence !== flip) m.needsUpdate = true;
       m.iridescence = flip;
       m.iridescenceIOR = 1.75;
-      m.iridescenceThicknessRange = [260, 420];
+      Object.assign(m, { iridescenceThicknessMinimum: 260, iridescenceThicknessMaximum: 420 }); // (new names, not in the types yet)
     }
     mats.rim.color.set(look.rimColor);
     mats.glass.color.setHex(TINT_COLORS[look.tint] ?? TINT_COLORS[1]);
