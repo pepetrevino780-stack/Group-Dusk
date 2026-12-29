@@ -871,7 +871,7 @@ rays use membership CAR / filter WORLD.
 ### Body shop, damage view, catch-up, coins (2026-12-23, requested by the owner)
 - **Body kit** (`car/kit.ts`): 8 slots of bolt-on parts, sold as shop items (category `body`), saved in
   `CarLook.kit`. Looks only, no colliders. The Comet is now plain (no spots, no lip) so there is
-  something to build on. Garage: first press previews, second press buys. Rivals wear random parts.
+  something to build on. Garage: a press previews, the fixed button buys (see "Buying"). Rivals wear random parts.
 - **Damage view** (HUD, bottom left; top left on phones): part colours + what the damage costs.
 - **Catch-up** (`CONFIG.catchUp`, `mods.catchUp`): any car behind the leader, player or rival, gets up
   to +30% engine, +10% top speed and faster nitro refill. No car is ever moved. Rivals in front slow
