@@ -52,8 +52,9 @@ import { MEDAL_RANK, medalFor, ticksToMs } from './medals';
 import { Tutorial, tutorialSteps } from './tutorial';
 import type { Opponent } from './ai/opponent';
 import { bendHelp, crossing, easeHelp, forkRoom, helpedSteer, roadSteer, sideRoadUnder, slideRoom, type BendHelp, type HelpCar } from './steerHelp';
-import { RIVALS, attitude, lineBefore, lineRoad, loudest, moodOf, type Encounter, type Grudges, type RivalId } from './grudge';
-import { RivalHud } from '../ui/rivalHud';
+import { RIVALS, attitude, moodOf, type Encounter, type Grudges, type RivalId } from './grudge';
+import { RivalHud, type Speech } from '../ui/rivalHud';
+import { readS, type RoadEvent, type Scene, type Talk } from './talk';
 import { EGGS } from '../stage/eggs';
 import { makeRoadHit } from '../stage/roadIndex';
 import { RunTracker, cleanRun, leadCoins, type RunStats, type RunTick } from './runStats';
@@ -127,8 +128,8 @@ export interface SessionOptions {
   /** The hidden find of this stage is still out there. */
   egg?: boolean;
   grudges?: Grudges;
-  /** Races so far (varies what rivals say). */
-  races?: number;
+  /** Their voices, and what there is to talk about in this race. */
+  talk?: { talk: Talk; scene: Scene };
 }
 
 export interface RivalResult {
@@ -301,11 +302,19 @@ export class RaceSession {
   private readonly slideRoom = { tight: 1, pullMax: Infinity };
   private paused = false;
   private readonly rivalHud: RivalHud;
-  private readonly meet: Array<{ i: number; id: RivalId; heat: number; gave: number; took: number; knockT: number; ahead: boolean; passS: number; vx: number; vz: number; ox: number; oz: number }> = [];
+  private readonly meet: Array<{
+    i: number; id: RivalId; heat: number; gave: number; took: number; knockT: number; ahead: boolean; passS: number; vx: number; vz: number; ox: number; oz: number;
+    /** Right behind you for this long; when they last said so; their own trick has just begun; when they last spoke of it. */
+    chaseS: number; chasedT: number; cueT: number; styleT: number; onPath: boolean;
+  }> = [];
+  /** Seconds since somebody last spoke; you have just hit something; the last words before the line were said. */
+  private quietS = 0;
+  private crashed = false;
+  private endSaid = false;
+  private bangT = -999;
   private eggFound = false;
   private leanT = 0;
   private slingT = 0;
-  private talk = 0;
   private readonly helpCar: HelpCar = { x: 0, z: 0, fx: 1, fz: 0, speed: 0 };
   private readonly helpHit = makeRoadHit();
 
@@ -371,7 +380,7 @@ export class RaceSession {
     this.rivalHud = new RivalHud(this.hud.root);
     this.rivalHud.setCars(opts.opponents.map((o) => (o.grudge ? { name: o.rival.name, color: RIVALS[o.grudge.id].color, angry: o.grudge.heat >= 1 } : { name: o.rival.name })));
     opts.opponents.forEach((o, i) => {
-      if (o.grudge) this.meet.push({ i, id: o.grudge.id, heat: o.grudge.heat, gave: 0, took: 0, knockT: -999, ahead: true, passS: -999, vx: 0, vz: 0, ox: 0, oz: 0 });
+      if (o.grudge) this.meet.push({ i, id: o.grudge.id, heat: o.grudge.heat, gave: 0, took: 0, knockT: -999, ahead: true, passS: -999, vx: 0, vz: 0, ox: 0, oz: 0, chaseS: 0, chasedT: -999, cueT: -999, styleT: -999, onPath: false });
     });
     if (opts.tutorial) this.startTutorial();
     this.camTarget = { object: this.visual.root, eye: this.visual.node('seat_eye'), speed: 0, vel: this.vehicle.vel, accel: 0, yawRate: 0, rough: 0, boost: 0, turn: 0, slide: 0, air: 0, tow: 0, kick: 0 };
@@ -819,17 +828,35 @@ export class RaceSession {
     return helpedSteer(g.steer, roadSteer(st.data, p.sample, p.hit.lateral, c), c.speed, cross, forkRoom(st.sides, p.s, cross));
   }
 
-  private say(id: RivalId, heat: number, text: string, s = 3.2): void {
+  private speech(id: RivalId, heat: number, text: string): Speech {
     const r = RIVALS[id];
-    this.rivalHud.say(id, moodOf(heat), r.name, r.color, text, s);
+    return { id, mood: moodOf(heat), name: r.name, color: r.color, text, seconds: readS(text) };
   }
 
-  /** On the grid: whoever has the stronger feelings has something to say. */
+  /** Somebody speaks, unless it was not quiet for long enough. A hit is always answered (`quiet` 0). */
+  private tell(m: { id: RivalId; heat: number }, what: RoadEvent, quiet: number, gap?: number): boolean {
+    const t = this.opts.talk;
+    if (!t || (quiet > 0 && (this.rivalHud.talking || this.quietS < quiet))) return false;
+    const text = t.talk.road(m.id, what, t.scene, gap);
+    if (!text) return false;
+    const s = this.speech(m.id, what === 'hit' ? 3 : m.heat, text);
+    const now = this.sinceGo * STEP;
+    // Two cars in one crash: the second speaks after the first
+    if (quiet === 0 && this.rivalHud.talking && now - this.bangT < 1.5) this.rivalHud.answer(s);
+    else this.rivalHud.say(s);
+    if (quiet === 0) this.bangT = now;
+    this.quietS = 0;
+    return true;
+  }
+
+  /** On the grid: whoever has the stronger feelings has something to say, or two of them talk to each other. */
   private greet(): void {
     const g = this.opts.grudges;
-    if (!g) return;
-    const id = loudest(g, this.meet.map((m) => m.id));
-    if (id) this.say(id, g[id].heat, lineBefore(id, g[id], this.opts.races ?? 0), 4.2);
+    const t = this.opts.talk;
+    if (!g || !t) return;
+    const [first, ...rest] = t.talk.grid(this.meet.map((m) => m.id), g, t.scene).map((x) => this.speech(x.id, g[x.id].heat, x.text));
+    if (first?.text) this.rivalHud.say(first, ...rest);
+    this.quietS = 0;
   }
 
   /** Driving styles that need to know about the race: Juno's slingshot and Greta's long finish. */
@@ -842,12 +869,17 @@ export class RaceSession {
     const f = Math.max(0, Math.min(1, o.u / Math.max(1, d.lengthM * (d.closed ? d.params.def.laps : 1)))); // how much of the race is done
     if (kind === 'late') {
       o.tempo = G.lateFrom + (G.lateTo - G.lateFrom) * f;
+      if (f > 0.55 && m.styleT < 0) {
+        m.styleT = this.sinceGo * STEP;
+        m.cueT = m.styleT + 9; // says so within the next seconds, once it is quiet
+      }
       o.saving = f < CONFIG.craft.saveUntil;
     } else if (kind === 'sling') {
       const gap = me.u - o.u;
       const near = gap > G.slingM[0] && gap < G.slingM[1] && !o.onPath;
       if (this.slingT > G.slingTowS) {
         // Go!
+        if (!o.burst) m.cueT = this.sinceGo * STEP;
         o.burst = true;
         o.tempo = G.slingGo;
         this.slingT += dt;
@@ -873,6 +905,7 @@ export class RaceSession {
     const G = CONFIG.grudge;
     const m = this.meet.find((x) => x.i === i);
     if (!m || !this.race.running || this.finished || !attitude(RIVALS[m.id], m.heat).leans) return 0;
+    if (this.leanT <= G.leanS && this.leanT > G.leanS - 0.4 && Math.abs(o.u - this.playerU) < G.leanReachM) m.cueT = this.sinceGo * STEP;
     this.leanT = (this.leanT + dt) % G.leanEveryS;
     if (this.leanT > G.leanS || Math.abs(o.bendAhead) > CONFIG.pack.tightCurv * 0.6) return 0;
     const dl = this.race.progress.hit.lateral - o.lateral;
@@ -882,40 +915,75 @@ export class RaceSession {
     return Math.max(-room - o.lateral, Math.min(room - o.lateral, want));
   }
 
-  /** Knocks and passes between you and the two rivals. */
+  /** Knocks and passes between you and the rivals, and what they have to say about them. */
   private watchRivals(): void {
     if (!this.race.running || this.meet.length === 0) return;
     const G = CONFIG.grudge;
+    const T = CONFIG.talk;
     const now = this.sinceGo * STEP;
     const v = this.vehicle;
     const f = this.damage.events.maxForce;
+    if (!this.rivalHud.talking) this.quietS += STEP;
+    let near: (typeof this.meet)[number] | null = null;
+    let nearM = Infinity;
+    let knocked = false;
     for (const m of this.meet) {
       const o = this.opponents[m.i];
       if (!o) continue;
-      const ahead = o.u > this.playerU;
+      const gapM = o.u - this.playerU;
+      const gapS = Math.abs(gapM) / Math.max(10, v.speed);
+      const ahead = gapM > 0;
+      if (Math.abs(gapM) < nearM) {
+        nearM = Math.abs(gapM);
+        near = m;
+      }
       if (ahead !== m.ahead) {
         m.ahead = ahead;
         if (!ahead) m.passS = now;
-        else if (now > 6 && !this.rivalHud.talking && this.talk % 3 === 0) this.say(m.id, m.heat, lineRoad(m.id, 'passed', this.talk), 2);
-        this.talk++;
+        if (now > T.fromS) this.tell(m, ahead ? 'passed' : 'overtaken', T.passQuietS);
       }
-      if (f < G.knockN || now - m.knockT < G.knockGapS) continue;
+      // Right behind you, and staying there
+      m.chaseS = gapM < -T.chaseM[0] && gapM > -T.chaseM[1] ? m.chaseS + STEP : 0;
+      if (m.chaseS > T.chaseS && now - m.chasedT > T.chaseEveryS && this.tell(m, 'chase', T.chatQuietS, gapS)) m.chasedT = now;
+      // Their own trick: the fox leaves the road, the clock reads out the gap; the others give their cue themselves
+      const kind = RIVALS[m.id].style;
+      if (kind === 'fox' && o.onPath && !m.onPath && nearM < T.hearM) m.cueT = now;
+      m.onPath = o.onPath;
+      if (kind === 'clean' && ahead && gapS > 0.4 && gapS < 6 && now > T.fromS * 2 && now - m.styleT > T.clockEveryS) m.cueT = now;
+      if (now - m.cueT < 1.2 && Math.abs(gapM) < T.hearM && this.tell(m, 'style', T.chatQuietS * 0.7, gapS)) {
+        m.cueT = -999;
+        m.styleT = now;
+      }
+      if (f < G.knockN || now - m.knockT < G.knockGapS) {
+        knocked ||= now - m.knockT < 1;
+        continue;
+      }
       const dx = o.position.x - v.currPos.x;
       const dz = o.position.z - v.currPos.z;
       const d = Math.hypot(dx, dz);
       if (d > G.knockM || d < 0.01) continue;
       m.knockT = now;
+      knocked = true;
       // Whoever was driving into the other
       const mine = m.vx * dx + m.vz * dz;
       const theirs = -(m.ox * dx + m.oz * dz);
       if (mine > theirs) {
         m.gave++;
-        this.say(m.id, 3, lineRoad(m.id, 'hit', this.talk++));
+        this.tell(m, 'hit', 0);
       } else {
         m.took++;
-        this.say(m.id, m.heat, lineRoad(m.id, 'took', this.talk++), 2.2);
+        this.tell(m, 'took', 0);
       }
     }
+    const crashed = this.crashed && !knocked;
+    this.crashed = false;
+    if (!near || now < T.fromS) return;
+    if (crashed && nearM < T.hearM) this.tell(near, 'crash', T.passQuietS);
+    const d = this.stage.physics.data;
+    const done = this.playerU / Math.max(1, d.lengthM * (d.closed ? d.params.def.laps : 1));
+    if (!this.endSaid && done > T.endFrom && nearM < T.endM && this.tell(near, 'end', 2.5)) this.endSaid = true;
+    // Quiet for a long time, and somebody within earshot: small talk
+    if (this.quietS > T.banterS && nearM < T.hearM && done < T.endFrom) this.tell(near, 'banter', T.banterS);
   }
 
   private lookForEgg(): void {
@@ -1182,6 +1250,7 @@ export class RaceSession {
       this.timeFx.hitStop(f);
       if (f > DMG.damageThresholdN && this.sinceGo - this.lastCrashTick >= DMG.crashCooldownTicks) {
         this.lastCrashTick = this.sinceGo;
+        this.crashed = true;
         const s = Math.min(DMG.crashTraumaMax, f / DMG.crashTraumaDiv);
         rig.addTrauma(s * 0.8);
         rig.hit(this.vehicle.vel.x - this.velBefore.x, this.vehicle.vel.z - this.velBefore.z, Math.min(1, s * 1.6));
@@ -1560,7 +1629,12 @@ export class RaceSession {
     this.stage.visual.gates.reset();
     this.stage.visual.extras.reset();
     this.eggFound = false;
-    for (const m of this.meet) Object.assign(m, { gave: 0, took: 0, knockT: -999, ahead: true, passS: -999 });
+    for (const m of this.meet) Object.assign(m, { gave: 0, took: 0, knockT: -999, ahead: true, passS: -999, chaseS: 0, chasedT: -999, cueT: -999, styleT: -999, onPath: false });
+    this.quietS = 0;
+    this.crashed = false;
+    this.endSaid = false;
+    this.bangT = -999;
+    this.rivalHud.hush();
     this.slingT = 0;
     this.vehicle.mods.draft = 0;
     this.vehicle.mods.catchUp = 0;

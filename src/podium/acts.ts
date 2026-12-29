@@ -46,7 +46,6 @@ export interface Act {
   left?: 'bottle';
   /** Seconds in which the bottle sprays. */
   spray?: readonly [number, number];
-  line?: string;
 }
 
 // Arm poses: out, forward, roll, elbow, palm, grip, index finger
@@ -89,7 +88,7 @@ export const RIVAL_ACTS: Readonly<Record<RivalId, Acts>> = {
   // Loud and cocky: shows the cup to everybody, flexes, points, stamps.
   roxy: {
     1: {
-      mood: 'shout', loop: 0.5, end: 8.6, prop: 'cup', line: 'Told you to move.',
+      mood: 'shout', loop: 0.5, end: 8.6, prop: 'cup',
       keys: [
         { t: 0, crouch: 0.16, R: CUP_SHOW, L: [10, 30, 20, 70, 0, 0.5], both: 1, mood: 'grin' },
         { t: 0.5, R: CUP_MID, L: CUP_MID, both: 1, nod: -14, spread: 11, osc: [bounce(0.045, 2.1)] },
@@ -101,7 +100,7 @@ export const RIVAL_ACTS: Readonly<Record<RivalId, Acts>> = {
       ],
     },
     2: {
-      mood: 'proud', loop: 0.8, end: 7.8, line: 'Second is just first with traffic.',
+      mood: 'proud', loop: 0.8, end: 7.8,
       keys: [
         { t: 0, B: REST },
         { t: 0.8, R: FIST_UP, L: HIP, nod: -6, spread: 9, shift: 0.03, mood: 'grin', osc: [['Rb', 14, 2]] },
@@ -112,7 +111,7 @@ export const RIVAL_ACTS: Readonly<Record<RivalId, Acts>> = {
       ],
     },
     3: {
-      mood: 'shout', loop: 1.4, end: 8.4, line: 'Somebody fix this step. I broke it.',
+      mood: 'shout', loop: 1.4, end: 8.4,
       keys: [
         { t: 0, B: REST },
         { t: 0.5, rf: -28, rk: 40, B: [24, -20, 0, 40, 20, 1], lean: 8, mood: 'grin' },
@@ -128,7 +127,7 @@ export const RIVAL_ACTS: Readonly<Record<RivalId, Acts>> = {
   // Exact and polite: watch, one small bow, the cup held level.
   silas: {
     1: {
-      mood: 'proud', loop: 0.5, end: 9.2, prop: 'cup', line: 'Right on schedule.',
+      mood: 'proud', loop: 0.5, end: 9.2, prop: 'cup',
       keys: [
         { t: 0, R: CUP_LOW, L: REST },
         { t: 0.5, R: CUP_LOW, L: WATCH, nod: 22, look: 12, mood: 'flat' },
@@ -140,7 +139,7 @@ export const RIVAL_ACTS: Readonly<Record<RivalId, Acts>> = {
       ],
     },
     2: {
-      mood: 'smile', loop: 0.6, end: 7.8, line: 'I know exactly where I lost it.',
+      mood: 'smile', loop: 0.6, end: 7.8,
       keys: [
         { t: 0, B: REST },
         { t: 0.6, B: CLAP, winner: 42, shift: 0.02, osc: [['Lo', 11, 2.1], ['Ro', 11, 2.1]] },
@@ -151,7 +150,7 @@ export const RIVAL_ACTS: Readonly<Record<RivalId, Acts>> = {
       ],
     },
     3: {
-      mood: 'smile', loop: 0.6, end: 8.6, line: 'My watch must be wrong.',
+      mood: 'smile', loop: 0.6, end: 8.6,
       keys: [
         { t: 0, B: REST },
         { t: 0.6, L: WATCH, R: REST, nod: 26, look: 10, mood: 'flat' },
@@ -166,7 +165,7 @@ export const RIVAL_ACTS: Readonly<Record<RivalId, Acts>> = {
   // Serious, competitive, a bit of a rebel: short sharp moves, a finger on the lips, one fist.
   wren: {
     1: {
-      mood: 'proud', loop: 0.45, end: 8.4, prop: 'cup', line: 'Nobody saw how I did it. Good.',
+      mood: 'proud', loop: 0.45, end: 8.4, prop: 'cup',
       keys: [
         { t: 0, crouch: 0.1, R: CUP_LOW, L: [20, 20, 0, 70, 0, 1], mood: 'flat' },
         { t: 0.45, R: CUP_UP, L: FIST_UP, nod: -8, spread: 9, twist: -8, mood: 'shout' },
@@ -179,7 +178,7 @@ export const RIVAL_ACTS: Readonly<Record<RivalId, Acts>> = {
       ],
     },
     2: {
-      mood: 'proud', loop: 0.5, end: 7.8, line: 'Nice view from up here, too.',
+      mood: 'proud', loop: 0.5, end: 7.8,
       keys: [
         { t: 0, B: REST },
         { t: 0.5, R: FIST_UP, L: REST, nod: -5, spread: 7, osc: [['Rb', 12, 1.8]] },
@@ -191,7 +190,7 @@ export const RIVAL_ACTS: Readonly<Record<RivalId, Acts>> = {
       ],
     },
     3: {
-      mood: 'grin', loop: 1.2, end: 8.4, line: 'I like this step. It is closest to the trees.',
+      mood: 'grin', loop: 1.2, end: 8.4,
       keys: [
         { t: 0, B: REST },
         { t: 0.6, crouch: 0.3, lean: 14, B: [18, 40, 0, 40, 20, 0.4] },
@@ -206,7 +205,7 @@ export const RIVAL_ACTS: Readonly<Record<RivalId, Acts>> = {
   // A party on two legs: dances on every step.
   juno: {
     1: {
-      mood: 'shout', loop: 0.2, end: 8.2, prop: 'cup', left: 'bottle', spray: [3.6, 6.4], line: 'LOUDER! I cannot hear you!',
+      mood: 'shout', loop: 0.2, end: 8.2, prop: 'cup', left: 'bottle', spray: [3.6, 6.4],
       keys: [
         { t: 0, crouch: 0.12, R: CUP_LOW, L: [28, 16, -2, 92, 0, 0.7] },
         { t: 0.2, R: CUP_UP, L: [60, 50, -50, 80, 0, 0.7], crouch: 0.06, spread: 10, osc: [['up', 0.055, 2.3], ['twist', 12, 1.15], ['Lf', 16, 1.15]] },
@@ -218,7 +217,7 @@ export const RIVAL_ACTS: Readonly<Record<RivalId, Acts>> = {
       ],
     },
     2: {
-      mood: 'smile', loop: 0.3, end: 7.2, line: 'So close! Again! Again!',
+      mood: 'smile', loop: 0.3, end: 7.2,
       keys: [
         { t: 0, B: REST },
         { t: 0.3, L: [40, 34, 0, 74, 20, 1], R: [40, 34, 0, 74, 20, 1], crouch: 0.08, spread: 10, osc: [['Lb', 26, 2.3], ['Rb', 26, 2.3, 0.5], ['up', 0.04, 2.3], ['nod', 9, 2.3]] },
@@ -228,7 +227,7 @@ export const RIVAL_ACTS: Readonly<Record<RivalId, Acts>> = {
       ],
     },
     3: {
-      mood: 'grin', loop: 0.4, end: 7.8, line: 'Still getting the loudest cheer!',
+      mood: 'grin', loop: 0.4, end: 7.8,
       keys: [
         { t: 0, B: REST },
         { t: 0.4, B: HIGH, nod: -12, spread: 10, mood: 'shout', osc: [['up', 0.06, 2.3], ['twist', 9, 1.15]] },
@@ -242,7 +241,7 @@ export const RIVAL_ACTS: Readonly<Record<RivalId, Acts>> = {
   // Seventy-one, composed and in no hurry: everything small, exact and meant.
   greta: {
     1: {
-      mood: 'smile', loop: 0.6, end: 9.4, prop: 'cup', line: 'Not bad for seventy-one, hm?',
+      mood: 'smile', loop: 0.6, end: 9.4, prop: 'cup',
       keys: [
         { t: 0, R: CUP_LOW, L: REST, lean: 3 },
         { t: 0.6, R: CUP_SHOW, L: [10, 30, 20, 70, 0, 0.5], both: 1, lean: 2, nod: 12, mood: 'proud' },
@@ -253,7 +252,7 @@ export const RIVAL_ACTS: Readonly<Record<RivalId, Acts>> = {
       ],
     },
     2: {
-      mood: 'smile', loop: 0.6, end: 7.8, line: 'Silver. Matches my hair, dear.',
+      mood: 'smile', loop: 0.6, end: 7.8,
       keys: [
         { t: 0, B: REST, lean: 4 },
         { t: 0.6, B: CLAP, winner: 44, lean: 3, osc: [['Lo', 10, 1.4], ['Ro', 10, 1.4], ['nod', 3, 0.7]] },
@@ -263,7 +262,7 @@ export const RIVAL_ACTS: Readonly<Record<RivalId, Acts>> = {
       ],
     },
     3: {
-      mood: 'smile', loop: 0.5, end: 8.4, line: 'My knees voted for the lowest step.',
+      mood: 'smile', loop: 0.5, end: 8.4,
       keys: [
         { t: 0, B: REST, lean: 5 },
         { t: 0.5, R: BACK, L: REST, lean: 14, nod: 6, mood: 'flat' },

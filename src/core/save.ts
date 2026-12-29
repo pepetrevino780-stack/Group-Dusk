@@ -8,6 +8,7 @@ import { CONFIG } from '../config';
 import { defaultLook, defaultSetup } from '../car/setup';
 import { defaultSettings, type Settings } from '../game/settings';
 import { LEGEND_REWARD, cleanCareer, newCareer, type CareerState } from '../game/career';
+import { cleanSaid, newSaid, type Said } from '../game/talk';
 import { cleanDriver, newDriver, type Driver } from '../people/player';
 import { newRally, type CarDamageSnapshot, type DailyRallyState, type PartSnapshot } from '../game/daily';
 import { ALL_CARS, CAMERA_MODES, DAMAGE_PARTS, MEDALS, SECRET_CAR, SURFACES, type CarId, type CarLook, type CarSetup, type DamagePart, type Medal, type UpgradeLevels } from '../types';
@@ -53,6 +54,8 @@ export interface SaveData {
   eggs: string[];
   /** The player's own driver: name and look. */
   driver: Driver;
+  /** What the rivals said lately, so that they do not repeat themselves. */
+  said: Said;
   /** Stage layouts these times were set on; times from smaller tracks are dropped. */
   layoutV: number;
 }
@@ -93,6 +96,7 @@ export function defaultSave(isMobile = false, lowEnd = false): SaveData {
     grudges: newGrudges(),
     eggs: [],
     driver: newDriver(),
+    said: newSaid(),
     layoutV: LAYOUT_VERSION,
   };
 }
@@ -318,6 +322,7 @@ export function migrate(raw: unknown, isMobile = false, lowEnd = false): SaveDat
     grudges: migrateGrudges(o.grudges),
     eggs: strArray(o.eggs, 32).slice(0, 64),
     driver: cleanDriver(o.driver),
+    said: cleanSaid(o.said),
     layoutV: LAYOUT_VERSION,
     // Older saves have no counter: every stage with a time is one race.
     races: int(o.races, Object.keys(record(o.bestMs, posNum)).length, 0, Number.MAX_SAFE_INTEGER),

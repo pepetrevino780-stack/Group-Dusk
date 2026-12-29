@@ -29,6 +29,8 @@ export class PodiumShow {
   private readonly ceremony: Ceremony;
   private readonly top: readonly CastMember[];
   private readonly place: number;
+  /** What each of them says when the camera is on them. */
+  private readonly lines = new Map<number, string>();
   private readonly career: CareerOutcome | null;
   private readonly onDone: () => void;
   private readonly openedAt = performance.now();
@@ -49,6 +51,11 @@ export class PodiumShow {
     const cast = castOf(list, (id) => RIVALS[id].color);
     this.top = cast.top;
     this.place = cast.place;
+    for (const m of cast.top) {
+      if (m.racer.you) continue;
+      const p = m.place as 1 | 2 | 3;
+      this.lines.set(p, m.racer.id ? app.talk.podium(m.racer.id, p, cast.place, app.save.data.driver.name) : app.talk.filler(m.racer.name, p));
+    }
     this.ceremony = new Ceremony({ top: cast.top, beside: cast.beside, title: plan.params.name, biome: plan.params.def.biome, low: app.settings.quality === 'low', calm: app.settings.reduceMotion, level: career?.difficulty ?? null });
   }
 
@@ -123,7 +130,8 @@ export class PodiumShow {
     const first = this.top[0]?.racer.timeMs ?? -1;
     const time = m.racer.timeMs < 0 ? '' : m.place === 1 ? formatTime(m.racer.timeMs) : `+${((m.racer.timeMs - first) / 1000).toFixed(2)} s`;
     h('span', '', [m.racer.id ? RIVALS[m.racer.id].nick : this.app.carName(m.racer.carId).toUpperCase(), time].filter(Boolean).join('  ·  '), t);
-    if (big && m.act.line && m.racer.id) h('em', '', `“${m.act.line}”`, t);
+    const line = this.lines.get(m.place);
+    if (big && line) h('em', '', `“${line}”`, t);
     return c;
   }
 

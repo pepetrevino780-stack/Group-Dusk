@@ -31,7 +31,7 @@ import { cup, cups } from './cups';
 import { boxReady, type Goal } from '../game/rewards';
 import { contractText } from '../game/contracts';
 import type { ReplayCam } from '../game/replay';
-import { RIVALS, lineAfter, lineBefore } from '../game/grudge';
+import { RIVALS } from '../game/grudge';
 import { rivalCard } from './rivalCards';
 import { EGGS, EGG_COUNT } from '../stage/eggs';
 
@@ -109,12 +109,12 @@ export function preStage(app: App, plan: DrivePlan): Screen {
         const r = RIVALS[plan.duel];
         h('h3', '', `DUEL: ${driverName(s.driver)} AGAINST ${r.name.toUpperCase()}`, panel);
         const row = h('div', 'rivals2', '', panel);
-        rivalCard(app, row, plan.duel, lineBefore(plan.duel, s.grudges[plan.duel], s.races));
+        rivalCard(app, row, plan.duel, app.talk.before(plan.duel, 'card', s.grudges[plan.duel], app.talkScene(plan)));
         h('p', 'muted small', `${r.about} Finish first and win ${isOwned(s.shop, r.prize) ? '' : `the ${shopItem(r.prize)?.name ?? ''} livery and `}◆ ${CONFIG.grudge.duelCoins}.`, panel);
       } else if (plan.mode === 'career' && !plan.tutorial) {
         const row = h('div', 'rivals2', '', panel);
         for (const id of app.rivalsHere()) {
-          const t = rivalCard(app, row, id, lineBefore(id, s.grudges[id], s.races));
+          const t = rivalCard(app, row, id, app.talk.before(id, 'card', s.grudges[id], app.talkScene(plan)));
           if (s.grudges[id].duel) button(t, 'DUEL NOW', () => app.preStage(app.duelPlan(id)));
         }
       }
@@ -291,7 +291,7 @@ export function finishScreen(app: App, plan: DrivePlan, r: RaceResult, a: Applie
         const row = h('div', 'rivals2', '', p);
         for (const e of r.grudges) {
           const g = s.grudges[e.id];
-          const t = rivalCard(app, row, e.id, lineAfter(e.id, g, s.races));
+          const t = rivalCard(app, row, e.id, app.talk.after(e.id, g, app.talkScene(plan)));
           if (g.duel) button(t, plan.duel ? 'DUEL AGAIN' : 'ACCEPT DUEL', () => {
             app.leaveRace(false);
             app.preStage(app.duelPlan(e.id));

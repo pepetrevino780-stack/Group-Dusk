@@ -42,6 +42,7 @@ import { canShowMidgame, newAdClock, noteMidgame, type AdClock } from './adPolic
 import { countRace } from './rewards';
 import { nextRace, stageUnlockedById } from './progression';
 import { RIVALS, afterDuel, afterRace, lineUp, type RivalId } from './grudge';
+import { Talk, skyFor, type Scene } from './talk';
 import { applyCareerWin, applyChallenge, applyContracts, applyDailyRallyStage, applyDailyRecord, applyRunBonuses, applyStageResult, type AppliedResult, type GameMode, applyEgg, payDuel, progressView, settleRewards } from './results';
 import { hasWon, type CareerReward } from './career';
 import { pickContracts, type Contract } from './contracts';
@@ -145,6 +146,8 @@ export class App {
   private readonly heat = new HeatHaze();
   private heatTime = 0;
   private readonly bloom = new Bloom();
+  /** The rivals' voices. */
+  readonly talk = new Talk(() => this.save.data.said);
   session: RaceSession | null = null;
   plan: DrivePlan | null = null;
   stage: LoadedStage | null = null;
@@ -439,6 +442,19 @@ export class App {
   rivalsHere(): RivalId[] {
     const s = this.save.data;
     return this.settings.rivals ? lineUp(s.grudges, s.races, CONFIG.grudge[this.settings.quality === 'low' ? 'gridLow' : 'gridHigh']) : [];
+  }
+
+  /** What the rivals can talk about before, during and after this race. */
+  talkScene(plan: DrivePlan): Scene {
+    const s = this.save.data;
+    const p = plan.params;
+    return {
+      key: `${s.races}|${p.def.id}|${plan.duel ?? ''}`,
+      biome: p.def.biome, sky: skyFor(p.weather ?? 'clear', (p.night ?? 0) > 0.4), stageId: p.def.id,
+      carId: plan.setup.carId, car: this.carName(plan.setup.carId).split(' ').pop() ?? '',
+      name: s.driver.name, difficulty: plan.difficulty, duel: plan.duel !== undefined,
+      here: plan.duel ? [plan.duel] : this.rivalsHere(),
+    };
   }
 
   /** One on one, on their home stage (or the last one you raced while that is locked). */
@@ -778,7 +794,7 @@ export class App {
         opponentClass,
         egg: !plan.testDrive && !s.eggs.includes(plan.params.def.id),
         grudges: s.grudges,
-        races: s.races,
+        talk: { talk: this.talk, scene: this.talkScene(plan) },
       },
       {
         onFinish: (r) => this.onRaceFinish(plan, r),

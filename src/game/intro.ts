@@ -25,7 +25,7 @@ import { LEGEND_REWARD } from './career';
 import { challengeRace } from './challenge';
 import { contractText } from './contracts';
 import { DIFFICULTY_LABEL, PROFILE_LABEL } from './difficulty';
-import { MOOD_TEXT, RIVALS, lineBefore, moodOf, type Mood, type RivalId } from './grudge';
+import { MOOD_TEXT, RIVALS, moodOf, type Mood, type RivalId } from './grudge';
 import { STEPS, type Step } from './loadSteps';
 import type { RaceSession } from './session';
 import { pickTip, SECRET_HINT } from './tips';
@@ -71,6 +71,7 @@ export class RaceIntro {
     this.film = st.intro && !plan.tutorial && !plan.testDrive;
     const ids: readonly RivalId[] = plan.duel ? [plan.duel] : plan.mode === 'career' && !plan.tutorial && st.rivals ? app.rivalsHere() : [];
     const cr = plan.challenge ? challengeRace(plan.challenge.tier, plan.challenge.race) : null;
+    const scene = app.talkScene(plan);
     const rivals: LoadingRival[] = cr
       ? cr.rivals.map((r) => ({ name: r.name, status: '', tone: 'cool', trait: app.carName(r.carId).toUpperCase(), color: '#ffd166' }))
       : ids.map((id) => {
@@ -78,7 +79,7 @@ export class RaceIntro {
           const mood = moodOf(g.heat);
           return {
             name: RIVALS[id].name, color: RIVALS[id].color, face: portrait(id, mood), status: g.met ? MOOD_TEXT[mood] : 'NEW RIVAL', tone: TONE[mood],
-            trait: plan.difficulty ? PROFILE_LABEL[RIVALS[id].profile] : RIVALS[id].nick, quote: lineBefore(id, g, s.races), heat: Math.round(Math.max(-5, Math.min(5, g.heat))),
+            trait: plan.difficulty ? PROFILE_LABEL[RIVALS[id].profile] : RIVALS[id].nick, quote: app.talk.before(id, 'load', g, scene), heat: Math.round(Math.max(-5, Math.min(5, g.heat))),
           };
         });
     const night = (p.night ?? 0) > 0.4;
