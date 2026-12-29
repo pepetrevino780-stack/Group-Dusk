@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { getCarDef } from './carDefs';
 import { deckY, halfAt, type P3, type Soup } from './bodyShape';
 import { BODY } from './bodySpec';
+import { buildNewBumper } from './carExtras';
 import { Parts } from './parts';
 import type { CarId } from '../types';
 
@@ -185,6 +186,23 @@ export function buildFaces(carId: CarId, P: Parts): FaceLamps {
       glow(c - 0.17, y);
       break;
     }
+    case 'works': {
+      // Four round lamps with bright rings in a black band; between them a narrow grille of upright bars
+      const y = top - 0.12;
+      F.pair(P.in('trim'), 0, c + 0.03, [y - 0.085, y - 0.08], [y + 0.075, y + 0.07], 0.008);
+      F.pair(P.in('chrome'), 0, 0.155, [y - 0.092, y - 0.092], [y + 0.084, y + 0.084], 0.013);
+      F.pair(P.in('trim'), 0, 0.143, [y - 0.08, y - 0.08], [y + 0.072, y + 0.072], 0.018);
+      for (let k = 0; k < 6; k++) F.pair(P.in('chrome'), 0.012 + k * 0.024, 0.02 + k * 0.024, [y - 0.074, y - 0.074], [y + 0.066, y + 0.066], 0.024);
+      F.pair(P.in('secondary'), 0, 0.143, [y - 0.012, y - 0.012], [y + 0.012, y + 0.012], 0.028);
+      for (const side of [-1, 1]) for (const [s, r] of [[c - 0.085, 0.074], [c - 0.26, 0.074]] as const) {
+        const p = F.at(s, y, 0.014, side);
+        roundLamp(P, 1, r, p, 'headlight');
+        P.in('headlight').geo(new THREE.TorusGeometry(r - 0.012, 0.0055, 6, 24).rotateY(Math.PI / 2).translate(p[0] + 0.012, p[1], p[2])); // light ring
+      }
+      F.pair(P.in('indicator'), c + 0.05, c + 0.13, [y - 0.028, y - 0.028], [y + 0.028, y + 0.028], 0.012);
+      glow(c - 0.17, y);
+      break;
+    }
     case 'rect': {
       const y = top - 0.12;
       slats(c - 0.35, y - 0.06, y + 0.06, 5);
@@ -203,6 +221,63 @@ export function buildFaces(carId: CarId, P: Parts): FaceLamps {
       unit(c - 0.3, c - 0.06, [y - 0.07, y - 0.07], [y + 0.07, y + 0.07], 1);
       F.pair(P.in('indicator'), c + 0.02, c + 0.12, [y - 0.05, y - 0.05], [y + 0.05, y + 0.05], 0.012);
       glow(c - 0.17, y);
+      break;
+    }
+    case 'squares': {
+      // Four square lamps in a black mask as wide as the car, a bright line round it
+      const y = top - 0.12;
+      F.pair(P.in('secondary'), 0, c + 0.04, [y - 0.098, y - 0.095], [y + 0.094, y + 0.09], 0.008);
+      F.pair(P.in('trim'), 0, c + 0.03, [y - 0.086, y - 0.083], [y + 0.082, y + 0.078], 0.013);
+      for (let k = 0; k < 3; k++) F.pair(P.in('rim'), 0, c - 0.42, [y - 0.052 + k * 0.05, y - 0.052 + k * 0.05], [y - 0.042 + k * 0.05, y - 0.042 + k * 0.05], 0.022);
+      for (const [a, e] of [[c - 0.19, c - 0.035], [c - 0.385, c - 0.23]] as const) {
+        F.pair(P.in('chrome'), a, e, [y - 0.07, y - 0.07], [y + 0.066, y + 0.066], 0.019);
+        F.pair(P.in('headlight'), a + 0.03, e - 0.03, [y - 0.042, y - 0.042], [y + 0.038, y + 0.038], 0.024);
+        F.pair(P.in('lens'), a, e, [y - 0.07, y - 0.07], [y + 0.066, y + 0.066], 0.031, 0.019);
+      }
+      F.pair(P.in('indicator'), c + 0.06, c + 0.15, [y - 0.066, y - 0.06], [y + 0.062, y + 0.056], 0.013);
+      glow(c - 0.2, y);
+      break;
+    }
+    case 'broad': {
+      // Large lamps cut on a slant, a painted lid over their inner end, a slim grille
+      const y = top - 0.085;
+      slats(0.3, y - 0.05, y + 0.028, 2);
+      F.pair(P.in('chrome'), 0, 0.3, [y - 0.06, y - 0.06], [y - 0.05, y - 0.05], 0.016);
+      unit(0.35, c + 0.17, [y - 0.075, y - 0.03], [y + 0.05, y + 0.085], 2);
+      F.pair(P.in('body'), 0.345, c - 0.12, [y + 0.022, y + 0.04], [y + 0.062, y + 0.08], 0.028);
+      F.pair(P.in('indicator'), c + 0.19, c + 0.28, [y - 0.02, y], [y + 0.088, y + 0.092], 0.012);
+      glow(c - 0.1, y);
+      break;
+    }
+    case 'slit': {
+      // A dark visor along the edge of the wedge, two narrow lamps a side
+      const y = top - 0.02;
+      F.pair(P.in('trim'), 0, c + 0.2, [y - 0.062, y - 0.005], [y - 0.002, y + 0.07], 0.007);
+      F.pair(P.in('secondary'), 0, c + 0.2, [y - 0.074, y - 0.017], [y - 0.062, y - 0.005], 0.01);
+      for (const [a, e] of [[c - 0.12, c + 0.05], [c - 0.33, c - 0.16]] as const) {
+        const l = (s: number): number => y - 0.062 + (0.057 * s) / (c + 0.2);
+        const u = (s: number): number => y - 0.002 + (0.072 * s) / (c + 0.2);
+        F.pair(P.in('chrome'), a, e, [l(a) + 0.007, l(e) + 0.007], [u(a) - 0.007, u(e) - 0.007], 0.012);
+        F.pair(P.in('headlight'), a + 0.02, e - 0.02, [l(a) + 0.018, l(e) + 0.018], [u(a) - 0.018, u(e) - 0.018], 0.018);
+      }
+      F.pair(P.in('indicator'), c + 0.1, c + 0.18, [y - 0.028, y - 0.004], [y + 0.028, y + 0.052], 0.014);
+      glow(c - 0.1, y);
+      break;
+    }
+    case 'raid': {
+      // Black shield with two crossbars in the car's colour; a big round lamp at either end, a small one beside it
+      const y = top - 0.17;
+      F.pair(P.in('trim'), 0, c + 0.06, [y - 0.15, y - 0.11], [y + 0.12, y + 0.1], 0.008);
+      for (const [q, h] of [[y + 0.045, 0.016], [y - 0.03, 0.016], [y - 0.1, 0.012]] as const) F.pair(P.in('body'), 0, c - 0.34, [q - h, q - h], [q + h, q + h], 0.03);
+      F.pair(P.in('secondary'), 0, 0.1, [y - 0.028, y - 0.028], [y + 0.04, y + 0.04], 0.036);
+      for (const side of [-1, 1]) {
+        const p = F.at(c - 0.11, y, 0.014, side);
+        roundLamp(P, 1, 0.098, p, 'headlight');
+        P.in('headlight').geo(new THREE.TorusGeometry(0.084, 0.006, 6, 24).rotateY(Math.PI / 2).translate(p[0] + 0.014, p[1], p[2]));
+        roundLamp(P, 1, 0.055, F.at(c - 0.275, y - 0.03, 0.014, side), 'headlight');
+      }
+      F.pair(P.in('indicator'), c + 0.08, c + 0.17, [y - 0.06, y - 0.05], [y + 0.05, y + 0.05], 0.014);
+      glow(c - 0.12, y);
       break;
     }
     case 'pods': {
@@ -235,7 +310,7 @@ export function buildFaces(carId: CarId, P: Parts): FaceLamps {
       break;
     }
   }
-  if (b.lamps !== 'pods' && b.lamps !== 'stack') {
+  if (!['pods', 'stack', 'slit', 'raid'].includes(b.lamps)) {
     const p = F.at(0, b.lamps === 'blade' ? top - 0.02 : top - 0.1, 0.02, 1);
     P.in('chrome').geo(new THREE.CylinderGeometry(0.032, 0.032, 0.012, 20).rotateZ(Math.PI / 2).translate(p[0], p[1], 0));
   }
@@ -309,6 +384,57 @@ export function buildFaces(carId: CarId, P: Parts): FaceLamps {
       plateY = y;
       break;
     }
+    case 'ladder': {
+      // Three rungs of light in a black panel over the whole width
+      const y1 = rt - 0.06;
+      const y0 = y1 - 0.17;
+      house(0, q + 0.08, y0, y1);
+      for (let k = 0; k < 3; k++) red(q - 0.36, q + 0.08, y0 + 0.012 + k * 0.053, y0 + 0.052 + k * 0.053, k === 0 ? 'indicator' : 'taillight');
+      R.pair(P.in('secondary'), 0, q - 0.4, [y1 - 0.022, y1 - 0.022], [y1 - 0.008, y1 - 0.008], 0.014);
+      rear(q - 0.12, (y0 + y1) / 2);
+      plateY = (y0 + y1) / 2 - 0.02;
+      break;
+    }
+    case 'twin': {
+      // Two round lamps a side behind one slanted cover, a red line between them
+      const y1 = rt - 0.055;
+      const y0 = y1 - 0.15;
+      const y = (y0 + y1) / 2;
+      R.pair(P.in('trim'), q - 0.4, q + 0.15, [y0 + 0.015, y0], [y1, y1], 0.01);
+      for (const side of [-1, 1]) for (const s of [q - 0.06, q - 0.225]) roundLamp(P, -1, 0.062, R.at(s, y, 0.014, side), 'taillight');
+      red(q - 0.375, q - 0.31, y0 + 0.03, y1 - 0.02, 'chrome');
+      red(q + 0.03, q + 0.13, y0 + 0.02, y1 - 0.02, 'indicator', 1);
+      R.pair(P.in('taillight'), 0, q - 0.42, [y1 - 0.03, y1 - 0.03], [y1 - 0.014, y1 - 0.014], 0.014);
+      rear(q - 0.1, y);
+      plateY = y - 0.03;
+      break;
+    }
+    case 'cut': {
+      // The tail is one black opening: slats, and three square lamps at either end
+      const y1 = rt - 0.05;
+      const y0 = y1 - 0.24;
+      R.pair(P.in('trim'), 0, q + 0.04, [y0, y0], [y1, y1], 0.006);
+      for (let k = 0; k < 6; k++) R.pair(P.in('body'), 0, q - 0.31, [y0 + 0.018 + k * 0.038, y0 + 0.018 + k * 0.038], [y0 + 0.03 + k * 0.038, y0 + 0.03 + k * 0.038], 0.022);
+      const y = y1 - 0.075;
+      for (const [s, mat] of [[q - 0.085, 'taillight'], [q - 0.185, 'taillight'], [q - 0.285, 'indicator']] as const) red(s, s + 0.085, y - 0.045, y + 0.045, mat);
+      R.pair(P.in('secondary'), q - 0.29, q, [y - 0.066, y - 0.066], [y - 0.054, y - 0.054], 0.016);
+      rear(q - 0.1, y);
+      plateY = y0 + 0.07;
+      break;
+    }
+    case 'posts': {
+      // Tall lamps on the corners of a pressed tailgate
+      house(q - 0.09, q + 0.1, rt - 0.56, rt - 0.09);
+      red(q - 0.09, q + 0.1, rt - 0.28, rt - 0.09, 'taillight', 2);
+      red(q - 0.09, q + 0.1, rt - 0.4, rt - 0.29, 'indicator');
+      red(q - 0.09, q + 0.1, rt - 0.56, rt - 0.41, 'taillight', 1);
+      R.pair(P.in('body'), 0, q - 0.17, [rt - 0.5, rt - 0.5], [rt - 0.17, rt - 0.17], 0.018);
+      R.pair(P.in('secondary'), 0, q - 0.17, [rt - 0.16, rt - 0.16], [rt - 0.145, rt - 0.145], 0.02);
+      R.pair(P.in('trim'), 0, 0.12, [rt - 0.12, rt - 0.12], [rt - 0.07, rt - 0.07], 0.01);
+      rear(q - 0.02, rt - 0.18);
+      plateY = rt - 0.38;
+      break;
+    }
     case 'wrap': {
       const y1 = rt - 0.05;
       const y0 = y1 - 0.13;
@@ -325,7 +451,7 @@ export function buildFaces(carId: CarId, P: Parts): FaceLamps {
   // Plate, lid line and badge
   R.pair(P.in('trim'), 0, 0.2, [plateY - 0.055, plateY - 0.055], [plateY + 0.055, plateY + 0.055], 0.012);
   R.pair(P.in('chrome'), 0, 0.185, [plateY - 0.043, plateY - 0.043], [plateY + 0.043, plateY + 0.043], 0.017);
-  if (b.tail !== 'pickup' && b.tail !== 'bar') R.pair(P.in('trim'), 0, q - 0.03, [rt - 0.045, rt - 0.045], [rt - 0.039, rt - 0.039], 0.003);
+  if (!['pickup', 'bar', 'posts', 'cut'].includes(b.tail)) R.pair(P.in('trim'), 0, q - 0.03, [rt - 0.045, rt - 0.045], [rt - 0.039, rt - 0.039], 0.003);
   return lamps;
 }
 
@@ -343,7 +469,8 @@ export function buildBumper(carId: CarId, dir: number, B: Parts, bullbar: boolea
     }
   };
   const c = W.corner;
-  if (b.bumper === 'beam') {
+  if (b.bumper === 'own') buildNewBumper(carId, dir, B, W);
+  else if (b.bumper === 'beam') {
     // Square plastic beam with a rubbing strip, painted apron below.
     W.sweep(B.in('trim'), [[-0.085, 0.0], [-0.088, 0.062], [-0.1, 0.072], [-0.205, 0.072], [-0.22, 0.062], [-0.222, 0]]);
     W.sweep(B.in('secondary'), [[-0.138, 0.071], [-0.14, 0.078], [-0.162, 0.078], [-0.164, 0.071]]);
@@ -369,6 +496,22 @@ export function buildBumper(carId: CarId, dir: number, B: Parts, bullbar: boolea
       W.sweep(B.in('body'), [[-0.05, 0], [-0.06, 0.04], [-0.2, 0.055], [-0.33, 0.05], [-0.4, 0.01]]);
       W.pair(B.in('trim'), 0, c - 0.08, [-0.42, -0.42], [-0.3, -0.3], 0.052);
       W.sweep(B.in('trim'), [[-0.175, 0.054], [-0.177, 0.062], [-0.2, 0.062], [-0.202, 0.054]]);
+    }
+  } else if (b.bumper === 'works') {
+    if (front) {
+      // Deep and squared off: a wide mouth, a brake duct either side, a lip that stands out
+      W.sweep(B.in('body'), [[-0.075, 0], [-0.09, 0.03], [-0.17, 0.05], [-0.19, 0.045], [-0.34, 0.075], [-0.43, 0.1], [-0.452, 0.095], [-0.455, 0]]);
+      W.sweep(B.in('trim'), [[-0.442, 0.1], [-0.45, 0.165], [-0.468, 0.165], [-0.472, 0.04]]);
+      slotY(-0.4, -0.225, c - 0.3, 0.074, 4);
+      W.pair(B.in('trim'), c - 0.25, c - 0.04, [-0.385, -0.37], [-0.225, -0.235], 0.074);
+      for (let k = 0; k < 2; k++) W.pair(B.in('body'), c - 0.24, c - 0.05, [-0.34 + k * 0.055, -0.33 + k * 0.05], [-0.325 + k * 0.055, -0.315 + k * 0.05], 0.09);
+      for (const s of [-1, 1]) W.panel(B.in('secondary'), s, c + 0.02, c + 0.2, [-0.36, -0.3], [-0.335, -0.275], 0.13); // side fins
+    } else {
+      // The tail is cut away under the lamps: mesh, and the exhausts in the open
+      W.sweep(B.in('body'), [[-0.05, 0], [-0.06, 0.03], [-0.17, 0.045], [-0.2, 0.035], [-0.21, 0]]);
+      W.pair(B.in('trim'), 0, c - 0.05, [-0.43, -0.43], [-0.2, -0.2], 0.012);
+      for (let k = 0; k < 6; k++) W.pair(B.in('rim'), 0, c - 0.07, [-0.405 + k * 0.034, -0.405 + k * 0.034], [-0.4 + k * 0.034, -0.4 + k * 0.034], 0.018);
+      W.sweep(B.in('body'), [[-0.4, 0.02], [-0.41, 0.05], [-0.445, 0.05], [-0.455, 0.0]]);
     }
   } else if (b.bumper === 'mould') {
     const low = carId === 'ferro';

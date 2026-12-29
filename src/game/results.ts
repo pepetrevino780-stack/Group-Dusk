@@ -2,7 +2,8 @@
 // The session reports times; these functions update medals, PBs, coins, unlocks and mode state.
 import { CONFIG } from '../config';
 import type { SaveData } from '../core/save';
-import type { CarId, Medal, StageDef } from '../types';
+import type { CarId, Difficulty, Medal, StageDef } from '../types';
+import { addWin, hasWon, highestWin, settleCareer, type CareerReward } from './career';
 import { addCoins, stageReward } from './economy';
 import { MEDAL_RANK, betterMedal, medalFor } from './medals';
 import { newlyAffordable, type ProgressView } from './progression';
@@ -40,6 +41,20 @@ export interface AppliedResult {
   rallyDone: boolean;
   /** Sponsor contracts of this run and what each paid. */
   contracts: ContractResult[];
+  /** A Career race against rivals: how it counts, and what it unlocked. */
+  career: CareerOutcome | null;
+}
+
+export interface CareerOutcome {
+  difficulty: Difficulty;
+  place: number;
+  won: boolean;
+  /** Won on this difficulty for the first time. */
+  first: boolean;
+  /** Hardest win of this race before. */
+  before: Difficulty | null;
+  /** Seconds to the second car (won) or to the winner (lost). */
+  marginS: number;
 }
 
 export interface ContractResult {
@@ -70,6 +85,7 @@ function base(): AppliedResult {
     rallyTotalMs: null,
     rallyDone: false,
     contracts: [],
+    career: null,
   };
 }
 
@@ -171,6 +187,24 @@ export function applyChallenge(s: SaveData, tier: number, race: number, won: boo
   if (out.rewardItem && grantEarned(s.shop, out.rewardItem)) r.rewardItem = out.rewardItem;
   noteCars(s, r);
   return r;
+}
+
+/** Career race against rivals. Only first place counts, on the difficulty it was driven on. */
+export function applyCareerWin(s: SaveData, r: AppliedResult, stageId: string, d: Difficulty, place: number, marginS: number): void {
+  const before = highestWin(s.career, stageId);
+  const won = place === 1;
+  const first = won && !hasWon(s.career, stageId, d);
+  if (won) addWin(s.career, stageId, d);
+  r.career = { difficulty: d, place, won, first, before, marginS };
+}
+
+/** Hands over whatever Career rewards are due (also for saves from before there were any). Their coins stand apart from
+ *  the race's own, so the rewarded doubling never doubles a one-time reward. */
+export function settleRewards(s: SaveData, r: AppliedResult | null = null, rnd?: () => number): CareerReward[] {
+  const before = s.coins;
+  const out = settleCareer(s, progressView(s), rnd);
+  if (r) for (const id of newlyAffordable(s.ownedCars, before, s.coins)) if (!r.newCars.includes(id)) r.newCars.push(id);
+  return out;
 }
 
 /** Racing bonuses: time spent in 1st place, and a run without a crash. Paid every time. */

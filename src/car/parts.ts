@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { CONFIG } from '../config';
 import type { CarId } from '../types';
+import type { WheelRoom } from './carDefs';
 import { Soup, warpX, type P3 } from './bodyShape';
 import type { CarMaterials } from './carModel';
 
@@ -18,10 +19,10 @@ export function mesh(geo: THREE.BufferGeometry, mat: THREE.Material, name?: stri
 }
 
 /** Baked shading of the paint at a chassis point. */
-export function paintShade(x: number, y: number, wheelX: number): number {
+export function paintShade(x: number, y: number, w: Pick<WheelRoom, 'x' | 'y' | 'R'>): number {
   const low = Math.max(0, Math.min(1, (y - M.bodyBottom + 0.03) / 0.34));
-  const dx = Math.abs(x) - wheelX;
-  const near = Math.max(0, 1 - Math.max(0, Math.hypot(dx, y - M.archY) - M.archR) / 0.09);
+  const dx = Math.abs(x) - w.x;
+  const near = Math.max(0, 1 - Math.max(0, Math.hypot(dx, y - w.y) - w.R) / 0.09);
   return (M.shadeLow + (1 - M.shadeLow) * Math.sqrt(low)) * (1 - 0.22 * near * near);
 }
 
@@ -45,11 +46,11 @@ export class Parts {
     return this;
   }
 
-  addTo(o: THREE.Object3D, mats: CarMaterials, wheelX = 1.3, off: P3 = [0, 0, 0]): void {
+  addTo(o: THREE.Object3D, mats: CarMaterials, room: Pick<WheelRoom, 'x' | 'y' | 'R'> = { x: 1.3, y: M.archY, R: CONFIG.wheels.arch }, off: P3 = [0, 0, 0]): void {
     for (const [k, s] of this.soups) {
       if (s.empty) continue;
       const paint = k === 'body' || k === 'secondary';
-      o.add(mesh(s.build(true, paint ? (x, y) => paintShade(x + off[0], y + off[1], wheelX) : undefined), mats[k], undefined, SHADOW_MATS.has(k)));
+      o.add(mesh(s.build(true, paint ? (x, y) => paintShade(x + off[0], y + off[1], room) : undefined), mats[k], undefined, SHADOW_MATS.has(k)));
     }
   }
 }

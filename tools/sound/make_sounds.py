@@ -48,10 +48,20 @@ ENGINES = {
     'vagn': dict(head='4 0 0.24 2.4 0 0.03 0.8', cyl=[(0, 0, .80), (180, 0, .98), (360, 0, .90), (540, 0, 1.1)], ir=[('16', .8), ('39', .3)], rpm=(850, 6300), dry=.3),
     'lucciola': dict(head='6 0.25 0.4 1.3 0 0.07 1.3', cyl=[(0, 0, .55), (120, 1, .58), (240, 0, .6), (360, 1, .54), (480, 0, .57), (600, 1, .62)], ir=[('13', .6), ('a14', .6)], rpm=(1000, 7900), dry=.5),
     'mule': dict(head='8 0.5 0.26 2.2 0 0.05 0.9', cyl=[(k * 90, V8[k], .7 + .22 * ((k * 5) % 8) / 8) for k in range(8)], ir=[('a16', .7), ('16', .5)], rpm=(720, 5700), dry=.35),
+    # High-strung six with short pipes behind the driver's head
+    'spectra': dict(head='6 0.12 0.5 0.95 0 0.1 1.45', cyl=[(0, 0, .6), (120, 1, .52), (240, 0, .64), (360, 1, .5), (480, 0, .62), (600, 1, .56)], ir=[('13', .8), ('22', .35)], rpm=(1100, 8400), dry=.6),
     'ferro': dict(head='8 0.12 0.44 1.1 0 0.08 1.4', cyl=[(k * 90, k % 2, .5 + .03 * (k % 4)) for k in range(8)], ir=[('13', .7), ('a14', .4)], rpm=(1050, 8300), dry=.55),
+    # Big lazy eight with long pipes
+    'titan': dict(head='8 0.62 0.2 2.9 0 0.04 0.75', cyl=[(k * 90, V8[k], .86 + .26 * ((k * 3) % 8) / 8) for k in range(8)], ir=[('a16', .9), ('39', .4)], rpm=(620, 5000), dry=.28),
     'blitz': dict(head='5 0 0.32 1.6 0.5 0.16 1.0', cyl=[(0, 0, .58), (144, 0, .72), (288, 0, .64), (432, 0, .8), (576, 0, .68)], ir=[('21', .8), ('13', .4)], rpm=(950, 7400), dry=.4),
+    # Group-era five, deeper and rounder than the Blitz, with a big blower
+    'sturm': dict(head='5 0 0.27 2.0 0.62 0.13 0.9', cyl=[(0, 0, .66), (144, 0, .9), (288, 0, .7), (432, 0, .98), (576, 0, .78)], ir=[('16', .7), ('21', .5)], rpm=(850, 6900), dry=.35),
     'zero': dict(head='4 0 0.38 1.1 0.55 0.2 1.1', cyl=[(0, 0, .45), (180, 0, .5), (360, 0, .48), (540, 0, .53)], ir=[('13', .8), ('22', .3)], rpm=(1050, 7800), dry=.45),
+    # Nineties turbo four: smoother than the Kaze, more whistle
+    'tempest': dict(head='4 0 0.35 1.45 0.62 0.14 1.0', cyl=[(0, 0, .6), (180, 0, .82), (360, 0, .64), (540, 0, .88)], ir=[('22', .5), ('21', .6)], rpm=(950, 7600), dry=.4),
     'kaze': dict(head='4 0 0.3 1.8 0.45 0.16 0.95', cyl=[(0, 0, .55), (180, 0, 1.15), (360, 0, .6), (540, 0, 1.25)], ir=[('a16', .7), ('21', .5)], rpm=(900, 7300), dry=.4),
+    # The reward car: a hard, uneven four with short pipes, blower and turbo together
+    'leggenda': dict(head='4 0 0.43 1.0 0.28 0.18 1.5', cyl=[(0, 0, .42), (180, 0, .78), (360, 0, .46), (540, 0, .86)], ir=[('13', .75), ('a14', .5)], rpm=(1000, 8100), dry=.6),
 }
 POINTS = 7
 
@@ -231,7 +241,15 @@ def main():
                 parts.append((f"{'on' if on else 'off'}{i}", 'loop', run_engine(exe, e, r, on, 7 + i * 2 + on)))
         w = encode(f'engine-{car}', parts, 96)
         eng[car] = dict(rpm=pts, on=[w[f'on{i}'] for i in range(POINTS)], off=[w[f'off{i}'] for i in range(POINTS)])
-    if only: return
+    if only:  # new banks go into soundMap.ts on their own lines, everything else stays
+        p = f'{ROOT}/src/fx/soundMap.ts'; s = open(p).read()
+        j = lambda a: '[' + ', '.join(f'[{s}, {l}]' for s, l in a) + ']'
+        for c, b in eng.items():
+            line = f"  {c}: {{ rpm: {b['rpm']}, on: {j(b['on'])}, off: {j(b['off'])} }},\n"
+            i = s.find(f'  {c}: {{ rpm'); e = s.index('\n', i) + 1 if i >= 0 else s.index('};\n\nexport const WORLD')
+            s = s[:i if i >= 0 else e] + line + s[e:]
+        open(p, 'w').write(s)
+        return
     parts = [(k, kind, norm(x, db) if kind == 'loop' else x / np.abs(x).max() * 10 ** (db / 20)) for k, (kind, x, db) in world().items()]
     w = encode('world', parts, 112)
     kinds = {k: kind for k, kind, _ in parts}

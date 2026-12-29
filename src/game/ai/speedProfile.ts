@@ -18,6 +18,8 @@ export interface ProfileOptions {
   gain?: (v: number) => number;
   /** Hardest cornering (g) at a speed, whatever the grip. */
   capG?: (v: number) => number;
+  /** Per-sample x on that (the car's drivetrain on this ground). */
+  capMul?: Float32Array;
   /** Per-sample limit of the brakes (m/s^2). */
   dec?: Float32Array;
 }
@@ -38,7 +40,7 @@ export function speedProfile(curvature: Float32Array, s: Float32Array, n: number
     if (o.gain) {
       // Settles from both sides (grip grows with speed): halve the steps
       for (let pass = 0; pass < 24; pass++) {
-        const m = Math.min(mu(i) * o.gain(x), o.capG ? o.capG(x) : Infinity);
+        const m = Math.min(mu(i) * o.gain(x), o.capG ? o.capG(x) * (o.capMul?.[i] ?? 1) : Infinity);
         x += (Math.min(o.vmax, Math.sqrt((m * o.g) / (k + m * crest))) - x) * 0.6;
       }
     }

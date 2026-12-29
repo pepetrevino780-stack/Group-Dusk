@@ -1,5 +1,6 @@
-// The shots before a race: a glide over the best bit of the track, a fast low run through it, then the grid,
-// ending exactly where the driving camera is. Pure maths on the stage data (no DOM); the app draws it.
+// The shots before a race: the land from above, coming down toward the road where your car is parked; a fast low run
+// through the best part of the route; your car (home/parked.ts holds that camera); then the grid, ending exactly where the
+// driving camera is. Pure maths on the stage data (no DOM); the app draws it.
 import * as THREE from 'three';
 import { CONFIG } from '../config';
 import type { StageData } from '../stage/stageGen';
@@ -13,11 +14,15 @@ export interface FlybyWorld {
   /** Cars on the grid: the front one, the player. */
   front: THREE.Vector3;
   player: THREE.Vector3;
-  /** Shorter and calmer: only the grid. */
+  /** Your car at the map's best sight: metres along the road, where it stands and which way it is looked at. */
+  car: { s: number; at: THREE.Vector3; view: THREE.Vector3 } | null;
+  /** A roof of rock over the whole map: things hang from it down to 9 m over the road. */
+  cave: boolean;
+  /** Shorter and calmer: only your car. */
   calm: boolean;
 }
 
-export type ShotName = 'glide' | 'run' | 'grid';
+export type ShotName = 'wide' | 'run' | 'car' | 'grid';
 
 const ease = (t: number): number => t * t * (3 - 2 * t);
 const _a = new THREE.Vector3();
@@ -58,13 +63,25 @@ export class Flyby {
   readonly totalS: number;
   private readonly w: FlybyWorld;
   private readonly from: number;
+  /** The wide shot: where it starts (index of the sample), and whether it comes toward the car. */
+  private readonly wideAt: number;
+  private readonly toCar: boolean;
+  private readonly roof: boolean;
   private roll = 0;
 
   constructor(w: FlybyWorld) {
     this.w = w;
-    this.shots = w.calm ? [{ name: 'grid', s: F.gridS }] : [{ name: 'glide', s: F.glideS }, { name: 'run', s: F.runS }, { name: 'grid', s: F.gridS }];
+    const car = w.car ? [{ name: 'car', s: F.carS } as const] : [];
+    this.shots = w.calm ? [...car, { name: 'grid', s: F.gridS }] : [{ name: 'wide', s: F.wideS }, { name: 'run', s: F.runS }, ...car, { name: 'grid', s: F.gridS }];
     this.totalS = this.shots.reduce((a, s) => a + s.s, 0);
     this.from = bestStretch(w.data);
+    // Toward the car where there is enough road before it, else over the best part of the track
+    const ds = CONFIG.stage.sampleM;
+    const s = w.car?.s ?? 0;
+    this.toCar = w.car !== null && (w.data.closed || s + F.wideFromM > 5);
+    this.wideAt = this.toCar ? (s + F.wideFromM) / ds : this.from + F.glideFromM / ds;
+    const [a, b] = [this.wideAt * ds - 12, this.wideAt * ds + (this.toCar ? F.wideM : F.glideM) + 14];
+    this.roof = w.data.zones.some((z) => z.kind === 'tunnel' && z.from < b && z.to > a);
   }
 
   get done(): boolean {
@@ -83,68 +100,101 @@ export class Flyby {
     return { name: 'grid', u: 1, k: 0 };
   }
 
+  /** Metres along the road where the lens is, for tunnels and dust. -1: on the grid. */
+  get place(): number {
+    const { name, u } = this.now();
+    const ds = CONFIG.stage.sampleM;
+    if (name === 'wide') return this.wideAt * ds + (1 - (1 - u) ** 1.7) * (this.toCar ? F.wideM : F.glideM);
+    if (name === 'run') return this.from * ds + F.runFromM + u * F.runM;
+    return name === 'car' ? (this.w.car?.s ?? 0) : -1;
+  }
+
   /** 0..1: how fast it feels (for the speed blur). */
   get rush(): number {
     const n = this.now();
     return n.name === 'run' ? Math.min(1, Math.min(n.u, 1 - n.u) * 6) : 0;
   }
 
-  /** `cam` arrives with the driving camera's pose; it leaves with the shot's. Returns the point to light. */
+  /** `cam` arrives with the driving camera's pose; it leaves with the shot's (your car: untouched, its own camera
+   *  looks at it). Returns the point to light. */
   update(dt: number, cam: THREE.PerspectiveCamera, focus: THREE.Vector3): void {
     this.t = Math.min(this.totalS, this.t + dt);
     const { name, u } = this.now();
-    if (name === 'grid') {
-      this.grid(u, cam, focus);
-      return;
-    }
+    if (name === 'grid') this.grid(u, cam, focus);
+    else if (name === 'wide') this.wide(u, cam, focus);
+    else if (name === 'run') this.run(u, dt, cam, focus);
+    else if (this.w.car) focus.copy(this.w.car.at);
+  }
+
+  /** Place over the road, `x` samples from the start (round and round on a circuit). */
+  private road(x: number, up: number, side: number, out: THREE.Vector3): THREE.Vector3 {
     const d = this.w.data;
     const n = d.count;
+    const q = d.closed ? ((x % n) + n) % n : Math.max(0, Math.min(n - 1.001, x));
+    const i = Math.min(n - 1, Math.floor(q));
+    const j = d.closed ? (i + 1) % n : Math.min(n - 1, i + 1);
+    const f = q - i;
+    const p = (k: number): number => (d.pos[i * 3 + k] ?? 0) * (1 - f) + (d.pos[j * 3 + k] ?? 0) * f;
+    return out.set(p(0) + (d.right[i * 3] ?? 0) * side, p(1) + up, p(2) + (d.right[i * 3 + 2] ?? 0) * side);
+  }
+
+  /** From high above the road down toward it, slower and slower, eyes on the car and what stands behind it. */
+  private wide(u: number, cam: THREE.PerspectiveCamera, focus: THREE.Vector3): void {
     const ds = CONFIG.stage.sampleM;
-    const glide = name === 'glide';
-    const go = glide ? F.glideFromM + u * F.glideM : F.runFromM + u * F.runM;
-    const at = (m: number, up: number, side: number, out: THREE.Vector3): THREE.Vector3 => {
-      const x = Math.max(0, Math.min(n - 1.001, this.from + m / ds));
-      const i = Math.floor(x);
-      const f = x - i;
-      const p = (k: number): number => (d.pos[i * 3 + k] ?? 0) * (1 - f) + (d.pos[(i + 1) * 3 + k] ?? 0) * f;
-      out.set(p(0) + (d.right[i * 3] ?? 0) * side, p(1) + up, p(2) + (d.right[i * 3 + 2] ?? 0) * side);
-      return out;
-    };
+    const k = 1 - (1 - u) ** 1.7;
+    const x = this.wideAt + (k * (this.toCar ? F.wideM : F.glideM)) / ds;
+    const [hi, lo] = this.roof ? F.wideTunnel : this.w.cave ? F.wideCave : F.wideOpen;
+    const up = hi + (lo - hi) * ease(u);
     // The lens wanders over the road, never past its edges: nothing grows there.
-    if (glide) at(go, F.glideHigh + (F.glideLow - F.glideHigh) * ease(u), Math.sin(u * 2.2) * 2.5, _a);
-    else at(go, F.runUp + Math.sin(u * 7) * 0.25, Math.sin(u * 5) * 1.2, _a);
-    this.smooth(go, glide, at, _a);
-    _a.y = Math.max(_a.y, this.w.ground(_a.x, _a.z) + (glide ? 3 : F.runUp * 0.7));
-    at(go + (glide ? F.glideLookM : F.runLookM), glide ? 0.5 : 1, 0, _b);
+    this.road(x, up, Math.sin(u * 2.2) * (this.roof ? 0.8 : 2.5), _a);
+    this.smooth(x, this.roof ? 5 : 14, _a);
+    _a.y = Math.max(_a.y, this.w.ground(_a.x, _a.z) + (this.roof ? 1.2 : 3));
+    const car = this.w.car;
+    if (this.toCar && car && !this.roof) _b.copy(car.at).addScaledVector(car.view, F.wideLookM).setY(car.at.y + 5 - 3 * u);
+    else this.road(x + (this.roof ? 34 : F.glideLookM) / ds, this.roof ? 1.4 : 0.5, 0, _b);
     cam.position.copy(_a);
     _m.lookAt(_a, _b, UP);
     cam.quaternion.setFromRotationMatrix(_m);
-    if (!glide) {
-      // Bank into the bends like a drone.
-      const h = (m: number): number => {
-        const i = Math.max(0, Math.min(n - 1, Math.round(this.from + m / ds)));
-        return Math.atan2(-(d.tan[i * 3 + 2] ?? 0), d.tan[i * 3] ?? 1);
-      };
-      const turn = h(go + 45) - h(go);
-      const want = Math.max(-F.bankMax, Math.min(F.bankMax, Math.atan2(Math.sin(turn), Math.cos(turn)) * F.bank));
-      this.roll += (want - this.roll) * Math.min(1, dt * 5);
-      cam.rotateZ(this.roll);
-    } else this.roll = 0;
-    this.lens(cam, glide ? 52 : 82);
+    this.roll = 0;
+    this.lens(cam, this.roof ? 62 : 50);
+    focus.copy(this.toCar && car ? car.at : _b);
+  }
+
+  /** Low and fast through the best part of the route, banking into the bends like a drone. */
+  private run(u: number, dt: number, cam: THREE.PerspectiveCamera, focus: THREE.Vector3): void {
+    const d = this.w.data;
+    const n = d.count;
+    const ds = CONFIG.stage.sampleM;
+    const go = F.runFromM + u * F.runM;
+    const x = this.from + go / ds;
+    this.road(x, F.runUp + Math.sin(u * 7) * 0.25, Math.sin(u * 5) * 1.2, _a);
+    this.smooth(x, 7, _a);
+    _a.y = Math.max(_a.y, this.w.ground(_a.x, _a.z) + F.runUp * 0.7);
+    this.road(x + F.runLookM / ds, 1, 0, _b);
+    cam.position.copy(_a);
+    _m.lookAt(_a, _b, UP);
+    cam.quaternion.setFromRotationMatrix(_m);
+    const h = (m: number): number => {
+      const i = Math.max(0, Math.min(n - 1, Math.round(this.from + m / ds)));
+      return Math.atan2(-(d.tan[i * 3 + 2] ?? 0), d.tan[i * 3] ?? 1);
+    };
+    const turn = h(go + 45) - h(go);
+    const want = Math.max(-F.bankMax, Math.min(F.bankMax, Math.atan2(Math.sin(turn), Math.cos(turn)) * F.bank));
+    this.roll += (want - this.roll) * Math.min(1, dt * 5);
+    cam.rotateZ(this.roll);
+    this.lens(cam, 82);
     focus.copy(_b);
   }
 
   /** Cuts the corners of the sampled line a little, so the camera glides instead of following every bend. */
-  private smooth(go: number, glide: boolean, at: (m: number, up: number, side: number, out: THREE.Vector3) => THREE.Vector3, p: THREE.Vector3): void {
+  private smooth(at: number, r: number, p: THREE.Vector3): void {
     const y = p.y;
-    const r = glide ? 14 : 7;
-    const q = _b;
     let x = p.x;
     let z = p.z;
     for (const m of [-r, r]) {
-      at(go + m, 0, 0, q);
-      x += q.x;
-      z += q.z;
+      this.road(at + m / CONFIG.stage.sampleM, 0, 0, _b);
+      x += _b.x;
+      z += _b.z;
     }
     p.set(x / 3, y, z / 3);
   }

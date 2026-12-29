@@ -1,12 +1,16 @@
 // Shared types (CLAUDE.md section 5). Keep this file free of runtime imports.
 
-export type CarId = 'comet' | 'vagn' | 'lucciola' | 'mule' | 'ferro' | 'blitz' | 'zero' | 'kaze';
+export type CarId = 'comet' | 'vagn' | 'lucciola' | 'mule' | 'spectra' | 'ferro' | 'titan' | 'blitz' | 'sturm' | 'zero' | 'tempest' | 'kaze' | 'leggenda';
 export type PartId = 'engine' | 'turbo' | 'suspension' | 'tyres' | 'brakes' | 'chassis';
 export type Surface = 'gravel' | 'tarmac' | 'snow';
 export type TyreType = Surface;
 /** What the wheels are really on. Tyres only know the three kinds in Surface; each of these belongs to one. */
 export type Ground = 'tarmac' | 'gravel' | 'loose' | 'dirt' | 'sand' | 'mud' | 'snow' | 'ice';
-export type Biome = 'forest' | 'desert' | 'snow';
+/** The first three lands. Small things (dust, verges, sounds, bridges) of the other lands follow one of them. */
+export type OldLand = 'forest' | 'desert' | 'snow';
+export type Biome = OldLand | 'city' | 'tunnel' | 'coast' | 'volcano' | 'savanna';
+/** How strong the Career rivals' cars are against the player's own. */
+export type Difficulty = 'easy' | 'normal' | 'hard';
 export type Medal = 'none' | 'bronze' | 'silver' | 'gold' | 'author';
 export type CameraMode = 'chase' | 'incar' | 'bumper';
 export type DamagePart = 'hood' | 'doorL' | 'doorR' | 'bumperF' | 'bumperR';
@@ -40,7 +44,16 @@ export interface CarSetup {
   tyre: TyreType;
   look: CarLook;
   /** A rival: this body, but the numbers of the player's car (its model and upgrades) x `level`. */
-  like?: { carId: CarId; upgrades: UpgradeLevels; chassisChoice: ChassisChoice; level: number };
+  like?: { carId: CarId; upgrades: UpgradeLevels; chassisChoice: ChassisChoice; level: number; tune?: CarTune };
+}
+
+/** What a rival's car is good and bad at, as multipliers around 1 (on top of `level`). */
+export interface CarTune {
+  accel: number;
+  top: number;
+  handling: number;
+  brakes: number;
+  traction: number;
 }
 
 export type KitSlot = 'flares' | 'front' | 'skirts' | 'rear' | 'wing' | 'hood' | 'lights' | 'roof';
@@ -50,7 +63,7 @@ export type CarKit = Partial<Record<KitSlot, string>>;
 export interface CarLook {
   primary: string; // '#rrggbb'
   secondary: string; // '#rrggbb'
-  finish: 'gloss' | 'matte' | 'metallic' | 'pearl' | 'chrome';
+  finish: 'gloss' | 'matte' | 'metallic' | 'pearl' | 'chrome' | 'flip';
   rimId: string;
   rimColor: string;
   rimScale: 0.95 | 1 | 1.05;
@@ -81,9 +94,14 @@ export interface PaceNote {
   extras: PaceExtra[];
 }
 
-export const CAR_IDS: readonly CarId[] = ['comet', 'vagn', 'lucciola', 'mule', 'ferro', 'blitz', 'zero', 'kaze'];
+/** The cars on sale, cheapest first. Rivals drive them too. */
+export const CAR_IDS: readonly CarId[] = ['comet', 'vagn', 'lucciola', 'mule', 'spectra', 'ferro', 'titan', 'blitz', 'sturm', 'zero', 'tempest', 'kaze'];
+/** Never sold: the reward for winning the whole Career on Hard. */
+export const SECRET_CAR: CarId = 'leggenda';
+export const ALL_CARS: readonly CarId[] = [...CAR_IDS, SECRET_CAR];
 export const PART_IDS: readonly PartId[] = ['engine', 'turbo', 'suspension', 'tyres', 'brakes', 'chassis'];
 export const SURFACES: readonly Surface[] = ['gravel', 'tarmac', 'snow'];
 export const DAMAGE_PARTS: readonly DamagePart[] = ['hood', 'doorL', 'doorR', 'bumperF', 'bumperR'];
+export const DIFFICULTIES: readonly Difficulty[] = ['easy', 'normal', 'hard'];
 export const MEDALS: readonly Medal[] = ['none', 'bronze', 'silver', 'gold', 'author'];
 export const CAMERA_MODES: readonly CameraMode[] = ['chase', 'incar', 'bumper'];

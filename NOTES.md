@@ -871,7 +871,7 @@ rays use membership CAR / filter WORLD.
 ### Body shop, damage view, catch-up, coins (2026-12-23, requested by the owner)
 - **Body kit** (`car/kit.ts`): 8 slots of bolt-on parts, sold as shop items (category `body`), saved in
   `CarLook.kit`. Looks only, no colliders. The Comet is now plain (no spots, no lip) so there is
-  something to build on. Garage: first press previews, second press buys. Rivals wear random parts.
+  something to build on. Garage: a press previews, the fixed button buys (see "Buying"). Rivals wear random parts.
 - **Damage view** (HUD, bottom left; top left on phones): part colours + what the damage costs.
 - **Catch-up** (`CONFIG.catchUp`, `mods.catchUp`): any car behind the leader, player or rival, gets up
   to +30% engine, +10% top speed and faster nitro refill. No car is ever moved. Rivals in front slow
@@ -990,7 +990,7 @@ rays use membership CAR / filter WORLD.
 
 ## Loading screens, podium, mystery box (25 Dec, night)
 
-- **Loading** (`game/intro.ts`): DRIVE -> `ui/loadingScreen.ts` (drawn dusk strips moved by CSS, so they glide while the track
+- **Loading** (first version; replaced on 28 Dec, see "Before the race"; `game/intro.ts`): DRIVE -> `ui/loadingScreen.ts` (drawn dusk strips moved by CSS, so they glide while the track
   is built; the player's own car from `render/carShot.ts`; a tip from `game/tips.ts`) -> opening shots (`camera/flyby.ts`: glide
   over the best stretch, fast low run, grid, into the driving camera). Any key, tap or pad button goes to the countdown; the race
   is held with `RaceState.hold`. Not on retries, in the tutorial or on test drives. Settings > OPENING SHOTS.
@@ -1132,12 +1132,145 @@ Brief: more angle, tighter hairpins, speed kept, no surprise reverse, smooth rec
 - Physics version 8: older ghosts show as legacy; times, medals and saves stay.
 - Tests A-K of the brief: `tests/slide.test.ts`. SPORT handling still has no held slide; it got the reverse fix.
 
-## The slipstream you can see (27 Dec; requested by the owner)
+## The slipstream and the catch-up boost you can see (27 Dec; requested by the owner, second version the same evening)
 
-The tow itself is unchanged (`CONFIG.draft`: 3.5-34 m behind a car, within 2 m of its line, full after 0.6 s). What is new is how it shows (`fx/slipstream.ts`, `CONFIG.draftFx`):
-- Ribbons of air stream off the car ahead along a curve between the two cars. Faint and short while a car is only within reach (46 m, 6.5 m to the side), so the player sees where to tuck in; with the tow they grow stronger, faster and close around his car.
-- Pulling out with 60% tow or more bursts them open once, with a whoosh. The speed streaks turn cyan with the tow.
-- The display has a meter under SLIPSTREAM; it glows at full tow. CATCH-UP BOOST moved up so the two no longer overlap.
-- `pack.findTow` picks the car (same rule as `inTow` for the rivals, tested against it); in a pack the effect stays with one car for 0.3 s before it changes over.
-- One draw call, curve in the vertex shader. "Reduce motion": fainter, slower, no burst. Not shown in the replay, after the finish or before the start.
-- Tests: `tests/slipstream.test.ts`.
+Looks, camera and sound only: the tow (`CONFIG.draft`, `mods.draft`) and the boost (`CONFIG.catchUp`, `mods.catchUp`) are unchanged. `fx/slipstream.ts`, `CONFIG.draftFx`.
+- The first version looked like electricity (short, bright, wobbling ribbons). Now: long streamlines (a fine thread in a soft edge), wide faint veils and motes. They leave the outline of the car ahead, narrow into a stream, part at the player's nose, run along his flanks and close behind the bumper. Hardly any cross his roof or rear window.
+- Stages (`fx.stage`): detect (within 46 m and 6.5 m to the side) -> build -> active -> exit. `fx.show` follows the tow at a limited rate and is never above it while building; on the way out the source dries up first and the last air flows past the car. Largest change of any strength per frame: 0.06 (test and three whole races).
+- The stream follows both cars and the bend the player drives (sideways acceleration / v^2). Air speed is a share of the car's speed. Farther away = fainter.
+- In a pack it stays with one car for 0.3 s, then the source glides over to the next one instead of jumping.
+- Catch-up boost: `update()` returns true when it comes on after at least 2.5 s without one (it flickers round its threshold otherwise). Then for 1.5 s: a wave of brighter air runs over the car from nose to tail, all air moves 34 m/s faster, speed streaks turn cyan, the words CATCH-UP BOOST beat once, FOV +4.5 degrees, a fine shake, and a rising rush of air (`AudioEngine.catchUp`). While the boost lasts a faint trace stays.
+- Pulling out of a full tow no longer bursts: the burst now always means the boost.
+- Sound: loop `air` = the wind recording played slower with a flutter, up with the tow, while the normal wind goes quiet.
+- Seen against snow it is deeper and covers more, at night it only adds light (`setScene`).
+- One draw call, about 5,000 vertices, nothing allocated per frame. Tools: `/home/claude/airpics.cjs`. Tests: `tests/slipstream.test.ts`.
+
+## Career: difficulties, wins, liveries, secret car (27 Dec, night; requested by the owner)
+
+- **Difficulty** (`game/difficulty.ts`, `CONFIG.difficulty`): every rival's car is the player's own (model and upgrades) times a level: Easy 0.95–0.98, Normal 0.97–1.03, Hard 1.05–1.10 (mean of acceleration, top speed, handling, brakes, traction). On top each has a strong and a weak side (accel, speed, corners, grip, allround; sum 0). Less of the difference goes into top speed (`topShare`), or flat-out races could not be won. The field is made while the race loads and never changes; the old hidden "form" and, in Career, the rubber band are gone. The catch-up boost stays, for everybody.
+- **Pace** per race comes from `game/paceTable.ts`, written by `npm run probe -- balance`: it sets the drivers so that the best of them finishes in `target` × author time (Easy 1.13, Normal 1.04, Hard 0.99). Run it after a track or the driving changes. `npm run probe -- beat` lets a stand-in driver of a given skill race the real grids.
+- **Wins** (`game/career.ts`, pure): only first place counts, kept per difficulty. Every reward has an id (`hard:<race>`, `milestone:<n>`, `livery:<land>`, `land-hard:<land>`, `legend`) and is handed over once (`save.career.claimed`). `settleRewards()` gives what is due; it also runs in the menu, so old saves get theirs. Their coins stand apart from the race's, so the 2× ad never doubles them.
+- **Liveries** (`car/liveries.ts`): six designs per land, drawn by code. Finishing a land gives one by chance, winning it all on Hard a second one; the draw is stored and never repeated. No design left: coins.
+- **Secret car** `leggenda` (Vesper Leggenda): `SECRET_CAR`, not in `CAR_IDS` (the cars on sale, also used for rivals and dailies) but in `ALL_CARS`. Owned only while `claimed` holds `legend`; a save that merely lists it is corrected. New races added later do not take it away.
+- **Podium**: bronze, silver or gold by difficulty (`CONFIG.podium.levels`): frame, sign over the winner, step frames, beams, confetti, victory banner; Hard adds black-and-gold steps, laurels, a sunburst and gold fountains.
+- **Screens**: `ui/career.ts` (lands, overview, difficulty picker, secret car), `ui/cups.ts` (E/N/H cups; medals are for times, cups for winning), `ui/reveal.ts` + `ui/revealScene.ts` (unlocks, after the podium or on the way into the menu; `career.unseen`).
+- The private test page (`groupDuskAllOpen`) has two extra buttons in the garage: the unlock scene and a test drive of the secret car. Neither gives it.
+
+## The world: 8 lands, 80 maps (27-28 Dec; requested by the owner)
+
+- **One entry per map** in `src/stage/maps/<land>.ts` (`MapDef`: name, stars, road, laps, width, ground, weather, night, scene). Nothing is built from it before the map is driven; `stages.ts` turns it into `StageParams` and compiles the road when first asked. Length and author time: `maps/table.ts` (`npm run probe -- table`), rival pace: `game/paceTable.ts` (`balance`), side paths: `sideRoadTable.ts` (`sideroads`; six maps have no room for one), picture: `src/assets/maps/<id>.webp`.
+- **Roads** are written leg by leg (`course.ts`) and fitted so they never come near themselves (`npm run probe -- fit`): `maps/roads*.ts`.
+- **Three sizes of scenery**: `scene.marks` (landmarks, placed where the driver looks at them, sight lines kept free by `glades()`), `scene.along` (groups beside parts of the road, `wayside.ts`) with `scene.over` (arches, bridges), and plants (`flora.ts`). Parts of the road that are not named in `along` stay wild on purpose.
+- **Lands**: `stage/biomes.ts` (names, colours, tier) and one branch each in `landColor.ts`, `flora.ts`, `CONFIG.sky`, `CONFIG.ambience`, `CONFIG.stageLook.roadOf`, `CONFIG.groundFx`, `ui/loadingArt.ts`, `car/liveriesLands.ts`.
+- **City** (`towers.ts`): blocks along the road, instanced, windows in the shader. **Tunnels** (`cave.ts`): a roof mesh over the whole land, things hanging from it, lamp light baked into the colours (`lightBake.ts`). **Coast** (`land.ts` `SeaSpec`): one water sheet, the land falls to it on one side (or all round an island), deep or shallow; the verge on that side lies up to 3.2 m lower so the water is seen from the car. **Volcano**: the same sea as a river with a far bank, a crater lake or an open side, filled with lava; the great mountain is on the horizon (`render/backdrop.ts`, `skyline: 'volcano'`, `peakAt`). **Savanna**: round huts and mud houses in the villages (`models/hot.ts`).
+- **New weather** `ashfall` (volcano): grey flakes and haze; grip like fog.
+- **Opening maps**: the first map of a land by medals or by finishing the land before; then each map when the one two places before it is finished. Whatever was open or finished before stays open.
+- All old maps keep their ids, roads and times (`LAYOUT_VERSION` 4).
+- Tests: `tests/maps.test.ts` (ten per land, own names, own roads, tables, pictures), `tests/scenery.test.ts` runs over all 80.
+
+## Four new cars and real drivetrains (28 Dec; requested by the owner)
+- **Falken Sturm** (AWD), **Kessler Tempest** (AWD), **Vesper Spectra** (RWD), **Calloway Titan** (4WD, the first
+  with that drive). For sale between the Mule and the Kaze (2,900 to 7,000), so prices still rise along the list.
+  The secret car is not one of them and was not touched.
+- **One set of physics, one table.** `CONFIG.drives` holds what each kind of drive does (front share, traction,
+  rear hold lost to the gas, nose, power slide); the old hard-coded FWD/RWD/AWD numbers in `vehicle.ts` moved there
+  unchanged. `CONFIG.feel` is the neutral handling and a car overrides it in `cars.<id>.feel` (types and meaning:
+  `DriveTune` in `carDefs.ts`). New behaviour comes only from these, so a car without `feel` drives as before.
+  - AWD Sturm: `lift` < 0 pushes wide when it is turned in fast without gas; strong traction and exits.
+  - RWD Spectra: `hang` carries the tail out on the gas (angle follows pedal and wheel, comes back when either is let
+    go; `easy.hang`), little traction (`spin`), low `align`/`settle`. No spin-outs with Easy handling.
+  - 4WD Titan: `heftS` = the turn follows the wheel a moment later and runs on as long (0.07 s: at 0.2 s nobody could
+    drive it with keys, tests/helpers/keyboard.ts); `transfer` moves grip between
+    the axles, `gasS` = the pedal takes a moment, `soft` = sand, mud and water hardly slow it.
+  - `ground` / `capOn` = grip and hardest cornering per kind of ground: that is what "at home on snow" means.
+- **Abilities** are in `perk` (`loose`, `steady`, `nitroRise`, `surge`, `flow`; `carDefs.ts` Perk). They work in Easy
+  and Sport and for rivals.
+- **The nine cars before them are bit for bit the same.** `tests/helpers/oldCars.json` was recorded before the change
+  (11 s of driving on 5 grounds in both handlings, and all model points); `tests/newCars.test.ts` compares. After a
+  wanted change: `OUT=tests/helpers/oldCars.json npm run probe -- oldcars`.
+- **Wheels per car** (`cars.<id>.wheels`, default `CONFIG.wheels`): tyre radius and width, opening, lift, rim share.
+  `wheelRoom()` gives the model builder the hub and arch, `rideHeight()` the height for rivals placed by hand.
+- **Rivals** in the new cars keep the drivetrain, handling and ability of the car they sit in (`defFor`), with the
+  engine, weight, tyres and brakes of the player as before. Rivals in the first nine cars still copy the player's
+  drive. Slides: a car that stays shallow enters slower; the Titan is not slid at all; no Titan on asphalt races.
+- **Stat bars** moved to `carStats.ts` and are scaled by the first eight cars, so theirs did not move.
+- Tools: `probe -- drives` (same moves on every ground), `probe -- tour` (every car over 16 races, same driver),
+  `probe -- npc` (a rival in every body), `probe -- grounds` (what the roads of each land are made of).
+- Models: `carExtras.ts` (own wings, lamp pods, hood vents, the truck's armour and bed). Original designs; the
+  owner's pictures were a direction, not a template.
+- "Falken" is also a real tyre brand that is active in motorsport. The owner chose the name; tell him before launch.
+
+## Main menu: your car on the next race's road (28 Dec; requested by the owner, with a reference picture)
+
+- **Picture** (`src/home/homeView.ts`, `CONFIG.homeView`): the stage behind the menu is always the next race's
+  (`app.nextPlan()`), with its own sky, weather, plants, water and signs, and the player's real car (`CarVisual`
+  with his paint and parts) parked on the road. One composition for every map: the lens is worked out from the part
+  of the window the panels leave free (`setHomeArea`), so the car is as big and stands in the same place in every
+  window. The car breathes, turns its front wheels and blips the throttle; dust in the colour of the ground, lit by
+  the scene; the camera drifts 0.3 m. "Reduce motion" stops all of it.
+- **Light**: the sun disc is put into the picture, the light on the car comes from beside the camera (not from the
+  disc), reflections are 1.5x stronger, and in the dark the headlight lamp lights the car instead. All of that is
+  put back when a race starts (`dispose()`).
+- **Where it stands** (`src/home/spots.ts`): one place per Career map. `npm run probe -- homeSpots` proposes places
+  with a landmark beside the panels (TOP=3, STAGES=...); all 80 were then chosen by eye. `tests/home.test.ts`: open,
+  level road and nothing between car and camera. **A map whose road changes needs a new place.**
+- **Changing maps**: `syncHome()` in `app.ts`. The menu is there at once; the next map is built behind a dusk curtain
+  (`home/curtain.ts`) and START RACE may be pressed meanwhile (`loadStage` builds one map at a time and gives up one
+  that is no longer wanted). The race then starts on the map that is loaded already.
+- **Page** (`ui/home.ts`, `ui/home.css`, `ui/icons.ts`): everything is read from the save when it opens. There is no
+  career level in the game, so the panel shows the Career percentage of the Career screen, medals and achievements.
+  "Next reward" is `nextReward()` in `game/career.ts`: whichever of milestone, land livery, land on Hard and secret
+  car takes the fewest more races. Phones, small frames and high windows have their own arrangement.
+- **Moved, nothing removed**: today's goals are a small panel that opens the mystery box, and in full on the Daily
+  Challenge screen; the Challenge ladder is on the Rivals screen; cars owned and secrets found are in the Career
+  overview; the next achievement is on the Achievements screen (which the Career panel opens).
+
+## The people: podium figures and portraits (28 Dec, night; requested by the owner, two reference pictures for proportions)
+- **One identity per character** (`people/identity.ts`): skin, hair, face, suit, body shape, sponsors. The flat portrait
+  (`people/portraits.ts`, 160 x 180 SVG, four moods) and the 3D figure (`people/figure.ts`) are both drawn from it, so they are
+  the same person; `tests/podium.test.ts` checks it. **A new rival** = `RIVALS` in `game/grudge.ts` + an entry in `IDENTITY` +
+  a head in `people/heads.ts` + a drawing in `portraits.ts` + three acts in `podium/acts.ts`; the types name what is missing.
+- **Figures** are cut in code (`sculpt.ts`: rings, locks, curls, bars; `body.ts`: suit, gloves with fingers, knee pads,
+  boots; `letters.ts`: the made-up sponsors OKTRA, NOVALUBE, KITE and the start number as strokes): 4,000-6,000 triangles, one
+  skinned mesh with 45 bones and one material (roughness and metal per vertex), so one draw call each. A podium went from
+  153-312 to 75-99 draw calls. Six mouths, two brows, eyes that blink and look; `live()` adds breath, weight, hair swing.
+- Elbows and knees have a half bone that turns half the bend: sleeves keep their thickness.
+- **Acts**: arms are [out, forward, roll, elbow, palm, grip, index]; `both` brings the left hand to the cup (`Figure.reach`),
+  `Figure.grasp` turns the wrist so that the cup stands upright. Not everything moves at once (`LATE` in acts.ts) and poses
+  settle. First always holds the cup (Juno sprays with the left), second raises a fist or waves, third is the loudest;
+  Roxy cocky, Silas exact, Wren short sharp moves, Juno dances, Greta small and meant. Lines unchanged. Wren is a he.
+- Podium system, camera, steps, wall, cups, confetti, captions: untouched.
+- Rival colours come from the portraits: Greta wears purple now (was crimson), as in her brief.
+
+## Before the race: loading screen and film (28 Dec, night; requested by the owner)
+- `game/intro.ts` (`RaceIntro`) + `ui/loadingScreen.ts` / `loading.css` / `loadIcons.ts` + `camera/flyby.ts` + `home/parked.ts`.
+- From the menu the next race's road is already there with the car on it: it stays while the race is put together
+  (`live`). Other maps: their own picture (`assets/maps`) with the car in front, races of the day the drawn land.
+- When everything is built a wipe hides the change and the **film** runs on the real track: `wide` (from 28 m down toward
+  the parked car, eyes on the map's landmark; 8.4 m in caves, 3 m in tunnels) -> `run` (best stretch) -> `car` (the player's car
+  at `home/spots.ts`, light and camera of the menu picture, in the space the panels leave) -> `grid` -> driving camera. 7.6 s; a
+  key, tap or pad button skips it, `settings.intro` switches it off, reduced motion shows only `car` and `grid`. No minimum
+  time any more: the old drawn screen stayed at least 1.5 s.
+- `ParkedCar` was split out of `HomeView`: the menu hands its car over (`release()`), else the film builds one.
+- `session.drawFilm`: rain, snow and lamps follow the film's camera; `showGrid(false)` hides the grid until its shot.
+- Progress is real: `game/loadSteps.ts` names the step that is running and how much of the work is done when it begins.
+- All words come from the race: land, weather, night, surface, km, laps, contracts, rivals with mood, heat meter (-3..5) and
+  the line they would say (`lineBefore`), car, number, drivetrain. Temperature is not in the game, so it is not shown.
+- The secret car's hint is a card of its own on Career races on Hard until the car is found (`SECRET_HINT`); it left the tips.
+- Checked: wide and car shots of all 80 maps by eye; `intro.test.ts` flies wide, run and grid on all 80 (road, hills, trees,
+  cave roofs).
+
+## Unlock scene from the garage, lighter slipstream (29 Dec; reported by the owner)
+- `App.render` drew the garage turntable before `menuScene`, so an unlock (or a mystery box) opened over the garage never moved
+  on: no texts, no buttons, no way out. `menuScene` comes first now. The page and the race HUD under an unlock are hidden
+  (`career.css`). On the test page DRIVE IT starts the test drive of the secret car; nothing is given.
+- `CONFIG.draftFx.solid` (0.48): how solid all of the slipstream's and the boost's air is; 1 = the version before.
+
+## Buying: one fixed button (29 Dec)
+
+- `src/ui/buyBar.ts` / `buyBar.css`: the bar in the bottom right corner of every garage and shop page. It is the only place that spends coins (the forced nitro page after the first races keeps its own button). Lists only pick: `bar.offer(el, offer)` makes a press on `el` show the thing on the car and fill the bar.
+- The BUY button has one size and one place, whatever is picked; ad and test drive buttons stand in a row above it.
+- Guards: deaf for 350 ms after a pick, counted from the picture that shows it; "BOUGHT" for 0.9 s after a purchase, so a double press never buys two levels; a held key counts once.
+- The pick survives a rebuilt page (`picked`), and is dropped when something owned is fitted (`unpick`, `clear`).
+- `onWalk` (dom.ts) instead of `focus`: previews follow keys and gamepad, but a press changes nothing before its click, otherwise the list moves under the finger.
+- Banner on these pages: a flat strip at the top right, never next to BUY. Small landscape phones keep the list to half the width, narrow windows show the car under the list (`garage.tall`).

@@ -27,6 +27,10 @@ export interface Land {
   /** Walls that rise beside the road from this far beyond its edge. */
   wallM: number;
   wallAtM: number;
+  /** Walls all round, whatever way the land would open (caves). */
+  closed?: boolean;
+  /** Beyond the limit the ground falls away this deep (m); the walls stand on the far side. */
+  pitM?: number;
 }
 
 export interface Lake {
@@ -45,6 +49,83 @@ export interface River {
   z: number[];
   y: number[];
   half: number[];
+}
+
+/** Open water on one side of the whole map. */
+export interface SeaSpec {
+  /** Which way it lies (degrees: 0 = +X, 90 = +Z). None: only the sheet, whatever is lower than it is under it. */
+  dir?: number;
+  /** An island: water on every side of a lap. */
+  round?: boolean;
+  /** The other way round: a lake inside a lap (a crater). */
+  inside?: boolean;
+  /** A wide river: land again after this much water (m). */
+  width?: number;
+  /** Its level below the lowest point of the road (m). */
+  below: number;
+  /** The land ends this far beyond the road edge (m) ... */
+  at: number;
+  /** ... and goes down over this many metres: 7 a cliff, 40 a beach. */
+  slope: number;
+  /** Share of the horizon with islands (0..1). */
+  islands?: number;
+}
+
+export interface Sea extends SeaSpec {
+  y: number;
+  dx: number;
+  dz: number;
+  /** Middle of the island. */
+  cx: number;
+  cz: number;
+  /** The road of a lap, every few metres. */
+  lap: ReadonlyArray<readonly [number, number]>;
+}
+
+export const hasShore = (o: SeaSpec): boolean => o.dir !== undefined || o.round === true || o.inside === true;
+
+export function makeSea(o: SeaSpec, lowest: number, cx = 0, cz = 0, lap: Sea['lap'] = []): Sea {
+  const a = ((o.dir ?? 0) * Math.PI) / 180;
+  return { ...o, y: lowest - o.below, dx: Math.cos(a), dz: Math.sin(a), cx, cz, lap };
+}
+
+/** 0 inland .. 1 out on the water side of every road. (ox, oz): direction away from the road. */
+export function seaward(o: Sea, x: number, z: number, ox: number, oz: number, open: number): number {
+  if (!hasShore(o)) return 0;
+  if (o.inside) {
+    let within = false;
+    for (let i = 0, j = o.lap.length - 1; i < o.lap.length; j = i++) {
+      const [ax, az] = o.lap[i] ?? [0, 0];
+      const [bx, bz] = o.lap[j] ?? [0, 0];
+      if (az > z !== bz > z && x < ((bx - ax) * (z - az)) / (bz - az) + ax) within = !within;
+    }
+    return within ? 1 : 0;
+  }
+  const n = Math.hypot(x - o.cx, z - o.cz) || 1;
+  const d = o.round ? (ox * (x - o.cx) + oz * (z - o.cz)) / n : ox * o.dx + oz * o.dz;
+  return o.width ? smoothstep(-0.18, 0.2, d) * smoothstep(0.2, 0.44, open) : smoothstep(0.02, 0.42, d) * smoothstep(0.42, 0.72, open);
+}
+
+/** How much lower the ground beside the road lies on the side of the water. */
+const verge = (o: Sea, h: number, e: number): number => Math.min(3.2, Math.max(0, (h - o.y - 0.9) * 0.55)) * smoothstep(3, 13, e);
+
+/** Height of the ground once the sea has taken its share. */
+export function shoreAt(o: Sea, seed: number, x: number, z: number, h: number, e: number, s: number, from: number): number {
+  if (!hasShore(o)) return h;
+  // Inland the ground stays dry
+  const dry = Math.max(h, o.y + 1.6 + Math.min(3, Math.max(0, e - from) * 0.05));
+  if (s <= 0) return dry;
+  const edge = Math.max(from + 1, o.at + 13 * valueNoise2(x / 46, z / 46, seed + 311) + 6 * valueNoise2(x / 17, z / 17, seed + 313));
+  const k = smoothstep(edge, edge + o.slope, e) * (o.width ? 1 - smoothstep(edge + o.width, edge + o.width + o.slope * 1.6, e) : 1);
+  // Hills stop at the coast: the view goes out over the water
+  const low = Math.min(dry, o.y + Math.max(1.6, o.below * 0.8) + (o.below > 6 ? 4 : 1.2) * valueNoise2(x / 60, z / 60, seed + 315));
+  let y = dry + (low - dry) * s * smoothstep(from, edge, e) * (o.width ? 1 - smoothstep(edge + o.width, edge + o.width + 40, e) : 1);
+  y += (o.y - 5 - y) * k * s;
+  if (o.islands) {
+    const n = 0.5 + 0.5 * fbm2(x / 150, z / 150, seed + 317, 2, 0.5);
+    y += 34 * smoothstep(1 - 0.5 * o.islands, 1.02 - 0.24 * o.islands, n) * smoothstep(120, 210, e) * s;
+  }
+  return y;
 }
 
 /** Flat ground somebody made for a building or a landmark. */
@@ -67,6 +148,9 @@ export class LandBase {
   h = 0;
   open = 1;
   dist = 0;
+  /** Direction away from the road (unit length where there is one). */
+  outX = 0;
+  outZ = 0;
 
   constructor(d: StageData) {
     const step = Math.max(1, Math.round(CONFIG.terrain.baseSampleStepM / CONFIG.stage.sampleM));
@@ -101,6 +185,9 @@ export class LandBase {
     }
     this.h = sy / sw;
     this.open = Math.hypot(ux, uz) / uw;
+    const n = Math.hypot(ux, uz) || 1;
+    this.outX = -ux / n;
+    this.outZ = -uz / n;
     // The samples stand 24 m apart: on average the road is a little nearer than the nearest one
     this.dist = Math.max(0, Math.sqrt(Math.max(0, best - 48)) - this.half);
   }
@@ -130,31 +217,41 @@ export function landLift(L: Land, seed: number, x: number, z: number, e: number,
   }
   if (L.wallM > 0) {
     const w = L.wallAtM + 9 * valueNoise2(x / 34, z / 34, s + 13);
-    h += L.wallM * (0.72 + 0.28 * valueNoise2(x / 80, z / 80, s + 15)) * smoothstep(w, w + 13, e) * smoothstep(0.32, 0.55, open) * (0.25 + 0.75 * smoothstep(0.3, 0.6, gap));
+    h += L.wallM * (0.72 + 0.28 * valueNoise2(x / 80, z / 80, s + 15)) * smoothstep(w, w + 13, e) * (L.closed ? 1 : smoothstep(0.32, 0.55, open) * (0.25 + 0.75 * smoothstep(0.3, 0.6, gap)));
   }
   if (L.steps > 0 && L.stepM > 0) {
     const q = h / L.stepM + 0.18 * valueNoise2(x / 27, z / 27, s + 17);
     const f = q - Math.floor(q);
     h += (((Math.floor(q) + smoothstep(0.62, 0.95, f)) * L.stepM - h) * L.steps) * smoothstep(0, L.stepM * 0.8, h);
   }
-  return Math.max(0, h);
+  h = Math.max(0, h);
+  if (L.pitM) h -= L.pitM * (0.82 + 0.18 * valueNoise2(x / 40, z / 40, s + 19)) * smoothstep(from + 1, from + 15, e) * (1 - smoothstep(L.wallAtM - 14, L.wallAtM, e));
+  return h;
 }
 
 /** From here on (m beyond the road edge) the ground may change: past the limit plus every cell that reaches back over it. */
 export const freeFrom = (cell: number): number => CONFIG.boundary.resetM + 1 + cell * Math.SQRT2;
 
 /** Raises the land in the finished grid. t.edge then also knows the alternative paths. */
-export function shapeLand(t: TerrainData, base: LandBase, sides: readonly SideRoad[], L: Land, seed: number): void {
+export function shapeLand(t: TerrainData, base: LandBase, sides: readonly SideRoad[], L: Land, seed: number, sea: Sea | null = null): void {
   const from = freeFrom(t.cell);
   const every = 4;
   const gc = Math.ceil(t.ncols / every) + 1;
   const gr = Math.ceil(t.nrows / every) + 1;
   const open = new Float32Array(gc * gr);
+  const wide = new Float32Array(sea ? gc * gr : 0);
   for (let c = 0; c < gc; c++) for (let r = 0; r < gr; r++) {
     base.at(t.minX + c * every * t.cell, t.minZ + r * every * t.cell);
     open[c * gr + r] = base.open;
+    if (sea) wide[c * gr + r] = seaward(sea, t.minX + c * every * t.cell, t.minZ + r * every * t.cell, base.outX, base.outZ, base.open);
   }
   const reach = from + 90;
+  const wideAt = (c: number, r: number): number => {
+    const [c0, r0] = [Math.min(gc - 2, Math.floor(c / every)), Math.min(gr - 2, Math.floor(r / every))];
+    const [fc, fr] = [c / every - c0, r / every - r0];
+    const g = c0 * gr + r0;
+    return ((wide[g] ?? 0) * (1 - fr) + (wide[g + 1] ?? 0) * fr) * (1 - fc) + ((wide[g + gr] ?? 0) * (1 - fr) + (wide[g + gr + 1] ?? 0) * fr) * fc;
+  };
   for (let c = 0; c <= t.ncols; c++) {
     const x = t.minX + c * t.cell;
     const c0 = Math.min(gc - 2, Math.floor(c / every));
@@ -164,12 +261,30 @@ export function shapeLand(t: TerrainData, base: LandBase, sides: readonly SideRo
       const z = t.minZ + r * t.cell;
       const e = Math.min(t.edge[i] ?? 0, sides.length ? sideEdge(sides, x, z, reach) : Infinity);
       t.edge[i] = e;
-      if (e <= from) continue;
+      if (e <= from) {
+        // Toward the water even the verge falls away: the road lies on a bank and looks out over it
+        if (sea && e > 2.5) {
+          const [h, s] = [t.heights[i] ?? 0, wideAt(c, r)];
+          t.heights[i] = h - verge(sea, h, e) * s;
+          if (sea.slope > 19) t.wet[i] = Math.max(t.wet[i] ?? 0, 0.5 * s * smoothstep(2, 8, e));
+        }
+        continue;
+      }
       const r0 = Math.min(gr - 2, Math.floor(r / every));
       const fr = r / every - r0;
       const g = c0 * gr + r0;
-      const o = ((open[g] ?? 1) * (1 - fr) + (open[g + 1] ?? 1) * fr) * (1 - fc) + ((open[g + gr] ?? 1) * (1 - fr) + (open[g + gr + 1] ?? 1) * fr) * fc;
-      t.heights[i] = (t.heights[i] ?? 0) + landLift(L, seed, x, z, e, o, from);
+      const mix = (a: Float32Array, miss: number): number => ((a[g] ?? miss) * (1 - fr) + (a[g + 1] ?? miss) * fr) * (1 - fc) + ((a[g + gr] ?? miss) * (1 - fr) + (a[g + gr + 1] ?? miss) * fr) * fc;
+      t.heights[i] = (t.heights[i] ?? 0) + landLift(L, seed, x, z, e, mix(open, 1), from);
+      if (sea) {
+        const s = mix(wide, 0);
+        t.heights[i] = (t.heights[i] ?? 0) - verge(sea, t.heights[i] ?? 0, from) * s * (1 - smoothstep(from + 20, from + 60, e));
+        if (sea.slope > 19) t.wet[i] = Math.max(t.wet[i] ?? 0, 0.5 * s * (1 - smoothstep(from + 60, from + 90, e)));
+        const h = shoreAt(sea, seed, x, z, t.heights[i] ?? 0, e, s, from);
+        // Never in one step from the road's own ground
+        t.heights[i] = (t.heights[i] ?? 0) + (h - (t.heights[i] ?? 0)) * smoothstep(from, from + 5, e);
+        const up = (t.heights[i] ?? 0) - sea.y;
+        if (hasShore(sea) && up < 3.4) t.wet[i] = Math.max(t.wet[i] ?? 0, 1 - Math.max(0, up) / 3.4);
+      }
     }
   }
 }
@@ -245,7 +360,20 @@ function traceRiver(t: TerrainData, index: RoadIndex, sides: readonly SideRoad[]
 }
 
 /** Rivers on from every bridge and water crossing; each long one ends in a lake. Digs their beds. */
-export function carveRivers(t: TerrainData, index: RoadIndex, sides: readonly SideRoad[], waters: readonly Water[], biome: Biome, seed: number): { rivers: River[]; lakes: Lake[] } {
+/** Where the land falls away to the sea the river goes down with it, and ends in it. */
+function toSea(t: TerrainData, r: River, sea: Sea): void {
+  for (let k = 0; k < r.x.length; k++) {
+    const g = terrainHeightAt(t, r.x[k] ?? 0, r.z[k] ?? 0);
+    const before = r.y[k - 1] ?? Infinity;
+    r.y[k] = Math.max(sea.y - 0.06, Math.min(r.y[k] ?? 0, before, g - 0.15));
+    if (g > sea.y + 0.3 || k < 8) continue;
+    r.y[k] = sea.y - 0.06;
+    for (const a of [r.x, r.z, r.y, r.half]) a.length = Math.min(a.length, k + 1);
+    return;
+  }
+}
+
+export function carveRivers(t: TerrainData, index: RoadIndex, sides: readonly SideRoad[], waters: readonly Water[], biome: Biome, seed: number, sea: Sea | null = null): { rivers: River[]; lakes: Lake[] } {
   const rivers: River[] = [];
   const lakes: Lake[] = [];
   waters.forEach((w, n) => {
@@ -258,11 +386,13 @@ export function carveRivers(t: TerrainData, index: RoadIndex, sides: readonly Si
       const dz = Math.cos(w.yaw) * side;
       const s = reach * 0.42;
       const r = traceRiver(t, index, sides, w.x + dx * s, w.z + dz * s, dx, dz, w.y - 0.04, half, seed + n * 31 + side);
+      if (sea && hasShore(sea)) toSea(t, r, sea);
       if (r.x.length < 4) continue;
       rivers.push(r);
       const e = r.x.length - 1;
       const at = Math.hypot((r.x[e] ?? 0) - w.x, (r.z[e] ?? 0) - w.z);
-      if (at > 92) lakes.push({ x: r.x[e] ?? 0, z: r.z[e] ?? 0, y: r.y[e] ?? 0, r: 24 + 9 * Math.abs(valueNoise2(n * 1.7, side, seed)), k: n * 2.1 + side });
+      // (one that has reached the sea ends there)
+      if (at > 92 && !(sea && hasShore(sea) && terrainHeightAt(t, r.x[e] ?? 0, r.z[e] ?? 0) < sea.y + 2)) lakes.push({ x: r.x[e] ?? 0, z: r.z[e] ?? 0, y: r.y[e] ?? 0, r: 24 + 9 * Math.abs(valueNoise2(n * 1.7, side, seed)), k: n * 2.1 + side });
     }
   });
   for (const r of rivers) digRiver(t, r, biome);
@@ -341,7 +471,7 @@ export interface OuterLand {
   around: number;
 }
 
-export function buildOuter(t: TerrainData, base: LandBase, L: Land, seed: number): OuterLand {
+export function buildOuter(t: TerrainData, base: LandBase, L: Land, seed: number, sea: Sea | null = null): OuterLand {
   const from = freeFrom(t.cell);
   const loop: Array<readonly [number, number, number, number]> = [];
   const X1 = t.minX + t.ncols * t.cell;
@@ -374,9 +504,10 @@ export function buildOuter(t: TerrainData, base: LandBase, L: Land, seed: number
       const z = z0 + nz * j;
       base.at(x, z);
       const h = base.h + fbm2(x / T.noiseScaleM, z / T.noiseScaleM, noiseSeed, T.noiseOctaves, 0.5) * T.noiseAmpM + T.valleyBiasM + landLift(L, seed, x, z, base.dist, base.open, from);
+      const y = sea ? shoreAt(sea, seed, x, z, h, base.dist, seaward(sea, x, z, base.outX, base.outZ, base.open), from) : h;
       const i = q * around + k;
       // The first ring lies under the edge of the fine ground, so no gap can show
-      positions.set([x, off < 0 ? Math.min(h, terrainHeightAt(t, x, z)) - 2.5 : off === 0 ? Math.min(h, terrainHeightAt(t, x, z)) - 0.3 : h, z], i * 3);
+      positions.set([x, off < 0 ? Math.min(y, terrainHeightAt(t, x, z)) - 2.5 : off === 0 ? Math.min(y, terrainHeightAt(t, x, z)) - 0.3 : y, z], i * 3);
       edge[i] = base.dist;
     });
   });

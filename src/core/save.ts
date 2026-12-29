@@ -7,8 +7,9 @@ import { MEMORIES, RIVAL_IDS, newGrudges, type Grudges } from '../game/grudge';
 import { CONFIG } from '../config';
 import { defaultLook, defaultSetup } from '../car/setup';
 import { defaultSettings, type Settings } from '../game/settings';
+import { LEGEND_REWARD, cleanCareer, newCareer, type CareerState } from '../game/career';
 import { newRally, type CarDamageSnapshot, type DailyRallyState, type PartSnapshot } from '../game/daily';
-import { CAMERA_MODES, CAR_IDS, DAMAGE_PARTS, MEDALS, SURFACES, type CarId, type CarLook, type CarSetup, type DamagePart, type Medal, type UpgradeLevels } from '../types';
+import { ALL_CARS, CAMERA_MODES, DAMAGE_PARTS, MEDALS, SECRET_CAR, SURFACES, type CarId, type CarLook, type CarSetup, type DamagePart, type Medal, type UpgradeLevels } from '../types';
 
 export interface SaveData {
   v: 2;
@@ -41,10 +42,10 @@ export interface SaveData {
   nitro: boolean;
   /** Races finished, any mode but test drives. */
   races: number;
-  /** How hard Career rivals race (game/form.ts). */
-  form: number;
   goals: GoalState;
   box: BoxState;
+  /** Difficulty, wins per difficulty, rewards already handed over. */
+  career: CareerState;
   /** What the two named rivals think of you. */
   grudges: Grudges;
   /** Stages whose hidden find was collected. */
@@ -59,7 +60,7 @@ export const SAVE_VERSION = 2;
 
 export function defaultSave(isMobile = false, lowEnd = false): SaveData {
   const setups = {} as Record<CarId, CarSetup>;
-  for (const id of CAR_IDS) setups[id] = defaultSetup(id);
+  for (const id of ALL_CARS) setups[id] = defaultSetup(id);
   return {
     v: 2,
     coins: 0,
@@ -83,9 +84,9 @@ export function defaultSave(isMobile = false, lowEnd = false): SaveData {
     hints: [],
     nitro: false,
     races: 0,
-    form: CONFIG.field.form.start,
     goals: { day: '', progress: [0, 0, 0], boxTaken: false },
     box: { freeDay: '', adDay: '', opened: 0 },
+    career: newCareer(),
     grudges: newGrudges(),
     eggs: [],
     layoutV: LAYOUT_VERSION,
@@ -139,7 +140,7 @@ function migrateLook(x: unknown, carId: CarId): CarLook {
     ...(Object.keys(kit).length > 0 ? { kit } : {}),
     primary: typeof o.primary === 'string' && HEX.test(o.primary) ? o.primary : d.primary,
     secondary: typeof o.secondary === 'string' && HEX.test(o.secondary) ? o.secondary : d.secondary,
-    finish: oneOf(o.finish, ['gloss', 'matte', 'metallic', 'pearl', 'chrome'] as const, d.finish),
+    finish: oneOf(o.finish, ['gloss', 'matte', 'metallic', 'pearl', 'chrome', 'flip'] as const, d.finish),
     rimId: str(o.rimId, d.rimId),
     rimColor: typeof o.rimColor === 'string' && HEX.test(o.rimColor) ? o.rimColor : d.rimColor,
     rimScale: oneOf(o.rimScale, [0.95, 1, 1.05] as const, d.rimScale),
@@ -236,7 +237,7 @@ function migrateGrudges(x: unknown): Grudges {
 function migrateRally(x: unknown, owned: readonly CarId[]): DailyRallyState | null {
   const o = obj(x);
   if (!o || typeof o.day !== 'string' || !DAY.test(o.day)) return null;
-  const carId = oneOf(o.carId, CAR_IDS, 'comet');
+  const carId = oneOf(o.carId, ALL_CARS, 'comet');
   const r = newRally(o.day, owned.includes(carId) ? carId : 'comet');
   r.stage = int(o.stage, 0, 0, CONFIG.daily.rallyStages);
   r.totalMs = int(o.totalMs, 0, 0, 1e9);
@@ -255,12 +256,17 @@ export function migrate(raw: unknown, isMobile = false, lowEnd = false): SaveDat
   // v1 -> v2: every v1 field keeps its meaning; v2 adds fields that default when missing
   // (selectedCar, lastStage, lapBestMs, dailyRally, hints, challenge.won). v is checked, not
   // trusted: a newer or unknown version is still validated field by field.
-  const owned = strArray(o.ownedCars).filter((c): c is CarId => (CAR_IDS as readonly string[]).includes(c));
+  const owned = strArray(o.ownedCars).filter((c): c is CarId => (ALL_CARS as readonly string[]).includes(c));
   const ownedCars: CarId[] = owned.includes('comet') ? Array.from(new Set(owned)) : ['comet', ...new Set(owned)];
-  const selected = oneOf(o.selectedCar, CAR_IDS, 'comet');
+  const career = cleanCareer(o.career);
+  // The secret car belongs to whoever earned it, and to nobody else
+  const at = ownedCars.indexOf(SECRET_CAR);
+  if (career.claimed.includes(LEGEND_REWARD) && at < 0) ownedCars.push(SECRET_CAR);
+  else if (!career.claimed.includes(LEGEND_REWARD) && at >= 0) ownedCars.splice(at, 1);
+  const selected = oneOf(o.selectedCar, ALL_CARS, 'comet');
   const setupsIn = obj(o.setups);
   const setups = {} as Record<CarId, CarSetup>;
-  for (const id of CAR_IDS) setups[id] = migrateSetup(setupsIn?.[id], id);
+  for (const id of ALL_CARS) setups[id] = migrateSetup(setupsIn?.[id], id);
   const shop = obj(o.shop);
   const daily = obj(o.daily);
   const ch = obj(o.challenge);
@@ -304,11 +310,10 @@ export function migrate(raw: unknown, isMobile = false, lowEnd = false): SaveDat
     nitro: bool(o.nitro, false),
     goals: migrateGoals(o.goals),
     box: { freeDay: str(obj(o.box)?.freeDay, ''), adDay: str(obj(o.box)?.adDay, ''), opened: int(obj(o.box)?.opened, 0, 0, 1e6) },
+    career,
     grudges: migrateGrudges(o.grudges),
     eggs: strArray(o.eggs, 32).slice(0, 64),
     layoutV: LAYOUT_VERSION,
-    // Older saves: someone with a few races behind them starts a bit higher.
-    form: int(o.form, int(o.races, 0, 0, 1e9) >= CONFIG.field.form.veteranRaces ? CONFIG.field.form.veteran : CONFIG.field.form.start, CONFIG.field.form.min, CONFIG.field.form.max),
     // Older saves have no counter: every stage with a time is one race.
     races: int(o.races, Object.keys(record(o.bestMs, posNum)).length, 0, Number.MAX_SAFE_INTEGER),
   };

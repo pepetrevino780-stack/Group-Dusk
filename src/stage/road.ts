@@ -99,7 +99,8 @@ export function buildRoadChunks(d: RoadLine & Pick<StageData, 'up' | 'chunkSurfa
         indices[o++] = cc;
       }
     }
-    chunks.push({ index: c, surface: d.chunkSurface[c] ?? 'gravel', ground: d.chunkGround[c] ?? 'gravel', first, last, positions, uvs, shade, indices });
+    // (a road that ends exactly on a chunk's edge would leave an empty one)
+    if (indices.length) chunks.push({ index: c, surface: d.chunkSurface[c] ?? 'gravel', ground: d.chunkGround[c] ?? 'gravel', first, last, positions, uvs, shade, indices });
     first = last;
   }
   return chunks;

@@ -1,6 +1,6 @@
 // How hard are the rivals? A stand-in player (Easy handling, nitro) at three skill levels races the
 // real Career grid. Prints the place, the gap to the best rival and how close it was.
-// npm run probe -- rivals   [STAGES=forest-01,snow-02] [HEAT=0]
+// npm run probe -- rivals   [STAGES=forest-01,snow-02] [DIFF=easy,normal,hard] [CAR=comet UP=0] [SKILL=0.9,1.0] [RUBBER=1]
 import { it } from 'vitest';
 import * as THREE from 'three';
 import { CONFIG } from '../../src/config';
@@ -14,7 +14,9 @@ import { getStage } from '../../src/stage/stages';
 import { Opponent } from '../../src/game/ai/opponent';
 import { bestTyre, makeAutoDriver, planDriver } from '../../src/game/ai/aiSetup';
 import { catchUp, defend, draftStep, gaps, inTow, packMove, type PackCar, type PackMove } from '../../src/game/ai/pack';
-import { addGrudges, buildField, matchCars } from '../../src/game/field';
+import { addGrudges, buildField } from '../../src/game/field';
+import { careerPace, tuneField } from '../../src/game/difficulty';
+import type { Difficulty } from '../../src/types';
 import { RIVAL_IDS, type RivalId } from '../../src/game/grudge';
 import { gridPoses } from '../../src/game/session';
 
@@ -25,18 +27,17 @@ const STAGES = (process.env['STAGES'] ?? 'forest-01,desert-01,snow-01,forest-02,
 
 it('rivals', async () => {
   await initRapier();
-  for (const id of STAGES) for (const [name, skill] of Object.entries(SKILL)) {
+  const tally: Record<string, number[]> = {};
+  for (const diff of (process.env['DIFF'] ?? 'easy,normal,hard').split(',') as Difficulty[]) for (const id of STAGES) for (const [name, skill] of Object.entries(SKILL)) {
     const pw = createPhysicsWorld();
     const stage = buildStagePhysics(pw, getStage(id));
     const d = stage.data;
     const tier = d.params.def.tier;
     const tyre = bestTyre(d);
-    const F = CONFIG.field;
-    const add = (tier - 1) * F.careerPacePerTier + Number(process.env['HEAT'] ?? 0) * F.form.pace;
-    const fo = { key: id, tyre, pace: [F.careerPace[0] + add, F.careerPace[1] + add] as const };
+    const fo = { key: id, tyre, pace: careerPace(diff, tier, id) };
     const k0 = STAGES.indexOf(id);
     const who = [0, 2, 4].map((k) => RIVAL_IDS[(k0 + k) % RIVAL_IDS.length] as RivalId); // three named rivals, changing by stage
-    const field = addGrudges(buildField({ ...fo, count: 5 }), who, { roxy: 0, silas: 0, wren: 0, juno: 0, greta: 0 }, fo).map((f) => ({ ...f, explore: f.explore ?? CONFIG.rivalPaths.others }));
+    const field = addGrudges(buildField({ ...fo, count: 5 }), who, { roxy: 0, silas: 0, wren: 0, juno: 0, greta: 0 }, fo).map((f) => ({ ...f, explore: f.explore ?? CONFIG.rivalPaths.others, ...(process.env['RUBBER'] ? { rubber: process.env['RUBBER'] === '1' } : {}) }));
     const grid = gridPoses(d, 6);
     const scene = new THREE.Scene();
     const setup = { ...defaultSetup((process.env['CAR'] ?? 'comet') as 'comet'), tyre, upgrades: { engine: UP, turbo: UP, suspension: UP, tyres: UP, brakes: UP, chassis: UP } };
@@ -47,7 +48,7 @@ it('rivals', async () => {
     const prog = new ProgressTracker(stage.index);
     prog.reset(d.spawnIndex);
     prog.update(grid[0]!.pos.x, grid[0]!.pos.z);
-    matchCars(field, setup);
+    tuneField(field, setup, diff, id);
     const opp = field.map((f, i) => new Opponent({ pw, stage, scene, ...f, tier, ghost: false, grid: grid[i + 1]! }));
     let u = prog.s;
     let last = prog.s;
@@ -138,10 +139,12 @@ it('rivals', async () => {
     const times = opp.map((o) => o.finishMs / 1000).sort((a, b) => a - b);
     const m = mine / 60;
     const place = 1 + times.filter((x) => x > 0 && x < m).length;
-    console.log(`RIV ${id.padEnd(10)} ${name.padEnd(7)} P${place} me ${m.toFixed(1)}s best ${(times[0]! - m).toFixed(1)} last ${(times[4]! - m).toFixed(1)} | near a rival ${Math.round((close / running) * 100)}% | places changed ${swaps} | resets ${resets} knocks ${knocks} pushed ${pushed} | rivals reset ${resp.reduce((a, b) => a + b, 0)} boosts ${opp.map((o) => `${o.boosts}/${o.boostS.toFixed(0)}s`).join(' ')} drifts ${opp.map((o) => o.drifts).join(' ')}`);
+    (tally[`${diff} ${name}`] ??= []).push(place);
+    console.log(`RIV ${diff.padEnd(6)} ${id.padEnd(10)} ${name.padEnd(7)} P${place} me ${m.toFixed(1)}s best ${(times[0]! - m).toFixed(1)} last ${(times[4]! - m).toFixed(1)} | near a rival ${Math.round((close / running) * 100)}% | places changed ${swaps} | resets ${resets} knocks ${knocks} pushed ${pushed} | rivals reset ${resp.reduce((a, b) => a + b, 0)} boosts ${opp.map((o) => `${o.boosts}/${o.boostS.toFixed(0)}s`).join(' ')} drifts ${opp.map((o) => o.drifts).join(' ')}`);
     opp.forEach((o) => o.dispose());
     me.dispose();
     stage.dispose();
     pw.world.free();
   }
-}, 900_000);
+  for (const [k, v] of Object.entries(tally)) console.log(`SUM ${k.padEnd(16)} places ${v.join(' ')}  mean ${(v.reduce((a, b) => a + b, 0) / v.length).toFixed(1)}  wins ${v.filter((x) => x === 1).length}/${v.length}`);
+}, 3_600_000);

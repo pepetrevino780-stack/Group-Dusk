@@ -1,6 +1,7 @@
 // Shop catalogue + purchase rules (CLAUDE.md section 13.9). Pure: no Three.js / DOM.
 // Everything sold here is cosmetic: it only ever changes CarLook, never performance.
 import { KIT_PARTS } from '../car/kit';
+import { LIVERY_ART, type LiveryPool } from '../car/liveries';
 import { CONFIG } from '../config';
 import { Rng, hashString } from '../core/rng';
 import type { CarLook, KitSlot } from '../types';
@@ -22,6 +23,9 @@ export interface ShopItem {
   value: string;
   /** Earned items cannot be bought: they are rewards (shown in the "Earned" tab). */
   earnedBy?: string;
+  /** Career design: its land, and the paint and second colour it comes with. */
+  pool?: LiveryPool;
+  colors?: readonly [string, string];
 }
 
 /** Rewarded ads needed for a coin price. */
@@ -93,6 +97,11 @@ export const CATALOGUE: readonly ShopItem[] = [
   item('livery-juno', 'Slingshot', 'livery', 0, 'livery-juno', 'Win a duel against Juno'),
   item('livery-greta', 'The Legend', 'livery', 0, 'livery-greta', 'Win a duel against Greta'),
   item('livery-dusk', 'Group Dusk', 'livery', 0, 'livery-dusk', 'Win Challenge tier 4'),
+  item('decal-laurel', 'Laurels', 'decal', 0, 'decal-laurel', 'Win 3 Career races on Hard'),
+  item('rim-turbine', 'Turbine', 'rim', 0, 'rim-turbine', 'Win 9 Career races on Hard'),
+  item('finish-flip', 'Colour Shift', 'finish', 0, 'flip', 'Win 15 Career races on Hard'),
+  item('rim-legend', 'Legend', 'rim', 0, 'rim-legend', 'Win the whole Career on Hard'),
+  ...LIVERY_ART.map((l): ShopItem => ({ ...item(l.id, l.name, 'livery', 0, l.id, `Finish every ${l.pool} race`), pool: l.pool, colors: [l.base, l.second] })),
   ...KIT_PARTS.map((p) => item(`body-${p.slot}-${p.opt}`, p.name, 'body', p.price, `${p.slot}:${p.opt}`)),
 ];
 
@@ -206,6 +215,7 @@ export function lookWith(from: CarLook, it: ShopItem): CarLook {
       break;
     case 'livery':
       look.liveryId = it.value;
+      if (it.colors) [look.primary, look.secondary] = it.colors;
       break;
     case 'body': {
       const [slot, opt] = it.value.split(':');

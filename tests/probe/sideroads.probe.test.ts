@@ -1,6 +1,8 @@
 // Finds places for extra jumps (straight bits) and alternative paths on every Career stage and
-// circuit. Prints rows for MORE_JUMPS (stages.ts) and SIDE_ROADS (sideRoadTable.ts).
+// circuit that has none yet (or STAGES=a,b). Writes them to OUT too. Prints rows for MORE_JUMPS (stages.ts) and SIDE_ROADS (sideRoadTable.ts).
+import { writeFileSync } from 'node:fs';
 import { it } from 'vitest';
+import { SIDE_ROADS } from '../../src/stage/sideRoadTable';
 import { STAGES } from '../../src/stage/stages';
 import { generateStage, type StageData } from '../../src/stage/stageGen';
 import { RoadIndex } from '../../src/stage/roadIndex';
@@ -15,7 +17,8 @@ const maxCurv = (d: StageData, a: number, b: number): number => {
 it('side roads', () => {
   const jumpsOut: string[] = [];
   const sidesOut: string[] = [];
-  for (const q0 of STAGES) {
+  const only = process.env['STAGES']?.split(',');
+  for (const q0 of STAGES.filter((q) => (only ? only.includes(q.def.id) : !SIDE_ROADS[q.def.id]))) {
     const C = !!q0.course;
     const keep = C || !!process.env['SKIPJUMPS'];
     const p = keep ? q0 : { ...q0, jumps: [] };
@@ -99,5 +102,6 @@ it('side roads', () => {
     if (picked.length) sidesOut.push(`  '${p.def.id}': [\n${picked.map((c) => `    { kind: '${c.def.kind}', from: ${Math.round(c.def.from)}, to: ${Math.round(c.def.to)}${c.def.bulge ? `, bulge: ${c.def.bulge}` : ''}${c.def.jump ? `, jump: ${c.def.jump}` : ''} },`).join('\n')}\n  ],`);
   }
   console.log('JUMPS>>\n' + jumpsOut.join('\n') + '\n<<');
+  if (process.env['OUT']) writeFileSync(process.env['OUT'], sidesOut.join('\n') + '\n');
   console.log('SIDES>>\n' + sidesOut.join('\n') + '\n<<');
 }, 600000);

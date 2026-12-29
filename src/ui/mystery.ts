@@ -1,4 +1,4 @@
-// Daily goals panel (main menu) and the mystery box screen.
+// Today's goals and the mystery box screen.
 import { CONFIG } from '../config';
 import type { App } from '../game/app';
 import { track } from '../game/analytics';
@@ -26,10 +26,10 @@ export function goalRows(app: App, parent: HTMLElement): void {
   });
 }
 
-/** Right side of the main menu: today's goals and the box button. */
+/** Today's goals, what they pay and the mystery box: part of the Daily Challenge screen. */
 export function todayPanel(app: App, root: HTMLElement): void {
-  const box = h('div', 'gd-panel today', '', root);
-  h('h3', '', 'TODAY', box);
+  const box = h('div', 'gd-panel sub today', '', root);
+  h('h3', '', "TODAY'S GOALS", box);
   goalRows(app, box);
   const ready = boxReady(app.save.data, app.day);
   const b = button(box, ready ? 'OPEN YOUR MYSTERY BOX' : app.adsOn && adBoxReady(app.save.data, app.day) ? 'ONE MORE BOX' : 'MYSTERY BOX', () => app.router.show(mysteryBox(app)), { alt: !ready, cls: 'box-btn' });
@@ -39,7 +39,7 @@ export function todayPanel(app: App, root: HTMLElement): void {
 }
 
 /** The crate of ui/crateScene.ts as a small drawing. */
-const CRATE_ICON = `<svg viewBox="0 0 64 58" aria-hidden="true"><g class="lid"><path d="M4 16L32 8L60 16L32 25Z" fill="#a868f4"/><path d="M4 16L32 25V32L4 22Z" fill="#6a38b0"/><path d="M60 16L32 25V32L60 22Z" fill="#4e2c90"/><path d="M4 16L12 13.7L16 20V26L4 22ZM60 16L52 13.7L48 20V26L60 22Z" fill="#ffb04a"/></g><path d="M7 24L32 33V56L7 46Z" fill="#8a4ad8"/><path d="M57 24L32 33V56L57 46Z" fill="#6634a4"/><path d="M7 32L32 41V43L7 34ZM57 32L32 41V43L57 34Z" fill="#ffd88a"/><path d="M7 46L13 48.4V42L7 39.6ZM57 46L51 48.4V42L57 39.6ZM32 56L26 53.6V47L32 49.4L38 47V53.6Z" fill="#ffb04a"/><path d="M17 27.6L22 29.4V52L17 50ZM47 27.6L42 29.4V52L47 50Z" fill="#2de2e6"/></svg>`;
+export const CRATE_ICON = `<svg viewBox="0 0 64 58" aria-hidden="true"><g class="lid"><path d="M4 16L32 8L60 16L32 25Z" fill="#a868f4"/><path d="M4 16L32 25V32L4 22Z" fill="#6a38b0"/><path d="M60 16L32 25V32L60 22Z" fill="#4e2c90"/><path d="M4 16L12 13.7L16 20V26L4 22ZM60 16L52 13.7L48 20V26L60 22Z" fill="#ffb04a"/></g><path d="M7 24L32 33V56L7 46Z" fill="#8a4ad8"/><path d="M57 24L32 33V56L57 46Z" fill="#6634a4"/><path d="M7 32L32 41V43L7 34ZM57 32L32 41V43L57 34Z" fill="#ffd88a"/><path d="M7 46L13 48.4V42L7 39.6ZM57 46L51 48.4V42L57 39.6ZM32 56L26 53.6V47L32 49.4L38 47V53.6Z" fill="#ffb04a"/><path d="M17 27.6L22 29.4V52L17 50ZM47 27.6L42 29.4V52L47 50Z" fill="#2de2e6"/></svg>`;
 
 function prizeText(app: App, p: Prize): { big: string; small: string } {
   if (p.kind === 'coins') return { big: `◆ ${p.coins.toLocaleString('en-US')}`, small: p.jackpot ? 'JACKPOT!' : 'COINS' };
@@ -89,6 +89,7 @@ export function mysteryBox(app: App): Screen {
       }
       h('h3', '', "TODAY'S GOALS", panel);
       goalRows(app, panel);
+      h('small', 'muted', `All 3 = an extra box · new ones in ${hoursToNewDay()} h`, panel);
       const out = h('div', 'prize', '', root);
       const row = h('div', 'box-row', '', root);
 

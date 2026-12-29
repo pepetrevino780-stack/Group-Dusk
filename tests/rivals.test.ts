@@ -1,30 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { CONFIG } from '../src/config';
-import { parseSave } from '../src/core/save';
 import { defend, draftStep, inTow, type PackCar } from '../src/game/ai/pack';
-import { careerPace } from '../src/game/field';
-import { nextForm } from '../src/game/form';
 
-const F = CONFIG.field.form;
 const car = (u: number, lat: number, speed = 30): PackCar => ({ u, lat, speed });
 
 describe('competitive rivals', () => {
-  it('follow the player\'s form: faster after wins, slower after bad races, within limits', () => {
-    expect(nextForm(0, 1, 6)).toBe(1);
-    expect(nextForm(0, 2, 6)).toBe(0);
-    expect(nextForm(0, 5, 6)).toBe(-1);
-    expect(nextForm(F.max, 1, 6)).toBe(F.max);
-    expect(nextForm(F.min, 6, 6)).toBe(F.min);
-    expect(nextForm(2, 1, 1)).toBe(2); // nobody to beat
-    expect(careerPace(1, 3)[1]).toBeGreaterThan(careerPace(1, 0)[1]);
-  });
-
-  it('saves keep the form; newcomers start easy, old saves with races do not', () => {
-    expect(parseSave(null).form).toBe(F.start);
-    expect(parseSave(JSON.stringify({ v: 2, races: 9 })).form).toBe(F.veteran);
-    expect(parseSave(JSON.stringify({ v: 2, races: 9, form: 4 })).form).toBe(4);
-  });
-
   it('get a tow only right behind a car', () => {
     expect(inTow([car(0, 0), car(12, 0.5)], 0)).toBe(true);
     expect(inTow([car(0, 0), car(12, 3)], 0)).toBe(false);

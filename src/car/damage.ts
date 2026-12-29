@@ -223,7 +223,7 @@ export class CarDamage {
    *  are fine: every state transition is guarded. */
   processHits(): void {
     if (this.hitCount === 0) return;
-    const armour = this.vehicle.mul.armour * this.vehicle.def.cfg.perk.armour;
+    const armour = this.vehicle.mul.armour * this.vehicle.def.perk.armour;
     const r = this.vehicle.chassis.rotation(_rq);
     _qi.set(r.x, r.y, r.z, r.w).invert();
     for (let h = 0; h < this.hitCount; h++) {

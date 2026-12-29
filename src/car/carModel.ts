@@ -4,11 +4,12 @@
 import * as THREE from 'three';
 import { CONFIG } from '../config';
 import type { CarId, CarKit } from '../types';
-import { getCarDef } from './carDefs';
+import { getCarDef, wheelRoom } from './carDefs';
 import { Soup, archTop, deckY, folds, hoodY, shellColumns, sideZ, topY, warpX, type P3 } from './bodyShape';
 import { BODY } from './bodySpec';
 import { buildCabin } from './carCabin';
 import { Face, buildBumper, buildFaces } from './carFaces';
+import { buildArmour, buildGills, buildOwnWing, buildPod, buildRoofPod, buildWingSlots } from './carExtras';
 import { Parts, mesh } from './parts';
 import { kitSilhouette } from './kit';
 import { carLayout, type Trait, type V3 } from './layout';
@@ -107,10 +108,11 @@ class Helix extends THREE.Curve<THREE.Vector3> {
 }
 
 /** Chunky rally tyre: bevelled shoulders and tread blocks (visible spin). */
-function buildTyre(r: number, w: number): THREE.BufferGeometry {
+function buildTyre(r: number, w: number, rim = 1): THREE.BufferGeometry {
   const s = new Soup();
   const n = 26;
-  const ri = r * 0.7;
+  const ri = r * 0.7 * rim;
+  const chunky = rim < 1; // off-road: deeper blocks that reach over the shoulder
   const ring = (k: number, rad: number, z: number): P3 => {
     const a = (k / n) * Math.PI * 2;
     return [Math.cos(a) * rad, Math.sin(a) * rad, z];
@@ -128,8 +130,8 @@ function buildTyre(r: number, w: number): THREE.BufferGeometry {
       s.quad(ring(k, ri, side * hw * 0.82), ring(k + 1, ri, side * hw * 0.82), ring(k + 1, ri, 0), ring(k, ri, 0), [-m[0], -m[1], 0]);
     }
     s.quad(ring(k, r * 0.985, -hw * 0.72), ring(k + 1, r * 0.985, -hw * 0.72), ring(k + 1, r * 0.985, hw * 0.72), ring(k, r * 0.985, hw * 0.72), [m[0], m[1], 0]);
-    const g = new THREE.BoxGeometry(r * 0.17, 0.025, w * 0.42);
-    g.translate(0, r * 0.985, (k % 2 === 0 ? 1 : -1) * w * 0.2);
+    const g = new THREE.BoxGeometry(r * 0.17, chunky ? 0.04 : 0.025, w * (chunky ? 0.5 : 0.42));
+    g.translate(0, r * (chunky ? 0.99 : 0.985), (k % 2 === 0 ? 1 : -1) * w * (chunky ? 0.24 : 0.2));
     s.geo(g.rotateZ((k / n) * Math.PI * 2));
   }
   return s.build();
@@ -178,6 +180,8 @@ export function buildRim(rimId: string, mat: THREE.Material, radius: number, sca
     case 'rim-twin': ring(5, (a) => { spoke(a - 0.13, 0.05, 0.05, 0.2, 0.95, -0.04); spoke(a + 0.13, 0.05, 0.05, 0.2, 0.95, 0.04); }); break;
     case 'rim-tri': ring(3, (a) => spoke(a, 0.26, 0.2, 0.14, 0.95)); break;
     case 'rim-wire': ring(18, (a, i) => spoke(a, 0.016, 0.014, 0.2, 0.94, i % 2 === 0 ? 0.32 : -0.32)); break;
+    case 'rim-legend': ring(12, (a) => spoke(a, 0.05, 0.032, 0.2, 0.95)); ring(12, (a) => s.geo(new THREE.CylinderGeometry(r * 0.016, r * 0.016, 0.012, 6).rotateX(Math.PI / 2).translate(Math.cos(a + 0.26) * r * 0.965, Math.sin(a + 0.26) * r * 0.965, 0.012))); break;
+    case 'rim-turbine': ring(9, (a) => { spoke(a, 0.13, 0.05, 0.16, 0.95, 0.55); spoke(a + 0.35, 0.02, 0.05, 0.42, 0.95, 0.18); }); break;
     case 'rim-fan': ring(14, (a) => spoke(a, 0.075, 0.13, 0.22, 0.95, 0.22)); break;
     case 'rim-dish': s.discZ(r * 0.92, r * 0.5, 0.05, -0.03, 32); ring(10, (a) => s.geo(new THREE.CylinderGeometry(r * 0.05, r * 0.05, 0.004, 10).rotateX(Math.PI / 2).translate(Math.cos(a) * r * 0.62, Math.sin(a) * r * 0.62, -0.012))); break;
     default: ring(7, (a) => spoke(a, 0.115, 0.085, 0.16, 0.95)); break;
@@ -189,8 +193,8 @@ export function buildRim(rimId: string, mat: THREE.Material, radius: number, sca
 }
 
 /** Put a rim on the outer face of a wheel. */
-export function placeRim(rim: THREE.Object3D, side: number): THREE.Object3D {
-  rim.position.z = side * (CONFIG.carModel.wheelWidth / 2 - 0.006);
+export function placeRim(rim: THREE.Object3D, side: number, width: number = CONFIG.wheels.w): THREE.Object3D {
+  rim.position.z = side * (width / 2 - 0.006);
   if (side < 0) rim.rotation.y = Math.PI;
   return rim;
 }
@@ -225,6 +229,7 @@ export function buildCarModel(carId: CarId, rimId: string, rimScale: number, kit
   const def = getCarDef(carId);
   const c = def.cfg;
   const m = CONFIG.carModel;
+  const room = wheelRoom(carId);
   const b = BODY[carId];
   const sil = kitSilhouette(carId, kit);
   const has = (t: Trait): boolean => sil.traits.includes(t);
@@ -310,14 +315,14 @@ export function buildCarModel(carId: CarId, rimId: string, rimScale: number, kit
     shell.loft([f.map((k): P3 => [q.x, topY(carId, q.x, k * z), k * z]), f.map((k): P3 => [q.x, deck(q.x), k * z])], () => [dir, 0, 0]);
   }
   // Underbody tub: closes the view through the wheel openings.
-  const tubZ = c.track - m.wheelWidth / 2 - 0.09;
+  const tubZ = c.track - room.w / 2 - 0.09;
   P.in('trim').box(xf - xr - 0.5, 0.5, tubZ * 2, 0, yb + 0.25, 0);
   P.in('trim').box(xf - xr - 0.3, 0.03, hw * 2 - 0.16, 0, yb + 0.03, 0);
   if (b.cladding > 0) sidePanel(P.in('trim'), carId, xr + 0.25, xf - 0.25, yb, yb + b.cladding, 0.006);
 
   // ---- Wheel arches: dark tunnel + flare, round or boxed ----
-  const zOut = c.track + m.wheelWidth / 2 + flareOut;
-  const a0 = Math.asin((yb + 0.015 - m.archY) / m.archR);
+  const zOut = c.track + room.w / 2 + flareOut;
+  const a0 = Math.asin((yb + 0.015 - room.y) / room.R);
   const A = b.arch;
   // Flare profile from the opening out and back to the body: (distance, share of the bulge).
   const prof: Array<readonly [number, number]> = wide ? [[0, 0.95], [0.02, 1], [0.13, 0.96], [0.16, 0.7], [0.175, -0.03]]
@@ -333,9 +338,9 @@ export function buildCarModel(carId: CarId, rimId: string, rimScale: number, kit
       const a = a0 + ((Math.PI - 2 * a0) * k) / n;
       // Boxed arches: the outer edge squares off while the opening stays round.
       const sq = 1 / (Math.abs(Math.cos(a)) ** power + Math.abs(Math.sin(a)) ** power) ** (1 / power);
-      const r = (m.archR + d) * (1 + (sq - 1) * Math.min(1, d / dMax) * 0.8);
+      const r = (room.R + d) * (1 + (sq - 1) * Math.min(1, d / dMax) * 0.8);
       const x = Math.max(xr + 0.03, Math.min(xf - 0.03, w.pos.x + Math.cos(a) * r));
-      const y = Math.min(Math.max(yb, m.archY + Math.sin(a) * r), deck(x) + A.h - 0.004);
+      const y = Math.min(Math.max(yb, room.y + Math.sin(a) * r), deck(x) + A.h - 0.004);
       const z0 = flank(x, Math.min(y, deck(x))) - 0.004;
       return [x, y, s * (z0 + (zOut - z0) * f)];
     };
@@ -345,16 +350,16 @@ export function buildCarModel(carId: CarId, rimId: string, rimScale: number, kit
     };
     for (let k = 0; k < n; k++) {
       const p = pt(0, k + 0.5, 0);
-      const up: P3 = [p[0] - w.pos.x, p[1] - m.archY, 0];
+      const up: P3 = [p[0] - w.pos.x, p[1] - room.y, 0];
       P.in('trim').quad(tun(k, tubZ), tun(k + 1, tubZ), tun(k + 1, zOut - 0.006), tun(k, zOut - 0.006), [-up[0], -up[1], 0]);
       for (let j = 0; j + 1 < prof.length; j++) {
         const [r0, f0] = prof[j] ?? [0, 0];
         const [r1, f1] = prof[j + 1] ?? [0, 0];
-        const mat = wide ? 'secondary' : sil.flares === 'blister' && j < 2 ? 'trim' : sil.flares === 'rolled' && j < 3 ? 'secondary' : 'body';
+        const mat = wide ? 'secondary' : sil.flares === 'blister' && j < 2 ? 'trim' : sil.flares === 'rolled' && j < 3 ? 'secondary' : has('armour') && !kitFlares ? 'trim' : 'body';
         P.in(mat).quad(pt(r0, k, f0), pt(r0, k + 1, f0), pt(r1, k + 1, f1), pt(r1, k, f1), [up[0] * 0.5, up[1] * 0.5, s]);
       }
     }
-    if (wide || carId === 'blitz') {
+    if (wide || carId === 'blitz' || (!kitFlares && (carId === 'sturm' || carId === 'titan'))) {
       // Bolt heads along the flare
       for (let k = 1; k < n; k += 2) {
         const p = pt(wide ? 0.085 : A.w * 0.72, k, 1);
@@ -362,9 +367,9 @@ export function buildCarModel(carId: CarId, rimId: string, rimScale: number, kit
       }
     }
     const big = has('flaps');
-    P.in(big ? 'secondary' : 'trim').box(0.014, big ? 0.32 : 0.2, m.wheelWidth + (big ? 0.06 : 0), w.pos.x - m.archR - 0.02, yb - (big ? 0.07 : 0.01), s * (c.track + wheelOut), 0.1);
+    P.in(big ? 'secondary' : 'trim').box(0.014, big ? 0.32 : 0.2, room.w + (big ? 0.06 : 0), w.pos.x - room.R - 0.02, yb - (big ? 0.07 : 0.01), s * (c.track + wheelOut), 0.1);
   }
-  const skirtL = (c.wheelX - m.archR) * 2 - 0.06;
+  const skirtL = (c.wheelX - room.R) * 2 - 0.06;
   for (const s of [-1, 1]) {
     P.in('trim').box(skirtL + 0.04, 0.05, 0.06, 0, yb + 0.012, s * (hw - 0.07));
     if (has('skirtColour')) {
@@ -406,7 +411,7 @@ export function buildCarModel(carId: CarId, rimId: string, rimScale: number, kit
     Q.in('chrome').box(0.006, 0.076, 0.14, mx - 0.037, my, s * (hw + 0.085));
   }
   const vent = cab.roofAt(rf - 0.2, 0);
-  if (!has('lightBar') && !has('roofScoop')) Q.in('trim').box(0.2, 0.035, 0.24, vent[0], vent[1] + 0.01, 0, -0.08); // roof vent
+  if (!has('lightBar') && !has('roofScoop') && !has('roofPod')) Q.in('trim').box(0.2, 0.035, 0.24, vent[0], vent[1] + 0.01, 0, -0.08); // roof vent
   const ant = cab.roofAt(rr + 0.2, 0.45);
   Q.in('trim').bar([ant[0], ant[1], ant[2]], [ant[0] - 0.17, ant[1] + 0.36, ant[2]], 0.008, 0.008); // aerial
 
@@ -434,13 +439,13 @@ export function buildCarModel(carId: CarId, rimId: string, rimScale: number, kit
     }
   };
   if (b.doors4) {
-    seam(() => -c.wheelX + m.archR + 0.06, yb + 0.12, yBelt - 0.03);
-    for (const s of [-1, 1]) P.in('trim').box(0.15, 0.028, 0.012, -c.wheelX + m.archR + 0.19, 0.125, s * (flank(-0.75, 0.125) + 0.008));
+    seam(() => -c.wheelX + room.R + 0.06, yb + 0.12, yBelt - 0.03);
+    for (const s of [-1, 1]) P.in('trim').box(0.15, 0.028, 0.012, -c.wheelX + room.R + 0.19, 0.125, s * (flank(-0.75, 0.125) + 0.008));
   }
-  if (Math.abs(front + 0.13 - c.wheelX) > m.archR) seam(() => front + 0.13, yb + 0.12, deck(front + 0.13) - 0.03);
+  if (Math.abs(front + 0.13 - c.wheelX) > room.R) seam(() => front + 0.13, yb + 0.12, deck(front + 0.13) - 0.03);
   for (const s of [-1, 1]) {
-    P.in('indicator').box(0.06, 0.028, 0.01, c.wheelX - m.archR - 0.08, 0.075, s * (flank(0.85, 0.075) + 0.006)); // side repeater
-    if (carId === 'comet' || carId === 'vagn') sidePanel(P.in('trim'), carId, -c.wheelX + m.archR + 0.11, c.wheelX - m.archR - 0.11, -0.095, -0.05, 0.017);
+    P.in('indicator').box(0.06, 0.028, 0.01, c.wheelX - room.R - 0.08, 0.075, s * (flank(0.85, 0.075) + 0.006)); // side repeater
+    if (carId === 'comet' || carId === 'vagn') sidePanel(P.in('trim'), carId, -c.wheelX + room.R + 0.11, c.wheelX - room.R - 0.11, -0.095, -0.05, 0.017);
   }
   const fx = -c.wheelX - 0.06;
   const fy = deck(fx) - 0.1;
@@ -492,7 +497,11 @@ export function buildCarModel(carId: CarId, rimId: string, rimScale: number, kit
     const n = 5;
     for (let k = 0; k < n; k++) Q.in('trim').box(0.03, 0.02, z * 2, rr + 0.1 + (k * (rf - rr - 0.3)) / (n - 1), y, 0);
   }
-  if (has('spare')) {
+  const armoured = has('armour');
+  if (armoured) buildArmour(carId, P, Q, cab, yb, bedX);
+  if (has('roofPod')) buildRoofPod(Q, cab, spotLamp);
+  if (has('gills')) buildWingSlots(carId, P, c.wheelX - room.R - 0.24);
+  if (has('spare') && !armoured) {
     const bed = has('bed');
     const sx = bed ? backX - 0.62 : rr + 0.6;
     const sy = bed ? yBelt - 0.03 : roof + 0.17;
@@ -515,7 +524,7 @@ export function buildCarModel(carId: CarId, rimId: string, rimScale: number, kit
     P.in('trim').quad([x0, floor, -zi], [x0, floor, zi], [x0, yBelt, zi], [x0, yBelt, -zi], [1, 0, 0]);
     P.in('trim').quad([x1, floor, -zi], [x1, floor, zi], [x1, yBelt, zi], [x1, yBelt, -zi], [-1, 0, 0]);
     Q.in('trim').box(0.05, 0.05, (zRoof - 0.02) * 2, x1 - 0.12, roof + 0.03, 0);
-    for (let k = 0; k < 4; k++) spotLamp(Q, [x1 - 0.06, roof + 0.13, -0.36 + k * 0.24], 0.085);
+    if (!armoured) for (let k = 0; k < 4; k++) spotLamp(Q, [x1 - 0.06, roof + 0.13, -0.36 + k * 0.24], 0.085);
   }
   if (has('louvres')) {
     // Slats over the rear window
@@ -531,7 +540,7 @@ export function buildCarModel(carId: CarId, rimId: string, rimScale: number, kit
   if (has('vents')) {
     // Air intake with slats, just ahead of the rear arch
     const x1 = bX - 0.03;
-    const x0 = Math.min(x1 - 0.1, -c.wheelX + m.archR + (kitFlares ? 0.03 : A.w * 0.75));
+    const x0 = Math.min(x1 - 0.1, -c.wheelX + room.R + (kitFlares ? 0.03 : A.w * 0.75));
     for (const s of [-1, 1]) {
       const lo = -0.2;
       const hi = 0.12;
@@ -598,12 +607,14 @@ export function buildCarModel(carId: CarId, rimId: string, rimScale: number, kit
       Q.in('body').box(0.2, 0.025, tz * 1.75, x, topY(carId, x, 0) + 0.05, 0, -0.28);
       Q.in('trim').box(0.05, 0.05, tz * 1.6, x + 0.05, topY(carId, x, 0) + 0.02, 0);
     }
-  } else if (sil.wing >= 2) {
+  } else if (sil.ownWing) buildOwnWing(sil.ownWing, carId, Q, roof);
+  else if (sil.wing >= 2) {
     const onRoof = hatch;
     const roofP = cab.roofAt(rr, 0);
     const wx = onRoof ? rr - 0.16 : xr + 0.14;
-    const wy = onRoof ? roofP[1] + 0.13 : Math.max(deck(xr + 0.2) + 0.3, roof - 0.13);
+    const wy = onRoof ? roofP[1] + 0.13 : Math.max(deck(xr + 0.2) + 0.3, roof - 0.13) + (carId === 'leggenda' ? 0.1 : 0);
     const wz = onRoof ? zRoof * 1.18 : hw * 0.96;
+    const works = carId === 'leggenda' && !onRoof; // stands taller, on plates that grow out of the hips
     const foil = (x: number, y: number, z: number, chord: number, mat: 'body' | 'secondary', tilt: number): void => {
       const top: Array<readonly [number, number]> = [[0.5, 0.0], [0.44, 0.045], [0.25, 0.085], [0, 0.09], [-0.3, 0.05], [-0.5, 0.0]];
       const under: Array<readonly [number, number]> = [[0.5, 0.0], [0.42, -0.035], [0.1, -0.03], [-0.25, -0.012], [-0.5, 0.0]];
@@ -612,10 +623,19 @@ export function buildCarModel(carId: CarId, rimId: string, rimScale: number, kit
       const row = (l: typeof top, zz: number): P3[] => l.map(([u, v]): P3 => [x + (u * cs - v * sn) * chord, y + (u * sn + v * cs) * chord, zz]);
       Q.in(mat).loft([row(top, -z), row(top, z)], () => [0, 1, 0]).loft([row(under, -z), row(under, z)], () => [0, -1, 0]);
     };
-    foil(wx, wy, wz, 0.36, 'body', -0.16);
+    foil(wx, wy, wz, works ? 0.44 : 0.36, 'body', works ? -0.2 : -0.16);
+    if (works) for (const s of [-1, 1]) {
+      // Swept plates, in the body colour, from the rear wings up to the wing
+      const z = s * wz;
+      const y0 = deck(xr + 0.35) - 0.02;
+      const pts: Array<readonly [number, number]> = [[xr + 0.78, y0], [xr + 0.1, y0], [wx - 0.27, wy + 0.1], [wx + 0.2, wy + 0.1]];
+      const at = (i: number, d: number): P3 => [pts[i]?.[0] ?? 0, pts[i]?.[1] ?? 0, z + d];
+      for (const [d, n] of [[0.013, 1], [-0.013, -1]] as const) Q.in('body').quad(at(0, d), at(1, d), at(2, d), at(3, d), [0, 0, n]);
+      Q.in('trim').quad(at(0, 0.013), at(3, 0.013), at(3, -0.013), at(0, -0.013), [1, 0.6, 0]).quad(at(1, 0.013), at(2, 0.013), at(2, -0.013), at(1, -0.013), [-1, 0, 0]).quad(at(2, 0.013), at(3, 0.013), at(3, -0.013), at(2, -0.013), [0, 1, 0]);
+    }
     Q.in('trim').box(0.012, 0.03, wz * 2, wx - 0.175, wy + 0.04, 0);
     if (sil.wing === 3) foil(wx - 0.06, wy + 0.19, wz, 0.28, 'secondary', -0.26);
-    for (const s of [-1, 1]) {
+    if (!works) for (const s of [-1, 1]) {
       Q.in('secondary').box(0.42, sil.wing === 3 ? 0.36 : 0.17, 0.016, wx - 0.02, wy + (sil.wing === 3 ? 0.09 : 0.005), s * wz);
       const foot = onRoof ? cab.roofAt(rr + 0.1, 0.6)[1] : topY(carId, wx + 0.14, hw * 0.55);
       const sz = s * (onRoof ? zRoof * 0.62 : hw * 0.58);
@@ -623,8 +643,8 @@ export function buildCarModel(carId: CarId, rimId: string, rimScale: number, kit
       Q.in('body').quad([wx + 0.26, foot - 0.02, sz], [wx + 0.09, wy + 0.01, sz], [wx + 0.09, wy + 0.01, sz - 0.02], [wx + 0.26, foot - 0.02, sz - 0.02], [1, 0.4, 0]);
     }
   }
-  P.warp(carId).addTo(body, mats, c.wheelX);
-  Q.addTo(body, mats, c.wheelX);
+  P.warp(carId).addTo(body, mats, room);
+  Q.addTo(body, mats, room);
 
   // ---- Secondary colour: thin stripe along the sills (follows the arches) ----
   const secondary = new THREE.Group();
@@ -688,22 +708,33 @@ export function buildCarModel(carId: CarId, rimId: string, rimScale: number, kit
       H.in('body').box(0.03, 0.006, 0.25, x + 0.018, hy(x, z) + 0.012, s * z, 0.3);
     }
   }
-  if (sil.lightPod > 0) {
+  if (has('gills')) buildGills(carId, H, hp.x, hp.y, hl);
+  if (sil.pod) buildPod(sil.pod, carId, H, hp.x, hp.y, xf, spotLamp);
+  else if (sil.lightPod > 0) {
     const n = sil.lightPod;
     const px = hl + (b.noseCut - 0.02);
     const r = n === 2 ? 0.12 : 0.105;
     const gap = n === 2 ? 0.52 : 0.27;
     const drop = b.bumper === 'chin' && n === 4;
-    for (let k = 0; k < n; k++) {
+    const row = b.bumper === 'works' && n === 4; // on a bar low in front of the grille
+    if (row) {
+      const y = hy(hl - 0.02) - 0.215;
+      for (let k = 0; k < n; k++) {
+        const z = (k - (n - 1) / 2) * 0.25;
+        spotLamp(H, [px + 0.2 - Math.abs(z) * 0.06, y, z], 0.112);
+        H.in('trim').bar([px + 0.02, y + 0.02, z], [px + 0.14, y, z], 0.04, 0.05);
+      }
+      H.in('chrome').geo(new THREE.CylinderGeometry(0.014, 0.014, 1.16, 10).rotateX(Math.PI / 2).translate(px + 0.13, y - 0.112, 0));
+    } else for (let k = 0; k < n; k++) {
       const z = (k - (n - 1) / 2) * gap;
       const y0 = hy(hl - 0.02, z);
       const outer = drop && (k === 0 || k === n - 1);
       spotLamp(H, [px + (outer ? 0.12 : 0.05), y0 + (outer ? -0.1 : r + 0.012), z * (outer ? 1.02 : 1)], r);
       H.in('trim').bar([px - 0.08, y0 - 0.02, z], [px + 0.02, y0 + (outer ? -0.1 : 0.05), z], 0.03, 0.04);
     }
-    if (!drop) H.in('trim').box(0.024, 0.024, gap * (n - 1) + 0.1, px, hy(hl - 0.02) + 0.012, 0);
+    if (!drop && !row) H.in('trim').box(0.024, 0.024, gap * (n - 1) + 0.1, px, hy(hl - 0.02) + 0.012, 0);
   }
-  H.addTo(hood, mats, c.wheelX, [hp.x, hp.y, hp.z]);
+  H.addTo(hood, mats, room, [hp.x, hp.y, hp.z]);
   sprung.add(hood);
 
   // ---- Doors: pivot at the front edge, skin extends backward, cut around the rear arch ----
@@ -728,7 +759,7 @@ export function buildCarModel(carId: CarId, rimId: string, rimScale: number, kit
     const hz = side * (flank(pivot.x - dl * 0.86, dTop - 0.075) + 0.018) - pivot.z;
     D.in('trim').box(0.15, 0.028, 0.014, -dl * 0.86, dTop - y0 - 0.075, hz);
     if (carId === 'comet' || carId === 'vagn') D.in('trim').loft(doorRows(pivot.x - dl, pivot.x, -0.095, -0.05, 0, 0.022, side, pivot.x, y0, pivot.z), () => [0, 0, side]);
-    D.addTo(door, mats, c.wheelX, [pivot.x, y0, pivot.z]);
+    D.addTo(door, mats, room, [pivot.x, y0, pivot.z]);
     sprung.add(door);
     // Shut line: a dark, slightly larger panel on the body behind the door.
     const gap = new Soup().loft(doorRows(pivot.x - dl - 0.007, pivot.x + 0.007, y0 - 0.007, dTop + 0.005, 0, 0.004, side, 0, 0, 0), () => [0, 0, side]);
@@ -743,7 +774,7 @@ export function buildCarModel(carId: CarId, rimId: string, rimScale: number, kit
     at(g, p);
     const B = new Parts();
     buildBumper(carId, dir, B, has('bullbar'));
-    B.warp(carId).shift(-p.x, -p.y, -p.z).addTo(g, mats, c.wheelX, [p.x, p.y, p.z]);
+    B.warp(carId).shift(-p.x, -p.y, -p.z).addTo(g, mats, room, [p.x, p.y, p.z]);
     sprung.add(g);
   }
 
@@ -756,24 +787,24 @@ export function buildCarModel(carId: CarId, rimId: string, rimScale: number, kit
     const node = new THREE.Group();
     node.name = wheelNames[i] ?? 'wheel';
     node.rotation.order = 'YXZ'; // spin about the axle first, then steer about Y
-    node.position.set(w.pos.x, m.archY, w.pos.z + side * wheelOut);
-    node.add(mesh(buildTyre(w.radius, m.wheelWidth), mats.tyre));
-    node.add(placeRim(buildRim(rimId, mats.rim, w.radius, rimScale), side));
+    node.position.set(w.pos.x, room.y, w.pos.z + side * wheelOut);
+    node.add(mesh(buildTyre(w.radius, room.w, room.rim), mats.tyre));
+    node.add(placeRim(buildRim(rimId, mats.rim, w.radius, rimScale * room.rim), side, room.w));
     root.add(node);
     const coil = new Soup().geo(new THREE.TubeGeometry(new Helix(0.062, 5), 40, 0.013, 4));
     coil.geo(new THREE.CylinderGeometry(0.026, 0.026, 1, 6).translate(0, 0.5, 0));
     const spring = mesh(coil.build(), mats.spring, undefined, false);
-    spring.position.set(w.pos.x, m.archY, side * (Math.abs(w.pos.z) - m.springInM));
-    spring.scale.y = m.springTopY - m.archY;
+    spring.position.set(w.pos.x, room.y, side * (Math.abs(w.pos.z) - m.springInM));
+    spring.scale.y = m.springTopY - room.y;
     root.add(spring);
     springs.push(spring);
     const reach = Math.abs(w.pos.z) - m.armInZ;
     const arm = mesh(new Soup().bar([-0.12, 0, 0], [0, 0, side * reach], 0.035, 0.05).bar([0.12, 0, 0], [0, 0, side * reach], 0.035, 0.05).build(), mats.trim, undefined, false);
-    arm.position.set(w.pos.x, m.archY - 0.06, side * m.armInZ);
+    arm.position.set(w.pos.x, room.y - 0.06, side * m.armInZ);
     const disc = new Soup();
-    disc.geo(new THREE.CylinderGeometry(w.radius * 0.5, w.radius * 0.5, 0.022, 28).rotateX(Math.PI / 2).translate(0, 0.06, side * (reach + m.wheelWidth * 0.12)));
+    disc.geo(new THREE.CylinderGeometry(w.radius * 0.5, w.radius * 0.5, 0.022, 28).rotateX(Math.PI / 2).translate(0, 0.06, side * (reach + room.w * 0.12)));
     arm.add(mesh(disc.build(), mats.chrome, 'disc', false));
-    const cal = mesh(new Soup().box(0.08, 0.15, 0.06, -w.radius * 0.42, 0.09, side * (reach + m.wheelWidth * 0.12)).build(), mats.caliper, 'caliper', false);
+    const cal = mesh(new Soup().box(0.08, 0.15, 0.06, -w.radius * 0.42, 0.09, side * (reach + room.w * 0.12)).build(), mats.caliper, 'caliper', false);
     arm.add(cal);
     root.add(arm);
     arms.push(arm);

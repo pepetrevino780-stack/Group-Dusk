@@ -3,8 +3,10 @@ import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { CH, channel, CLAP_ACT, FILLER_ACTS, NEAR_ACT, N_CH, PLAYER_ACTS, RIVAL_ACTS, sampleAct, type Act } from '../src/podium/acts';
 import { castOf, classify, lookOf, type Racer } from '../src/podium/cast';
-import { Figure } from '../src/podium/figure';
+import { Figure } from '../src/people/figure';
 import { RIVAL_IDS } from '../src/game/grudge';
+import { IDENTITY, marshalLook } from '../src/people/identity';
+import { portrait } from '../src/people/portraits';
 
 const all: Array<[string, Act]> = [['clap', CLAP_ACT], ['near', NEAR_ACT]];
 for (const p of [1, 2, 3] as const) {
@@ -58,8 +60,67 @@ describe('acts', () => {
         f.pose[channel('crouch')] = c;
         f.apply();
         f.root.updateMatrixWorld(true);
-        box.setFromObject(f.root);
+        box.setFromObject(f.root, true);
         expect(Math.abs(box.min.y), `${id} crouch ${c}`).toBeLessThan(0.05);
+      }
+      f.dispose();
+    }
+  });
+});
+
+describe('people', () => {
+  it('are cut from one geometry each, light enough for a phone, and every bone is used right', () => {
+    const looks = [...RIVAL_IDS.map((id) => lookOf(racer(id, 0, { id }))), lookOf(racer('You', 0, { you: true })), marshalLook(0), marshalLook(1), ...['A', 'Otto', 'Mia', 'Finn', 'Kai', 'Jo', 'Lena', 'Sam'].map((n) => lookOf(racer(n, 0)))];
+    for (const l of looks) {
+      const f = new Figure(l);
+      expect(f.triangles, l.head).toBeLessThan(6200);
+      const g = f.mesh.geometry;
+      const w = g.getAttribute('skinWeight');
+      const ix = g.getAttribute('skinIndex');
+      const n = f.mesh.skeleton.bones.length;
+      for (let i = 0; i < w.count; i++) {
+        expect(Math.abs(w.getX(i) + w.getY(i) - 1)).toBeLessThan(1e-4);
+        expect(Math.max(ix.getX(i), ix.getY(i))).toBeLessThan(n);
+      }
+      for (const v of g.getAttribute('position').array) if (!Number.isFinite(v)) throw new Error(`${l.head}: a point is lost`);
+      f.dispose();
+    }
+  });
+
+  it('look like their portraits: skin, hair and suit come from one place', () => {
+    const css = (c: number): string => `#${c.toString(16).padStart(6, '0')}`;
+    for (const id of RIVAL_IDS) {
+      const l = IDENTITY[id];
+      const pic = portrait(id, 'neutral');
+      for (const c of [l.skin, l.hair, l.face.iris, l.suit.main]) expect(pic, `${id} ${css(c)}`).toContain(css(c));
+      expect(lookOf(racer('x', 0, { id }))).toMatchObject({ head: id, skin: l.skin, hair: l.hair, suit: l.suit, shape: l.shape });
+    }
+    // Nobody is another one in other colours
+    for (const k of ['cut'] as const) expect(new Set(RIVAL_IDS.map((id) => IDENTITY[id].suit[k])).size).toBe(RIVAL_IDS.length);
+    expect(new Set(RIVAL_IDS.map((id) => IDENTITY[id].shape.height)).size).toBe(RIVAL_IDS.length);
+  });
+
+  it('hold the cup upright in the hand, and the other hand comes to it', () => {
+    for (const id of RIVAL_IDS) {
+      const f = new Figure(lookOf(racer(id, 0, { id })));
+      const act = RIVAL_ACTS[id][1];
+      expect(act.prop, id).toBe('cup');
+      const up = new THREE.Vector3(0, 1, 0);
+      for (let t = 0; t < act.end; t += 0.2) {
+        sampleAct(act, t, f.pose);
+        f.apply();
+        f.root.updateMatrixWorld(true);
+        f.grasp(up);
+        f.root.updateMatrixWorld(true);
+        const hand = f.hand.getWorldPosition(new THREE.Vector3());
+        // In front of or over the body, never inside it
+        expect(Math.hypot(hand.x, hand.z) > 0.17 || hand.y > 1.75, `${id} at ${t.toFixed(1)} s`).toBe(true);
+        const both = f.pose[channel('both')] ?? 0;
+        if (both < 0.99) continue;
+        const to = hand.clone().add(new THREE.Vector3(0.1, 0.1, 0));
+        f.reach(1, to, 1, up);
+        f.root.updateMatrixWorld(true);
+        expect(f.handL.getWorldPosition(new THREE.Vector3()).distanceTo(to), `${id}: left hand at ${t.toFixed(1)} s`).toBeLessThan(0.16);
       }
       f.dispose();
     }

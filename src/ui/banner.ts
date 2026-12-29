@@ -52,6 +52,11 @@ export class BannerManager {
     }, 0);
   }
 
+  /** The bottom right corner belongs to the buy button: nobody should open an ad with a press meant for it. */
+  private high(): boolean {
+    return document.querySelector('.buybar') !== null;
+  }
+
   /** Free rectangle right of the side panel and below the top bar. */
   private fits(w: number, h: number): boolean {
     const B = CONFIG.banner;
@@ -59,7 +64,8 @@ export class BannerManager {
     const bar = document.querySelector('.gd-topbar');
     const left = panel ? panel.getBoundingClientRect().right + B.gapPx : 0;
     const top = bar ? bar.getBoundingClientRect().bottom + B.gapPx : 0;
-    if (h > window.innerHeight * B.maxHeightFrac) return false; // keep the car preview visible
+    // Keep the car preview visible; over a buy bar the banner is a flat strip at the top
+    if (h > window.innerHeight * (this.high() ? B.stripHeightFrac : B.maxHeightFrac)) return false;
     return window.innerWidth - B.marginPx - left >= w && window.innerHeight - B.marginPx - top >= h;
   }
 
@@ -72,6 +78,10 @@ export class BannerManager {
     el.className = 'gd-banner';
     el.style.width = `${w}px`;
     el.style.height = `${h}px`;
+    if (this.high()) {
+      el.style.bottom = 'auto';
+      el.style.top = `${Math.round(document.querySelector('.gd-topbar')?.getBoundingClientRect().bottom ?? 60) + 6}px`;
+    }
     document.body.appendChild(el);
     this.el = el;
     const ok = await this.platform.showBanner(ID, w, h);

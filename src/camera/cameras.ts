@@ -47,6 +47,9 @@ export interface CameraTarget {
   slide?: number;
   /** Seconds in the air (0 on the ground). */
   air?: number;
+  /** 0..1: in a slipstream, and the moment a catch-up boost comes on. */
+  tow?: number;
+  kick?: number;
 }
 
 /** 0 when slow .. 1 at full speed feel. */
@@ -144,7 +147,9 @@ export class CameraRig {
       this.aloft = damp(this.aloft, (t.air ?? 0) > C.airFromS && !this.reduceMotion ? 1 : 0, (t.air ?? 0) > 0 ? 3.5 : 5, dt);
       const want = Math.max(-C.accelPullMax, Math.min(C.accelPullMax, (t.accel ?? 0) * C.accelPull));
       const bo = t.boost ?? 0;
-      this.pull = damp(this.pull, this.reduceMotion ? 0 : want + bo * CONFIG.nitro.pull, 3, dt);
+      const A = CONFIG.draftFx.camera;
+      // Drawn in behind the car ahead; a boost leaves the camera behind for a moment
+      this.pull = damp(this.pull, this.reduceMotion ? 0 : want + bo * CONFIG.nitro.pull - (t.tow ?? 0) * A.towIn + (t.kick ?? 0) * A.kickBack, 3, dt);
       const dist = C.chaseDist + (C.chaseDistFast - C.chaseDist) * level + this.pull + C.airBack * this.aloft + C.driftBack * this.sideways;
       const height = C.chaseHeight + (C.chaseHeightFast - C.chaseHeight) * level + C.airUp * this.aloft;
       _target.copy(_flatFwd).multiplyScalar(-dist).addScaledVector(WORLD_UP, height);
@@ -175,7 +180,7 @@ export class CameraRig {
       // Keep the camera out of hills/walls: ray from the car to the camera.
       this.resolveCollision(obj.position);
       const kick = this.reduceMotion ? 0 : Math.min(1, Math.max(0, t.speed / C.fovSpeedRef));
-      targetFov = C.fovMin + (C.fovMax - C.fovMin) * kick * Math.sqrt(kick) + (this.reduceMotion ? 0 : bo * CONFIG.nitro.fov);
+      targetFov = C.fovMin + (C.fovMax - C.fovMin) * kick * Math.sqrt(kick) + (this.reduceMotion ? 0 : bo * CONFIG.nitro.fov + (t.tow ?? 0) * A.towFov + (t.kick ?? 0) * A.kickFov);
       this.camera.position.copy(this.pos);
       this.camera.up.copy(WORLD_UP);
       this.camera.lookAt(_lookW);
@@ -211,7 +216,7 @@ export class CameraRig {
     // Speed shake: a fast, fine buzz that grows with speed and with rough ground.
     if (!this.reduceMotion) {
       const S = CONFIG.speedFx.shake;
-      const lv = speedLevel(t.speed) + (t.boost ?? 0) * CONFIG.nitro.shake;
+      const lv = speedLevel(t.speed) + (t.boost ?? 0) * CONFIG.nitro.shake + (t.kick ?? 0) * CONFIG.draftFx.camera.kickShake;
       const rough = (t.rough ?? 0) * Math.min(1, t.speed / 20);
       const inside = this.mode === 'chase' ? 1 : 0.55;
       const ap = (S.pos * lv * lv + S.roughPos * rough) * inside;

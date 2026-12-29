@@ -108,11 +108,9 @@ export class Sky {
     (u['uSun']?.value as THREE.Color).setHex(p.sun);
   }
 
-  /** Point the sun along a heading (yaw of the stage's main direction) so it sits behind the camera. */
-  setSunYaw(yaw: number): void {
-    const el = (CONFIG.sky.sunElevationDeg * Math.PI) / 180;
-    // Behind the car = opposite of the heading direction.
-    this.sunDir.set(-Math.cos(yaw) * Math.cos(el), Math.sin(el), Math.sin(yaw) * Math.cos(el)).normalize();
+  /** The menu's long lens makes the disc look bigger: it gets a smaller one. */
+  setSunSize(deg: number): void {
+    if (this.mat.uniforms['uSunSize']) this.mat.uniforms['uSunSize'].value = (deg * Math.PI) / 180;
   }
 
   /** haze 0..1 of this colour over everything, sun disc 0..1, moon 0..1. */

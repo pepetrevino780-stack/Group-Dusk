@@ -6,7 +6,9 @@ import type { Biome } from '../types';
 import { block } from './buildings';
 import { Kit, signAtlas, signGeometry } from './kit';
 import { buildMark, villageHouse } from './marks';
+import { buildOver, buildProp } from './models/wayside';
 import { paint, type Painted } from './shapes';
+import type { Fluid } from './scenery';
 import type { StagePhysics } from './stagePhysics';
 import { terrainHeightAt } from './terrain';
 import { lightWater, waterMaterial } from './waterVisual';
@@ -59,7 +61,7 @@ export class KitVisual {
   }
 
   /** Bakes a finished tray into meshes. */
-  put(k: Kit, biome: Biome, name: string): void {
+  put(k: Kit, biome: Biome, name: string, fluid?: Fluid): void {
     const s = this.mesh(k.solid, this.solid, k.rng, 0.1);
     if (s) {
       s.castShadow = this.shadows;
@@ -95,7 +97,7 @@ export class KitVisual {
         flow.set([p.getX(i) * 3.1, down * f.h * 0.42, 0.3 + side * 0.7, f.ice ? 0 : 0.42], i * 4);
       }
       g.setAttribute('aFlow', new THREE.BufferAttribute(flow, 4));
-      const mat = this.keep(waterMaterial(biome, this.time, 1, f.ice ? 0 : 0.3, f.ice ? 1 : 0));
+      const mat = this.keep(waterMaterial(biome, this.time, 1, f.ice ? 0 : 0.3, f.ice ? 1 : 0, f.fluid ?? fluid));
       this.falling.push(mat);
       mat.side = THREE.DoubleSide;
       const m = new THREE.Mesh(g, mat);
@@ -179,13 +181,13 @@ export class KitVisual {
     const t = this.time.value;
     for (const m of this.turning) {
       const q = m.o.userData['yaw'] as THREE.Quaternion;
-      const a = m.kind === 'nod' ? Math.sin(t * m.speed + m.base.x) * m.amount : t * m.speed;
+      const a = m.kind === 'nod' || m.kind === 'sway' ? Math.sin(t * m.speed + m.base.x) * m.amount : t * m.speed;
       if (m.kind === 'cable' && m.way) {
         const l = m.way.length();
         const f = (((t * m.speed) / l + m.at) % 1 + 1) % 1;
         m.o.position.copy(m.base).addScaledVector(m.way, f);
       } else if (m.kind === 'bob') m.o.position.y = m.base.y + Math.sin(t * m.speed + m.base.x) * m.amount;
-      else m.o.quaternion.copy(q).multiply(_q.setFromAxisAngle(m.kind === 'spinX' ? _x : m.kind === 'spinY' ? _y : _z, a));
+      else m.o.quaternion.copy(q).multiply(_q.setFromAxisAngle(m.kind === 'spinX' ? _x : m.kind === 'spinY' || m.kind === 'sway' ? _y : _z, a));
     }
   }
 
@@ -207,8 +209,28 @@ export function buildSceneryVisual(parent: THREE.Object3D, st: StagePhysics, sha
     k.snow = def.biome === 'snow';
     const [c, s] = [Math.cos(m.yaw), Math.sin(m.yaw)];
     const gy = (x: number, z: number): number => terrainHeightAt(st.terrain, m.x + x * c + z * s, m.z - x * s + z * c) - m.y;
-    k.at(m.x, m.y, m.z, m.yaw, () => buildMark(k, m.kind, def.biome, m.r, gy));
-    v.put(k, def.biome, `mark_${m.kind}`);
+    k.at(m.x, m.y, m.z, m.yaw, () => buildMark(k, m.kind, def.biome, m.r, gy, m.up));
+    v.put(k, def.biome, `mark_${m.kind}`, st.scenery.scene.fluid);
+  }
+  // Groups beside the road: one mesh per stretch, so what is far behind is not drawn
+  const bins = new Map<number, Kit>();
+  for (const q of st.scenery.props) {
+    const key = Math.floor(q.s / 180);
+    let k = bins.get(key);
+    if (!k) {
+      bins.set(key, (k = new Kit(new Rng(q.seed))));
+      k.snow = def.biome === 'snow';
+    }
+    const kit = k;
+    const [c, s] = [Math.cos(q.yaw), Math.sin(q.yaw)];
+    kit.at(q.x, q.y, q.z, q.yaw, () => buildProp(kit, q.kind, q.r, def.biome, (x, z) => terrainHeightAt(st.terrain, q.x + x * c + z * s, q.z - x * s + z * c) - q.y));
+  }
+  for (const [key, k] of bins) v.put(k, def.biome, `wayside_${key}`);
+  for (const o of st.scenery.overs) {
+    const k = new Kit(new Rng(o.seed));
+    k.snow = def.biome === 'snow';
+    k.at(o.x, o.y, o.z, o.yaw, () => buildOver(k, o.kind, o.half, o.feet, def.biome));
+    v.put(k, def.biome, `over_${o.kind}`);
   }
   // Streets behind the village's front row
   const back = new Kit(new Rng((def.seed ^ 0xbac4) >>> 0));
@@ -216,7 +238,7 @@ export function buildSceneryVisual(parent: THREE.Object3D, st: StagePhysics, sha
   st.scenery.back.forEach((b, q) => {
     back.at(b.x, b.y, b.z, b.yaw, () => {
       if (b.floors > 3) block(back, b.w, b.d, b.floors, [0x8a7a98, 0xa86a5a, 0x7a8aa0, 0xb08a70][q % 4] ?? 0x8a7a98, 0xe8dcd8, q % 5 === 1 ? 'HOTEL' : q % 5 === 3 ? 'CINEMA' : undefined);
-      else villageHouse(back, def.biome, b.w, b.d, b.floors, q, false, undefined, 2.5);
+      else villageHouse(back, st.scenery.scene.houses ?? def.biome, b.w, b.d, b.floors, q, false, undefined, 2.5);
     });
   });
   if (st.scenery.back.length) v.put(back, def.biome, 'back_streets');

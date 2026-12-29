@@ -1,6 +1,7 @@
 // What stands on and beside the road on the written stages: bridges over rivers, tunnels, water to
 // drive through, single boulders at the apex, villages. Pure data, seeded; featuresVisual.ts draws it and
 // stagePhysics.ts gives it colliders, from the same numbers.
+import { baseOf } from './biomes';
 import { CONFIG } from '../config';
 import { Rng } from '../core/rng';
 import type { Box } from './decoration';
@@ -75,7 +76,7 @@ export function carveZones(t: TerrainData, d: StageData, index: RoadIndex): void
     const cz = d.pos[mid + 2] ?? 0;
     const y = d.pos[mid + 1] ?? 0;
     const C = z.kind === 'bridge' ? F.bridge : F.wade;
-    const depth = z.kind === 'bridge' ? F.bridge.depthM[d.params.def.biome] : F.wade.depthM;
+    const depth = z.kind === 'bridge' ? F.bridge.depthM[baseOf(d.params.def.biome)] : F.wade.depthM;
     const reach = C.reachM + 20;
     const c0 = Math.max(0, Math.floor((cx - reach - t.minX) / t.cell));
     const c1 = Math.min(t.ncols, Math.ceil((cx + reach - t.minX) / t.cell));
@@ -154,7 +155,7 @@ export function buildFeatures(d: StageData, index: RoadIndex, t: TerrainData): F
         out.rails.push(...a.reverse(), ...m, ...b);
       }
       const p = beside(mid, 0);
-      out.waters.push({ x: p.x, y: p.y - F.bridge.depthM[d.params.def.biome] + F.bridge.waterM, z: p.z, yaw: p.yaw, along: z.to - z.from, across: F.bridge.reachM * 2, zone: z });
+      out.waters.push({ x: p.x, y: p.y - F.bridge.depthM[baseOf(d.params.def.biome)] + F.bridge.waterM, z: p.z, yaw: p.yaw, along: z.to - z.from, across: F.bridge.reachM * 2, zone: z });
     } else if (z.kind === 'wade') {
       const p = beside(mid, 0);
       out.waters.push({ x: p.x, y: p.y + F.wade.waterM, z: p.z, yaw: p.yaw, along: z.to - z.from + 6, across: F.wade.reachM * 2, zone: z });

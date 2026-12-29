@@ -3,7 +3,7 @@
 import { WEATHER_LABEL } from '../stage/weather';
 import './screens.css';
 import { CONFIG } from '../config';
-import { CAR_IDS, DAMAGE_PARTS, SURFACES, type CarId, type DamagePart, type TyreType } from '../types';
+import { ALL_CARS, DAMAGE_PARTS, DIFFICULTIES, SURFACES, type CarId, type DamagePart, type TyreType } from '../types';
 import type { App, DrivePlan } from '../game/app';
 import type { RaceResult } from '../game/session';
 import type { AppliedResult } from '../game/results';
@@ -11,8 +11,9 @@ import { doubleCoins } from '../game/results';
 import { MEDAL_RANK, formatDelta, formatTime, nextMedal } from '../game/medals';
 import { challengeRace, TIERS } from '../game/challenge';
 import { dailyRallyBestKey, isDamaged, repair, repairAvailable } from '../game/daily';
-import { careerStages, getStage } from '../stage/stages';
-import { carPrice, nextCar, nextRace, raceDone } from '../game/progression';
+import { BIOME_INFO } from '../stage/biomes';
+import { CAREER_IDS, careerStages, getStage } from '../stage/stages';
+import { carPrice, nextCar, raceDone } from '../game/progression';
 import { progressView } from '../game/results';
 import { performanceClass, performanceRating } from '../game/economy';
 import { upgradeMultipliers } from '../car/upgrades';
@@ -21,6 +22,11 @@ import type { Screen } from './router';
 import { button, h } from './dom';
 import { MEDAL_LABEL, medalIcon, medalTime, raceStrip } from './medals';
 import * as menus from './menus';
+import { hasWon, hardWinId, coinsOf, winCount, type CareerReward } from '../game/career';
+import { DIFFICULTY_LABEL } from '../game/difficulty';
+import { liveryArt } from '../car/liveries';
+import { difficultyPicker } from './career';
+import { cup, cups } from './cups';
 import { boxReady, type Goal } from '../game/rewards';
 import { contractText } from '../game/contracts';
 import type { ReplayCam } from '../game/replay';
@@ -61,12 +67,24 @@ export function preStage(app: App, plan: DrivePlan): Screen {
       const daily = plan.mode === 'dailyRally' || plan.mode === 'dailyRecord';
       const panel = menus.page(root, app, daily ? p.name.toUpperCase() : `${plan.duel ? 'DUEL' : MODE_LABEL[plan.mode]} — ${p.name.toUpperCase()}`, () => this.back());
       const info = h('div', 'gd-row info', '', panel);
-      h('span', 'chip', `${p.def.biome.toUpperCase()}`, info);
+      h('span', 'chip', BIOME_INFO[p.def.biome].name, info);
       h('span', 'chip', p.surfaceLabel.toUpperCase(), info);
       h('span', 'chip', WEATHER_LABEL[p.weather ?? 'clear'].toUpperCase(), info);
       h('span', 'chip', `${(p.def.lengthM / 1000).toFixed(1)} KM${p.def.laps > 1 ? ` × ${p.def.laps} LAPS` : ''}`, info);
       h('span', 'chip', '★'.repeat(p.stars), info);
       if (p.character) h('p', 'muted', p.character, panel);
+      if (plan.mode === 'career' && !plan.tutorial && !plan.duel && !plan.testDrive) {
+        const c = s.career;
+        const row = h('div', 'gd-row wrap', '', panel);
+        cups(row, c, p.def.id);
+        const got = c.claimed.includes(hardWinId(p.def.id));
+        h('span', `small hreward${got ? ' got' : ''}`, `${got ? '✓ ' : ''}HARD REWARD ◆ ${coinsOf(hardWinId(p.def.id))}`, row);
+        difficultyPicker(app, panel, () => {
+          // The same card again, with the same contracts
+          const again = app.careerPlan(p.def.id);
+          app.router.show(preStage(app, { ...again, setup: plan.setup, contracts: plan.contracts, contractsRerolled: plan.contractsRerolled }));
+        }, p.def.id);
+      }
       if (plan.challenge) {
         const cr = challengeRace(plan.challenge.tier, plan.challenge.race);
         if (cr) {
@@ -151,7 +169,7 @@ export function preStage(app: App, plan: DrivePlan): Screen {
         if (plan.carLocked) {
           h('div', 'card sel', `${app.carName(plan.setup.carId).toUpperCase()}`, cars);
         } else {
-          for (const id of CAR_IDS) {
+          for (const id of ALL_CARS) {
             if (!s.ownedCars.includes(id)) continue;
             const b = button(cars, `${app.carName(id).toUpperCase()}  ·  ${carClass(app, id)}`, () => choose(id), { alt: id !== plan.setup.carId, cls: 'card' });
             if (id === plan.setup.carId) b.classList.add('sel');
@@ -242,7 +260,7 @@ export function crashDialog(app: App): Screen {
 
 // ---------------------------------------------------------------- Finish
 
-export function finishScreen(app: App, plan: DrivePlan, r: RaceResult, a: AppliedResult | null, goals: readonly Goal[] = []): Screen {
+export function finishScreen(app: App, plan: DrivePlan, r: RaceResult, a: AppliedResult | null, goals: readonly Goal[] = [], rewards: readonly CareerReward[] = []): Screen {
   let doubled = false;
   /** Opened before (back from the replay): nothing fills or counts down again. */
   let seen = false;
@@ -265,6 +283,8 @@ export function finishScreen(app: App, plan: DrivePlan, r: RaceResult, a: Applie
         else if (a.prevBestMs !== null) h('div', 'fpb', `BEST ${formatTime(a.prevBestMs)}  ${formatDelta(r.timeMs - a.prevBestMs)}`, p);
         progress(app, plan, r, a, p, !seen);
       }
+      if (a?.career) careerResult(app, plan, a, p, !seen);
+      for (const w of rewards) for (const t of rewardText(w)) h('div', 'fgold', t, p);
       // The ones who remember: how they took it
       if (a && r.grudges.length > 0) {
         const row = h('div', 'rivals2', '', p);
@@ -441,8 +461,52 @@ function progress(app: App, plan: DrivePlan, r: RaceResult, a: AppliedResult, p:
   const side = h('div', 'fland', '', row);
   const list = careerStages(land);
   const got = list.filter((x) => raceDone(x.def.id, pv)).length;
-  h('small', '', got === list.length ? `EVERY ${land.toUpperCase()} RACE FINISHED` : `${land.toUpperCase()}: ${got}/${list.length} FINISHED`, side);
-  raceStrip(side, land, s, { ...(fresh && first ? { just: id } : {}), next: nextRace(pv, id), medals: true });
+  h('small', '', got === list.length ? `EVERY ${BIOME_INFO[land].name} RACE FINISHED` : `${BIOME_INFO[land].name}: ${got}/${list.length} FINISHED`, side);
+  raceStrip(side, land, s, { ...(fresh && first ? { just: id } : {}), next: app.nextCareer(id), medals: true });
+}
+
+/** A Career race against rivals: what winning it (or not) means, and the way to the next difficulty. */
+function careerResult(app: App, plan: DrivePlan, a: AppliedResult, p: HTMLElement, fresh: boolean): void {
+  const o = a.career;
+  if (!o) return;
+  const c = app.save.data.career;
+  const id = plan.params.def.id;
+  const box = h('div', `fcareer lv-${o.difficulty}${app.settings.reduceMotion ? ' calm' : ''}`, '', p);
+  cup(box, o.difficulty, o.won || hasWon(c, id, o.difficulty), o.first && fresh ? 'fresh' : '');
+  const label = DIFFICULTY_LABEL[o.difficulty];
+  if (o.won) h('b', '', `${o.first ? 'WON' : 'WON AGAIN'} ON ${label}`, box);
+  else h('b', '', `${label}: ${o.marginS.toFixed(1)} S BEHIND THE WINNER`, box);
+  h('span', '', o.won ? `${winCount(c, o.difficulty)}/${CAREER_IDS.length} ${label} WINS` : 'ONLY 1ST PLACE COUNTS', box);
+  const up = DIFFICULTIES[DIFFICULTIES.indexOf(o.difficulty) + 1];
+  const down = DIFFICULTIES[DIFFICULTIES.indexOf(o.difficulty) - 1];
+  const again = (d: typeof o.difficulty): void => {
+    c.difficulty = d;
+    app.save.save();
+    app.goTo(id);
+  };
+  if (app.nitroDue) return;
+  // Won easily: the next one up. Far behind: the next one down.
+  if (o.won && up && !hasWon(c, id, up)) button(box, `${o.marginS >= CONFIG.career.tryHarderS ? 'TOO EASY? ' : ''}SAME RACE ON ${DIFFICULTY_LABEL[up]}`, () => again(up), { alt: true });
+  else if (!o.won && down && !hasWon(c, id, down) && o.marginS >= CONFIG.career.tryEasierS) button(box, `TRY IT ON ${DIFFICULTY_LABEL[down]}`, () => again(down), { alt: true });
+}
+
+/** One-time Career rewards, in words. */
+function rewardText(w: CareerReward): string[] {
+  const coins = `+◆ ${w.coins.toLocaleString('en-US')}`;
+  const name = (w.item ? (liveryArt(w.item)?.name ?? shopItem(w.item)?.name ?? '') : '').toUpperCase();
+  const land = w.land ? BIOME_INFO[w.land].name : '';
+  switch (w.kind) {
+    case 'hardWin':
+      return [`★ FIRST WIN ON HARD HERE  ${coins}`];
+    case 'milestone':
+      return [`★ ${w.wins ?? ''} HARD WINS: ${name || coins}`];
+    case 'livery':
+      return [name ? `★ ${land} COMPLETE: ${name} LIVERY` : `★ ${land} COMPLETE  ${coins}`];
+    case 'landHard':
+      return [`★ ALL OF ${land} WON ON HARD  ${coins}${name ? ` AND THE ${name} LIVERY` : ''}`];
+    case 'legend':
+      return ['★ LEGEND OF THE RALLY: THE SECRET CAR IS YOURS'];
+  }
 }
 
 /** The next race starts by itself unless the player touches anything. Returns the way to call it off. */
@@ -601,9 +665,9 @@ function nextAction(app: App, plan: DrivePlan, r: RaceResult, a: AppliedResult |
   if (plan.testDrive) return null;
   switch (plan.mode) {
     case 'career': {
-      const id = nextRace(progressView(s), plan.params.def.id);
+      const id = app.nextCareer(plan.params.def.id);
       // Something to decide first (a new car, a duel): wait for the player
-      const choice = !a || plan.tutorial || plan.duel !== undefined || a.newCars.length > 0 || r.grudges.some((e) => s.grudges[e.id].duel);
+      const choice = !a || plan.tutorial || plan.duel !== undefined || a.newCars.length > 0 || r.grudges.some((e) => s.grudges[e.id].duel) || (a.career !== null && !a.career.won && a.career.difficulty === 'hard');
       return { label: `NEXT RACE: ${getStage(id).name.toUpperCase()}`, auto: !choice, go: () => app.goTo(id), card: () => app.goTo(id, true) };
     }
     case 'challenge': {

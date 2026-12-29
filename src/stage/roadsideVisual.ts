@@ -36,7 +36,7 @@ function join(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
 
 function tuftGeometry(biome: Biome): THREE.BufferGeometry {
   const parts: THREE.BufferGeometry[] = [];
-  if (biome === 'forest') {
+  if (biome === 'forest' || biome === 'coast' || biome === 'savanna') {
     for (let k = 0; k < 5; k++) {
       const a = k * 2.4;
       parts.push(part(new THREE.ConeGeometry(0.07, 0.55 + (k % 3) * 0.14, 3).translate(0, 0.28, 0).rotateZ(0.35).rotateY(a).translate(Math.cos(a) * 0.08, 0, -Math.sin(a) * 0.08), 0xffffff));

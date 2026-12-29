@@ -1,7 +1,9 @@
 // Cards of the rivals who remember you, and the screen that shows all five.
 import type { App } from '../game/app';
 import { CONFIG } from '../config';
-import { MOOD_TEXT, RIVALS, RIVAL_IDS, beatsToDuel, hasJoined, moodOf, portrait, type RivalId } from '../game/grudge';
+import { MOOD_TEXT, RIVALS, RIVAL_IDS, beatsToDuel, hasJoined, moodOf, type RivalId } from '../game/grudge';
+import { portrait } from '../people/portraits';
+import { TIERS, ladderComplete, raceId, raceUnlocked } from '../game/challenge';
 import { isOwned, shopItem } from '../game/shop';
 import { button, h } from './dom';
 import * as menus from './menus';
@@ -28,6 +30,11 @@ export function rivals(app: App): Screen {
     enter(root) {
       const s = app.save.data;
       const panel = menus.page(root, app, 'RIVALS', () => this.back(), true);
+      const lad = s.challenge;
+      const at = TIERS.find((t) => t.stages.some((_v, k) => raceUnlocked(lad, t.tier, k + 1) && !lad.won.includes(raceId(t.tier, k + 1))));
+      const ladder = button(panel, '', () => app.router.show(menus.challengeLadder(app)), { alt: true, cls: 'card wide ladder' });
+      h('b', '', 'CHALLENGE LADDER', ladder);
+      h('span', 'small', `${at ? `TIER ${at.tier} · ${at.name.toUpperCase()}` : ladderComplete(lad) ? 'LADDER COMPLETE' : 'OPEN'} · ${lad.won.length}/${TIERS.length * (TIERS[0]?.stages.length ?? 0)} RACES WON · Win a tier to open the next one.`, ladder);
       h('p', 'muted small', 'They remember what you do. Hit them or steal a win and they come after you. Race clean and they give you room.', panel);
       const list = h('div', 'rivals2 all', '', panel);
       for (const id of RIVAL_IDS) {

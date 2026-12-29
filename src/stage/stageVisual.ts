@@ -3,7 +3,8 @@
 import * as THREE from 'three';
 import { CONFIG } from '../config';
 import { Rng } from '../core/rng';
-import type { Ground } from '../types';
+import type { Biome, Ground } from '../types';
+import { terrainHeightAt } from './terrain';
 import { FloraVisual } from './floraVisual';
 import { LandVisual } from './landVisual';
 import type { StagePhysics } from './stagePhysics';
@@ -17,6 +18,9 @@ import { AirVisual } from './airVisual';
 import { EventsVisual } from './eventsVisual';
 import { FeaturesVisual } from './featuresVisual';
 import { buildSceneryVisual } from './sceneryVisual';
+import { CaveVisual } from './caveVisual';
+import { bakeLight } from './lightBake';
+import { TowersVisual } from './towersVisual';
 
 const L = CONFIG.stageLook;
 
@@ -63,14 +67,15 @@ function hex(c: number): string {
 }
 
 /** Gravel/tarmac/snow strip: base colour, darker wheel tracks, seeded specks. */
-function roadTexture(surface: Ground, seed: number): THREE.CanvasTexture {
-  const [w, h] = L.roadTexPx;
+function roadTexture(surface: Ground, biome: Biome, seed: number, painted: (typeof L.street)[keyof typeof L.street] | undefined): THREE.CanvasTexture {
+  const [w0, h] = L.roadTexPx;
+  const w = painted ? w0 * 2 : w0;
   const cv = document.createElement('canvas');
   cv.width = w;
   cv.height = h;
   const g = cv.getContext('2d');
   if (!g) throw new Error('2D canvas unavailable');
-  const c = L.road[surface];
+  const c = painted ?? L.roadOf[biome]?.[surface] ?? L.road[surface];
   g.fillStyle = hex(c.base);
   g.fillRect(0, 0, w, h);
   g.fillStyle = hex(c.track);
@@ -80,12 +85,35 @@ function roadTexture(surface: Ground, seed: number): THREE.CanvasTexture {
   for (let i = 0; i < (w * h) / 40; i++) g.fillRect(Math.floor(rng.float() * w), Math.floor(rng.float() * h), 1, 1);
   g.fillStyle = hex(c.track);
   for (let i = 0; i < (w * h) / 60; i++) g.fillRect(Math.floor(rng.float() * w), Math.floor(rng.float() * h), 1, 1);
+  if (painted) {
+    // Lines: solid at the edges, dashed in the middle (one dash per 10 m of road)
+    g.fillStyle = hex(painted.line);
+    for (const u of [0.08, 0.92]) g.fillRect(Math.round(w * u) - 1, 0, 2, h);
+    g.fillStyle = hex(painted.mid);
+    g.fillRect(w / 2 - 1, Math.round(h * 0.1), 3, Math.round(h * 0.46));
+  }
   const t = new THREE.CanvasTexture(cv);
   t.wrapS = THREE.ClampToEdgeWrapping;
   t.wrapT = THREE.RepeatWrapping;
   t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 4;
+  t.anisotropy = painted ? 8 : 4;
   return t;
+}
+
+/** Rivers, lakes and seas of lava light the ground round them (baked, no lamps). */
+function lavaLight(st: StagePhysics): number[] {
+  const out: number[] = [];
+  const add = (x: number, y: number, z: number, size: number): void => void out.push(x, y + 2, z, size, 1, 0.36, 0.08);
+  const { rivers, lakes, sea } = st.scenery;
+  for (const r of rivers) for (let k = 0; k < r.x.length; k += 3) add(r.x[k] ?? 0, r.y[k] ?? 0, r.z[k] ?? 0, 6);
+  for (const l of lakes) add(l.x, l.y, l.z, 10);
+  for (const w of st.features.waters) add(w.x, w.y, w.z, 7);
+  const t = st.terrain;
+  if (sea) for (let x = t.minX; x < t.minX + t.ncols * t.cell; x += 17) for (let z = t.minZ; z < t.minZ + t.nrows * t.cell; z += 17) {
+    if (terrainHeightAt(t, x, z) > sea.y - 0.5) continue;
+    if ([[26, 0], [-26, 0], [0, 26], [0, -26]].some(([a = 0, b = 0]) => terrainHeightAt(t, x + a, z + b) > sea.y)) add(x, sea.y, z, 8);
+  }
+  return out;
 }
 
 export function buildStageVisual(scene: THREE.Scene, st: StagePhysics, treeDensity: number, treeShadows = true): StageVisual {
@@ -100,7 +128,7 @@ export function buildStageVisual(scene: THREE.Scene, st: StagePhysics, treeDensi
   const roadMat = (s: Ground): THREE.MeshStandardMaterial => {
     let m = roadMats.get(s);
     if (!m) {
-      m = own.mat(new THREE.MeshStandardMaterial({ map: own.tex(roadTexture(s, d.params.def.seed)), vertexColors: true, roughness: s === 'mud' ? 0.42 : 1, metalness: 0 }));
+      m = own.mat(new THREE.MeshStandardMaterial({ map: own.tex(roadTexture(s, biome, d.params.def.seed, s === 'tarmac' && (biome === 'city' || biome === 'coast' || biome === 'tunnel') ? L.street[biome] : undefined)), vertexColors: true, roughness: s === 'mud' ? 0.42 : 1, metalness: 0 }));
       roadMats.set(s, m);
     }
     return m;
@@ -129,6 +157,8 @@ export function buildStageVisual(scene: THREE.Scene, st: StagePhysics, treeDensi
   const land = new LandVisual(group, st);
   const flora = new FloraVisual(group, st, treeDensity, treeShadows);
   const scenery = buildSceneryVisual(group, st, treeShadows);
+  const towers = new TowersVisual(group, st.scenery.towers, Math.max(st.data.params.night ?? 0, 0.25), treeShadows);
+  const cave = new CaveVisual(group, st);
   const air = new AirVisual(group, st);
   const events = new EventsVisual(group, st.events, biome, d.params.def.seed, treeShadows, treeDensity > 0.6);
   const mtx = new THREE.Matrix4();
@@ -162,7 +192,10 @@ export function buildStageVisual(scene: THREE.Scene, st: StagePhysics, treeDensi
   const roadside = new RoadsideVisual(group, buildRoadside(st), biome, treeDensity);
   const extras = new ExtrasVisual(group, st, roadMat);
   const features = new FeaturesVisual(group, st, treeShadows);
-  features.glows.push(...scenery.glows, ...events.glows);
+  features.glows.push(...scenery.glows, ...cave.glows, ...events.glows);
+  if (st.scenery.scene.cave) bakeLight(group, features.glows, ['terrain_', 'cave_roof', 'road_'], 0.85);
+  else if (st.scenery.scene.fluid === 'lava' || biome === 'volcano') bakeLight(group, [...features.glows, ...lavaLight(st)], ['terrain_', 'road_'], 0.5);
+  else if ((d.params.night ?? 0) >= 0.3) bakeLight(group, features.glows, ['terrain_', 'road_'], 0.4);
   const boundary = new BoundaryVisual(group, buildBoundary(st));
   scene.add(group);
   return {
@@ -180,6 +213,8 @@ export function buildStageVisual(scene: THREE.Scene, st: StagePhysics, treeDensi
     update(dt, camera) {
       land.update(dt);
       scenery.update(dt);
+      towers.update(dt);
+      cave.update(dt);
       events.update(dt);
       air.update(dt);
       flora.update(dt, camera);
@@ -187,6 +222,8 @@ export function buildStageVisual(scene: THREE.Scene, st: StagePhysics, treeDensi
     dispose() {
       land.dispose();
       scenery.dispose();
+      towers.dispose();
+      cave.dispose();
       events.dispose();
       air.dispose();
       flora.dispose();

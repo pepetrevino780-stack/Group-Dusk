@@ -8,6 +8,13 @@ import { plantModel } from './plantModels';
 import type { PlantKind } from './flora';
 import type { MarkKind } from './scenery';
 import { beam, box, cone, cyl, stone } from './shapes';
+import * as A from './models/ancient';
+import * as Q from './models/coast';
+import * as H from './models/hot';
+import * as U from './models/cave';
+import * as Y from './models/city';
+import * as W from './models/frontier';
+import * as I from './models/ice';
 import { strata } from './landColor';
 
 /** Height of the ground at a local point, above the landmark's origin. */
@@ -124,12 +131,43 @@ const VILLAGE: Readonly<Record<Biome, ReadonlyArray<Omit<HouseLook, 'w' | 'd' | 
     { wall: 0x4a7a98, trim: 0xf4ecec, roof: 0x4a4460, shape: 'gable', chimney: true, shutters: 0xf4ecec },
     { wall: 0xc89a5a, trim: 0x5a3a34, roof: 0x6a3a40, shape: 'hip', chimney: true, balcony: true },
   ],
+  city: [
+    { wall: 0x9a5a50, trim: 0xf0e4dc, roof: 0x4a4458, shape: 'flat', shutters: 0x3a5a6a },
+    { wall: 0x7a8498, trim: 0xf0eef4, roof: 0x3f4458, shape: 'flat', balcony: true },
+    { wall: 0xc8a888, trim: 0x5a4a4a, roof: 0x4a4458, shape: 'mansard' },
+    { wall: 0x5a6a7a, trim: 0xe0d8e4, roof: 0x3a3a50, shape: 'flat', balcony: true },
+  ],
+  tunnel: [
+    { wall: 0x7a6a78, trim: 0xa89aa8, roof: 0x5a4a58, shape: 'flat' },
+    { wall: 0x6a5a50, trim: 0x9a8a78, roof: 0x4a3a34, shape: 'gable' },
+  ],
+  coast: [
+    { wall: 0xf4ecdc, trim: 0x3a8ab0, roof: 0xd8704a, shape: 'hip', shutters: 0x3a8ab0, balcony: true },
+    { wall: 0xf8d8b0, trim: 0xffffff, roof: 0xc85a40, shape: 'gable', shutters: 0x3a9a8a, porch: true },
+    { wall: 0xf0b0a0, trim: 0xffffff, roof: 0xc86848, shape: 'hip', shutters: 0xffffff, balcony: true },
+    { wall: 0xa8d8e0, trim: 0xffffff, roof: 0x5a7a9a, shape: 'gable', shutters: 0xffffff, porch: true },
+    { wall: 0xf8f4ec, trim: 0xd86a4a, roof: 0xe08a5a, shape: 'flat', shutters: 0xd86a4a, balcony: true },
+  ],
+  volcano: [
+    { wall: 0x5a525c, trim: 0x9a8a88, roof: 0x3a3238, shape: 'flat' },
+    { wall: 0x6a5a58, trim: 0xa89a90, roof: 0x4a3a3c, shape: 'hip', chimney: true },
+  ],
+  savanna: [
+    { wall: 0xd89a64, trim: 0xf0d8b0, roof: 0xb87a40, shape: 'flat' },
+    { wall: 0xc87a50, trim: 0xf0d8b0, roof: 0x9a5a38, shape: 'hip', porch: true },
+    { wall: 0xe8c088, trim: 0x7a4a30, roof: 0xb06a40, shape: 'gable', shutters: 0x3a7a7a },
+  ],
 };
 
 const SHOPS: Readonly<Record<Biome, readonly Word[]>> = {
   forest: ['BAKERY', 'CAFE', 'BOOKS', 'FLOWERS', 'MARKET', 'PIZZA', 'MUSIC', 'NOODLES', 'BARBER', 'CINEMA', 'JAZZ'],
   desert: ['DINER', 'SALOON', 'STORE', 'MOTEL', 'TYRES', 'CAFE', 'RADIO'],
   snow: ['SKI RENT', 'CAFE', 'BAKERY', 'HOTEL', 'MARKET', 'FISH', 'BOOKS'],
+  city: ['NOODLES', 'SUSHI', 'ARCADE', '24H', 'CINEMA', 'JAZZ', 'RAMEN', 'KARAOKE', 'CAFE', 'MUSIC', 'CLUB'],
+  tunnel: ['METRO', 'EXIT', 'LAB'],
+  coast: ['SEAFOOD', 'SURF', 'ICE CREAM', 'BOATS', 'CAFE', 'BAR', 'HOTEL', 'MARKET', 'FISH'],
+  volcano: ['LAB', 'GARAGE', 'DANGER'],
+  savanna: ['STORE', 'MARKET', 'RADIO', 'GARAGE', 'CAFE'],
 };
 
 /** A house of the place: never two of the same kind next to each other. */
@@ -137,11 +175,23 @@ export function villageHouse(k: Kit, biome: Biome, w: number, d: number, floors:
   const list = VILLAGE[biome];
   const L = list[n % list.length];
   if (!L) return;
+  if (biome === 'savanna') return H.savannaHouse(k, w, d, n, shop, sink);
   const words = SHOPS[biome];
   house(k, { ...L, w, d, floors, sink, ...(shop ? { shop: words[(n * 5 + 1) % words.length] ?? 'CAFE', awning: [0xd8483a, 0x2f8a7a, 0xe0a030, 0x3a5aa8, 0x8a4a9a][n % 5] ?? 0xd8483a, porch: false } : {}), ...(floors < 2 ? { balcony: false } : {}), ...(neon ? { neon } : {}) });
 }
 
-export function buildMark(k: Kit, kind: MarkKind, biome: Biome, r: number, gy: GroundAt): void {
+/** Big leaves and palms that have grown over the edges of an old place. */
+function jungle(k: Kit, r: number, gy: GroundAt, n: number): void {
+  for (let q = 0; q < n; q++) {
+    // Round the back and the sides, never in front
+    const a = Math.PI * (1.08 + (0.84 * (q + 0.5)) / n) + k.rng.signed() * 0.1;
+    const d = r * k.rng.range(0.88, 1.02);
+    const [x, Z] = [Math.cos(a) * d, -Math.abs(Math.sin(a)) * d];
+    plant(k, q % 3 === 0 ? 'junglePalm' : q % 3 === 1 ? 'bigLeaf' : 'fern', x, gy(x, Z), Z, k.rng.range(0.9, 1.5));
+  }
+}
+
+export function buildMark(k: Kit, kind: MarkKind, biome: Biome, r: number, gy: GroundAt, up = 0): void {
   const rng = k.rng;
   const round = (n: number, from: number, to: number, f: (x: number, z: number, q: number) => void): void => {
     for (let q = 0; q < n; q++) {
@@ -151,6 +201,111 @@ export function buildMark(k: Kit, kind: MarkKind, biome: Biome, r: number, gy: G
     }
   };
   switch (kind) {
+    case 'temple': A.temple(k, r * 1.32, 6, { broken: 0.35 }); jungle(k, r, gy, 9); break;
+    case 'templeSmall': A.temple(k, r * 1.2, 4, { broken: 0.6, paint: 0.45 }); jungle(k, r, gy, 6); break;
+    case 'face': A.face(k, 10, rng.signed() * 0.12); jungle(k, r, gy, 4); break;
+    case 'faces':
+      A.face(k, 11, 0.06);
+      k.at(-10, gy(-10, 3), 3, 0.35, () => A.face(k, 7.4, -0.2));
+      k.at(10.5, gy(10, 2), 2, -0.4, () => A.face(k, 6.4, 0.26));
+      jungle(k, r, gy, 7);
+      break;
+    case 'gate': A.gate(k, 9, 7.4); jungle(k, r, gy, 5); break;
+    case 'plaza': A.plaza(k, r * 1.35, r * 1.05); jungle(k, r, gy, 6); break;
+    case 'arches': A.arches(k, 5, r * 0.34, 10); jungle(k, r, gy, 6); break;
+    case 'kapok': A.kapok(k, 36); jungle(k, r, gy, 5); break;
+    case 'ruins':
+      A.wallBit(k, 16, 5);
+      k.at(-9, gy(-9, 5), 5, 1.1, () => A.wallBit(k, 10, 4));
+      k.at(9, gy(9, 4), 4, -0.9, () => A.wallBit(k, 11, 4.4));
+      for (const [x, z, h] of [[-4, 6, 5.4], [0, 7, 2], [4, 6, 5.4]] as const) A.column(k, x, gy(x, z), z, h, 0.8, h < 3);
+      A.brazier(k, 0, 0, 3.4);
+      jungle(k, r, gy, 7);
+      break;
+    case 'lostCity': A.lostCity(k, r, gy); jungle(k, r, gy, 12); break;
+    case 'pyramid': A.pyramid(k, r * 1.62); round(5, r * 0.96, r, (x, z) => z > 0 && plant(k, 'palm', x, gy(x, z), z, rng.range(0.8, 1.2))); break;
+    case 'pyramids':
+      k.at(-r * 0.1, 0, -r * 0.2, 0, () => A.pyramid(k, r * 1.18));
+      k.at(r * 0.72, gy(r * 0.72, r * 0.06), r * 0.06, 0.1, () => A.pyramid(k, r * 0.52, { door: false, cap: 0xd4a868 }));
+      k.at(-r * 0.76, gy(-r * 0.76, r * 0.2), r * 0.2, -0.1, () => A.pyramid(k, r * 0.4, { door: false, cap: 0xd4a868 }));
+      break;
+    case 'sphinx': k.at(0, 0, -2, 0, () => A.sphinx(k, 1.6)); for (const s of [-1, 1]) A.brazier(k, s * 8, 0, 14, 1.1); break;
+    case 'pylon':
+      A.pylon(k, r * 1.5, 15);
+      for (const s of [-1, 1]) for (let q = 0; q < 2; q++) A.column(k, s * (4 + q * 4), 0, -8, 9, 0.9, rng.chance(0.3), A.SANDSTONE);
+      break;
+    case 'hall': A.hall(k, 5, 3, r * 0.36, 8.6); break;
+    case 'buried': A.buried(k, 1.2); break;
+    case 'sunkHall':
+      k.at(0, -1.6, -4, 0, () => A.pylon(k, 26, 12));
+      for (const s of [-1, 1]) for (let q = 0; q < 4; q++) A.column(k, s * (4.6 + (q % 2)), -2.4, 3 + q * 4.4, rng.chance(0.35) ? 3.4 : 8, 0.95, rng.chance(0.35), A.SANDSTONE);
+      k.at(-17, -1, 8, 0.6, () => A.buried(k, 0.8));
+      for (let q = 0; q < 8; q++) {
+        const a = Math.PI * (q / 7);
+        plant(k, q % 3 === 1 ? 'agave' : 'palm', Math.cos(a) * r * 1.05, gy(Math.cos(a) * r * 1.05, -Math.sin(a) * r * 1.02), -Math.sin(a) * r * 1.02, rng.range(0.8, 1.3));
+      }
+      break;
+    case 'westTown': k.at(0, 0, 16, 0, () => W.westTown(k, r, (x, z) => gy(x, z + 16))); break;
+    case 'station': k.at(0, 0, 9, 0, () => W.station(k, r)); break;
+    case 'mine': W.mine(k, r, hexAt); break;
+    case 'bearUp': I.bearUp(k, 19); break;
+    case 'bearWalk': I.bearWalk(k, 22); break;
+    case 'iceArch': I.iceArch(k, 25, 19); break;
+    case 'iceCastle': I.iceCastle(k, r); break;
+    case 'cathedral': I.cathedral(k, r); break;
+    case 'polarBase': I.polarBase(k, r); break;
+    case 'rescue': I.rescue(k, r); break;
+    case 'arcticVillage': k.at(0, 0, 13, 0, () => I.arcticVillage(k, r, (x, z) => gy(x, z + 13))); break;
+    case 'shards': for (let q = 0; q < 14; q++) I.shard(k, rng.signed() * r * 0.7, -0.6, rng.signed() * r * 0.5, rng.range(3, q ? 11 : 17), rng.range(0.7, 1.9), rng.signed() * 0.3, rng.float() * 6); k.glow(0, 4, 3, 7, 0x6ad0ff, 0.5); break;
+    case 'fireCone': H.fireCone(k, r * 0.86, 34); break;
+    case 'lavaCliff': H.lavaCliff(k, r); break;
+    case 'obsidianCrown': H.obsidianCrown(k, r); break;
+    case 'outpost': H.outpost(k, r); break;
+    case 'basaltSteps': H.basaltSteps(k, r); break;
+    case 'ventField': H.ventField(k, r); break;
+    case 'drillRig': H.drillRig(k); break;
+    case 'baobabGiant': H.baobabGiant(k, rng.range(24, 28)); break;
+    case 'hutVillage': H.hutVillage(k, r, gy); break;
+    case 'elephantRock': H.elephantRock(k); break;
+    case 'waterhole': H.waterhole(k, r); break;
+    case 'elephants': case 'giraffes': H.herd(k, r, kind); break;
+    case 'safariCamp': H.safariCamp(k, r); break;
+    case 'greatArch': H.greatArch(k, 28, 21); break;
+    case 'kopjeCrown': H.kopjeCrown(k, r); break;
+    case 'balloons': H.balloons(k); break;
+    case 'marketPlace': H.marketPlace(k, r); break;
+    case 'lighthouse': Q.lighthouse(k, rng.range(22, 27)); break;
+    case 'fishTown': Q.fishTown(k, r, gy); break;
+    case 'stiltHuts': Q.stiltHuts(k, r); break;
+    case 'resort': Q.resort(k, r); break;
+    case 'seaArch': Q.seaArch(k, 22 + up * 0.35, 17 + up); break;
+    case 'wreck': Q.wreck(k, 30); break;
+    case 'beachClub': Q.beachClub(k, r); break;
+    case 'seaFort': Q.seaFort(k, r, up); break;
+    case 'sailBoats': for (let q = 0; q < 6; q++) Q.moored(k, Math.cos(q * 2.4) * r * 0.36 * Math.sqrt(q + 0.4), Math.sin(q * 2.4) * r * 0.34 * Math.sqrt(q + 0.4), rng.float() * 6.3, rng.range(6, 11), Q.of(Q.HULL, q), q % 3 === 2 ? { cabin: true } : { sail: Q.of([0xfcf8f0, 0xff8a5a, 0xffc04a, 0x4ab0c0], q) }); break;
+    case 'crystalGiant': U.crystalGiant(k, r, true); break;
+    case 'crystalPinkGiant': U.crystalGiant(k, r, false); break;
+    case 'shroomGrove': for (let q = 0; q < 9; q++) U.mushroomTall(k, Math.cos(q * 2.4) * r * 0.27 * Math.sqrt(q), Math.sin(q * 2.4) * r * 0.24 * Math.sqrt(q), q ? rng.range(6, 14) : 19, [0x5a3a9a, 0x3a5aa8, 0x8a3a8a][q % 3] ?? 0, [0xff5ae0, 0x4ae8e0, 0xffa04a][q % 3] ?? 0); break;
+    case 'hoist': U.hoist(k, r); break;
+    case 'platform': U.platform(k, r, rng.pick([0x3a8ab0, 0xd8563a, 0x4aa07a])); break;
+    case 'deadStation': U.deadStation(k, r); break;
+    case 'blastDoor': U.blastDoor(k, r); break;
+    case 'dripstone': U.dripstone(k, r); break;
+    case 'outfall': U.outfall(k, r); break;
+    case 'abyssPillar': U.abyssPillar(k, r); break;
+    case 'labDome': U.labDome(k, r); break;
+    case 'reactor': U.reactor(k, r); break;
+    case 'skyTower': Y.skyTower(k, rng.range(88, 104)); break;
+    case 'plazaCity': Y.plazaCity(k, r); break;
+    case 'wheelBig': Y.wheelBig(k, r, rng.pick([0xff5ac0, 0x5ae0ff])); break;
+    case 'factory': Y.factory(k, r); break;
+    case 'gasWorks': Y.gasWorks(k, r); break;
+    case 'site': Y.site(k, r, rng.int(7, 10)); break;
+    case 'docks': Y.docks(k, r); break;
+    case 'theatre': Y.theatre(k, rng.pick(['CINEMA', 'JAZZ'] as const), rng.pick([0xff5a8a, 0x5ae0ff])); break;
+    case 'parkingDeck': Y.parkingDeck(k, 25, 16, 5); break;
+    case 'oldSquare': Y.oldSquare(k, r, gy); break;
+    case 'carLot': Y.carLot(k); break;
     case 'falls':
     case 'icefall': {
       const ice = kind === 'icefall';

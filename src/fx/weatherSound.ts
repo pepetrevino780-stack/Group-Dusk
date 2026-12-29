@@ -23,7 +23,7 @@ export class WeatherSound {
     this.audio = audio;
     const S = CONFIG.weatherSound;
     this.rainGain = weather === 'storm' ? S.storm : weather === 'rain' ? S.rain : 0;
-    this.windGain = weather === 'blizzard' || weather === 'sandstorm' ? S.gale : weather === 'storm' ? S.gale * 0.5 : weather === 'fog' || weather === 'snowfall' ? S.breeze : 0;
+    this.windGain = weather === 'blizzard' || weather === 'sandstorm' ? S.gale : weather === 'storm' ? S.gale * 0.5 : weather === 'fog' || weather === 'snowfall' || weather === 'ashfall' ? S.breeze : 0;
     if (this.rainGain > 0) this.rain = this.layer('highpass', 1500, 0.4);
     if (this.windGain > 0) this.wind = this.layer('bandpass', 420, 0.8);
   }

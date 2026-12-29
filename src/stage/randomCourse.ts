@@ -33,7 +33,7 @@ const TURNS: Readonly<Record<string, number>> = { sweeper: 55, esses: 0, hairpin
 /** At most one of these per course. */
 const ONCE = new Set(['bridge', 'wade', 'tunnel', 'narrows']);
 
-const GROUNDS: Readonly<Record<Biome, readonly Ground[]>> = { forest: ['gravel', 'dirt', 'mud', 'loose', 'tarmac'], desert: ['gravel', 'sand', 'loose', 'tarmac'], snow: ['snow', 'ice', 'tarmac'] };
+const GROUNDS: Readonly<Record<Biome, readonly Ground[]>> = { forest: ['gravel', 'dirt', 'mud', 'loose', 'tarmac'], desert: ['gravel', 'sand', 'loose', 'tarmac'], snow: ['snow', 'ice', 'tarmac'], city: ['tarmac', 'loose'], tunnel: ['gravel', 'tarmac', 'loose'], coast: ['tarmac', 'gravel', 'sand', 'dirt'], volcano: ['loose', 'gravel', 'tarmac'], savanna: ['dirt', 'gravel', 'sand'] };
 
 function write(rng: Rng, biome: Biome, lengthM: number): Leg[] {
   const legs: Leg[] = [S(120)];

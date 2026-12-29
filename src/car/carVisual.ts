@@ -6,7 +6,7 @@ import { BodyMotion, type MotionInput } from './bodyMotion';
 import { Dents } from './dents';
 import { LampGlow } from './lampGlow';
 import type { CarId, CarLook } from '../types';
-import { getCarDef } from './carDefs';
+import { getCarDef, wheelRoom, type WheelRoom } from './carDefs';
 import { buildCarModel, buildRim, carHasCoat, mergeStaticCar, placeRim, type BuiltCar, type CarNodeName } from './carModel';
 import { CarDecor } from './carDecor';
 import type { Vehicle } from './vehicle';
@@ -18,6 +18,7 @@ export const FINISH: Record<CarLook['finish'], { metalness: number; roughness: n
   metallic: { metalness: 0.8, roughness: 0.35 },
   pearl: { metalness: 0.5, roughness: 0.2 },
   chrome: { metalness: 1, roughness: 0.05 },
+  flip: { metalness: 0.55, roughness: 0.24 },
 };
 
 const M = CONFIG.carModel;
@@ -40,6 +41,7 @@ export class CarVisual {
   private readonly glow: LampGlow;
   readonly motion: BodyMotion;
   private dentField: Dents | null = null;
+  private readonly room: WheelRoom;
   private readonly motionIn: MotionInput = { fwd: 0, up: 0, right: 0, yawRate: 0, wheelX: 1.3, contact: [], surface: [], offroad: [] };
   /** Kinematic poses: distance rolled so far, for the wheel spin. */
   private rolled = 0;
@@ -52,6 +54,7 @@ export class CarVisual {
     this.root = this.built.root;
     const n = this.built.nodes;
     this.wheelNodes = [n.wheel_FL, n.wheel_FR, n.wheel_RL, n.wheel_RR];
+    this.room = wheelRoom(carId);
     const def = getCarDef(carId);
     this.wheelBaseY = def.wheels.map((w) => w.pos.y);
     this.wheelRadius = def.wheels.map((w) => w.radius);
@@ -78,6 +81,12 @@ export class CarVisual {
       m.metalness = f.metalness;
       m.roughness = f.roughness;
       m.clearcoat = look.finish === 'matte' || !carHasCoat() ? 0 : M.clearcoat;
+      // Colour that turns with the light (thin film)
+      const flip = look.finish === 'flip' ? 0.7 : 0;
+      if (m.iridescence !== flip) m.needsUpdate = true;
+      m.iridescence = flip;
+      m.iridescenceIOR = 1.75;
+      Object.assign(m, { iridescenceThicknessMinimum: 260, iridescenceThicknessMaximum: 420 }); // (new names, not in the types yet)
     }
     mats.rim.color.set(look.rimColor);
     mats.glass.color.setHex(TINT_COLORS[look.tint] ?? TINT_COLORS[1]);
@@ -99,7 +108,7 @@ export class CarVisual {
       }
       const w = def.wheels[i];
       if (!w) return;
-      const rim = placeRim(buildRim(rimId, this.built.materials.rim, w.radius, scale), Math.sign(w.pos.z) || 1);
+      const rim = placeRim(buildRim(rimId, this.built.materials.rim, w.radius, scale * this.room.rim), Math.sign(w.pos.z) || 1, this.room.w);
       rim.traverse((o) => {
         if (o instanceof THREE.Mesh) this.extraGeometries.push(o.geometry);
       });
@@ -122,6 +131,30 @@ export class CarVisual {
   setInterior(on: boolean): void {
     const i = this.built.sprung.getObjectByName('interior');
     if (i) i.visible = on;
+  }
+
+  /** Nothing on the car shines by itself (its outline in the garage). */
+  setDark(on: boolean): void {
+    this.glow.points.visible = !on;
+    const seen = new Set<THREE.Material>();
+    this.root.traverse((n) => {
+      if (!(n instanceof THREE.Mesh)) return;
+      for (const m of (Array.isArray(n.material) ? n.material : [n.material]) as THREE.Material[]) {
+        if (seen.has(m) || !(m instanceof THREE.MeshStandardMaterial)) continue;
+        seen.add(m);
+        const u = m.userData as { shine?: number };
+        u.shine ??= m.emissiveIntensity;
+        m.emissiveIntensity = on ? 0 : u.shine;
+      }
+    });
+  }
+
+  get frontLamps(): number {
+    return this.built.lamps.front.length;
+  }
+
+  setFrontLit(n: number, size = 1): void {
+    this.glow.setFrontLit(n, size);
   }
 
   /** Brake lights: brighter lamps and glow while the brakes are on. */
@@ -182,14 +215,14 @@ export class CarVisual {
     const spring = this.built.springs[i];
     const arm = this.built.arms[i];
     if (!node || !spring || !arm) return;
-    const hub = Math.min(y, M.wheelTopMaxY);
+    const hub = Math.min(y, this.room.top);
     node.position.y = hub;
     spring.position.y = hub;
     const side = Math.sign(node.position.z) || 1;
     const sprung = this.built.sprung;
     const top = M.springTopY + sprung.position.y - sprung.rotation.x * side * (Math.abs(node.position.z) - M.springInM) + sprung.rotation.z * node.position.x;
     spring.scale.y = Math.max(0.1, top - hub);
-    arm.rotation.x = -side * Math.atan2(hub - M.archY, Math.abs(node.position.z) - M.armInZ);
+    arm.rotation.x = -side * Math.atan2(hub - this.room.y, Math.abs(node.position.z) - M.armInZ);
   }
 
   /** Static pose (garage / ghosts): wheels at rest. */
@@ -205,8 +238,17 @@ export class CarVisual {
     this.setPose(pos, quat);
     this.motion.reset();
     this.applyMotion(1);
-    for (let i = 0; i < 4; i++) this.setHub(i, M.archY);
+    for (let i = 0; i < 4; i++) this.setHub(i, this.room.y);
     this.setWheelPose(-steer * CONFIG.handling.showSteer, this.rolled);
+  }
+
+  /** Parked with the engine running: the body on its springs (m, rad) over wheels that stay put, front wheels turned. */
+  setIdle(heave: number, roll: number, pitch: number, steer: number): void {
+    const s = this.built.sprung;
+    s.position.y = heave;
+    s.rotation.set(roll, 0, pitch);
+    for (let i = 0; i < 4; i++) this.setHub(i, this.room.y);
+    this.setWheelPose(steer, 0);
   }
 
   /** Replay pose for the wheels: front steer angle (rad) and rolled distance (m). */

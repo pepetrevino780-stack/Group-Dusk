@@ -6,16 +6,11 @@ import { KIT_PARTS, KIT_SLOTS } from '../car/kit';
 import { CAR_IDS, type CarId, type CarKit, type CarLook, type TyreType } from '../types';
 import { defaultSetup } from '../car/setup';
 import type { Rival } from './challenge';
+import type { ProfileId } from './difficulty';
 import { RIVALS, attitude, type RivalId } from './grudge';
 import type { CarSetup } from '../types';
 
 const F = CONFIG.field;
-
-/** Pace of a Career grid: slowest and fastest rival. */
-export function careerPace(tier: number, form: number): [number, number] {
-  const add = (tier - 1) * F.careerPacePerTier + form * F.form.pace;
-  return [F.careerPace[0] + add, F.careerPace[1] + add];
-}
 
 /** Invented drivers. */
 export const DRIVERS: readonly string[] = [
@@ -42,6 +37,8 @@ export interface FieldEntry {
   grudge?: { id: RivalId; heat: number };
   /** Chance of taking each alternative path (default CONFIG.rivalPaths.others). */
   explore?: number;
+  /** What his car is good at (Career). */
+  profile?: ProfileId;
   /** Eases off / catches up to stay in the race (never the named rival). */
   rubber: boolean;
 }
@@ -97,7 +94,8 @@ export function buildField(o: FieldOptions): FieldEntry[] {
   const rng = new Rng(base);
   const names = DRIVERS.filter((n) => !o.taken?.includes(n));
   const paints = PAINT.map((_, i) => i);
-  const cars = [...(o.cars ?? CAR_IDS)];
+  // Nobody brings a truck with a locked drivetrain to a race on asphalt
+  const cars = o.cars ? [...o.cars] : CAR_IDS.filter((id) => o.tyre !== 'tarmac' || CONFIG.cars[id].drive !== '4WD');
   const pool: CarId[] = [];
   const take = <T>(a: T[]): T | undefined => a.splice(rng.int(0, Math.max(0, a.length - 1)), 1)[0];
   const out: FieldEntry[] = [];

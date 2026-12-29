@@ -5,7 +5,7 @@ import { valueNoise2 } from '../core/noise';
 import { Rng } from '../core/rng';
 import type { Biome } from '../types';
 
-export type Skyline = 'range' | 'mesas' | 'peaks' | 'city';
+export type Skyline = 'range' | 'mesas' | 'peaks' | 'city' | 'volcano' | 'plains' | 'peak';
 
 const vert = /* glsl */ `
 attribute vec3 color; attribute float aFade; attribute float aLit;
@@ -48,6 +48,11 @@ const LOOKS: Readonly<Record<Biome, Look>> = {
   forest: { low: 0x3f6a4a, high: 0x7a6a8a, cap: 0xf4ecff, capAt: 0.165 },
   desert: { low: 0xc06a48, high: 0xb0503c, cap: 0xe89a60, capAt: 9 },
   snow: { low: 0x7f8cc4, high: 0x8a90c8, cap: 0xf6f8ff, capAt: 0.05 },
+  city: { low: 0x3a3a5a, high: 0x5a4a7a, cap: 0x9a8ab8, capAt: 9 },
+  tunnel: { low: 0x2a2238, high: 0x3a3048, cap: 0x4a4058, capAt: 9 },
+  coast: { low: 0x3f7a5a, high: 0x7a8a9a, cap: 0xd8e4ea, capAt: 0.2 },
+  volcano: { low: 0x342a32, high: 0x5a464e, cap: 0x8a7a7c, capAt: 0.26 },
+  savanna: { low: 0xb08040, high: 0xa06a4a, cap: 0xe0b070, capAt: 9 },
 };
 
 class Mesher {
@@ -56,10 +61,20 @@ class Mesher {
   readonly n: number[] = [];
   readonly f: number[] = [];
   readonly l: number[] = [];
+  /** Direction of open water (radians): the land on the horizon sinks toward it. */
+  sea: number | null = null;
+  sink = 1;
   private readonly t = new THREE.Color();
   /** Points are (angle, height as a tangent, distance 0..1). */
   tri(a: readonly number[], b: readonly number[], c: readonly number[], color: THREE.Color, fade: number, lit = 0): void {
-    const at = (q: readonly number[]): THREE.Vector3 => new THREE.Vector3(Math.cos(q[0] ?? 0) * (q[2] ?? 1), q[1] ?? 0, Math.sin(q[0] ?? 0) * (q[2] ?? 1));
+    const at = (q: readonly number[]): THREE.Vector3 => {
+      let y = (q[1] ?? 0) * ((q[1] ?? 0) > 0 ? this.sink : 1);
+      if (this.sea !== null && y > 0) {
+        const d = Math.abs(Math.atan2(Math.sin((q[0] ?? 0) - this.sea), Math.cos((q[0] ?? 0) - this.sea)));
+        y = y * Math.min(1, Math.max(0, (d - 1.05) / 0.5)) - 0.02 * Math.max(0, 1.3 - d);
+      }
+      return new THREE.Vector3(Math.cos(q[0] ?? 0) * (q[2] ?? 1), y, Math.sin(q[0] ?? 0) * (q[2] ?? 1));
+    };
     const [A, B, C] = [at(a), at(b), at(c)];
     const nn = B.clone().sub(A).cross(C.clone().sub(A)).normalize();
     // Facing the viewer in the middle
@@ -175,6 +190,72 @@ function mesas(m: Mesher, rng: Rng, count: number, lo: number, hi: number, fade:
   }
 }
 
+/** One great mountain by itself, at angle `at`. With fire in it: rivers of lava, a glowing rim and a plume of ash. */
+function greatPeak(m: Mesher, rng: Rng, at: number, w: number, h: number, fade: number, low: number, high: number, cap: number, fire: boolean): void {
+  const rows = 9;
+  const cols = 15;
+  const rim = fire ? 0.13 : 0.04;
+  // Slopes that get steeper toward the top
+  const P: Array<Array<readonly [number, number, number]>> = [];
+  for (let r = 0; r <= rows; r++) {
+    const f = r / rows;
+    const half = w * (rim + (1 - rim) * (1 - f) ** 1.75);
+    P.push(Array.from({ length: cols + 1 }, (_, c) => {
+      const u = (c / cols) * 2 - 1;
+      const j = r === 0 || r === rows ? 0 : 0.35;
+      const y = h * (r === rows ? 0.95 + 0.05 * Math.abs(u) + (fire ? 0.05 * rng.signed() : 0.09 * (1 - Math.abs(u))) : f + (rng.signed() * j) / rows * 0.6);
+      return [at + half * (u + (rng.signed() * j * 1.1) / cols), f === 0 ? -0.05 : y, 1 - 0.06 * (1 - Math.abs(u))] as const;
+    }));
+  }
+  const tone = (y: number, u: number): THREE.Color => {
+    const f = y / h;
+    if (f > 0.68 + 0.12 * Math.sin(u * 23) && cap) return m.shade(cap, 0.92 + 0.1 * rng.float());
+    return m.shade(low, 1).clone().lerp(new THREE.Color(high), Math.max(0, f)).multiplyScalar(0.84 + 0.3 * rng.float());
+  };
+  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+    const [a, b, d, e] = [P[r]?.[c], P[r]?.[c + 1], P[r + 1]?.[c], P[r + 1]?.[c + 1]];
+    if (!a || !b || !d || !e) continue;
+    m.tri(a, b, d, tone((a[1] + d[1]) / 2, c / cols), fade);
+    m.tri(b, e, d, tone((b[1] + e[1]) / 2, c / cols), fade);
+  }
+  if (!fire) return;
+  // Lava down the flanks: jagged, thinner toward the foot, with side arms
+  const stream = (u0: number, f0: number, f1: number, k: number): void => {
+    let u = u0;
+    const n = 9;
+    for (let q = 0; q < n; q++) {
+      const [fa, fb] = [f0 + ((f1 - f0) * q) / n, f0 + ((f1 - f0) * (q + 1)) / n];
+      const X = (f: number, v: number): number => at + w * (rim + (1 - rim) * (1 - f) ** 1.75) * v;
+      const v = u + rng.signed() * 0.09;
+      const [wa, wb] = [0.0085 * k * (1 - q / n) ** 0.6 + 0.0012, 0.0085 * k * (1 - (q + 1) / n) ** 0.6 + 0.0008];
+      const col = m.shade(q < 3 ? 0xffd860 : q < 6 ? 0xff9430 : 0xf0541c, 1).clone();
+      m.tri([X(fa, u) - wa, fa * h, 0.93], [X(fa, u) + wa, fa * h, 0.93], [X(fb, v) - wb, fb * h, 0.93], col, fade * 0.5, 1);
+      m.tri([X(fa, u) + wa, fa * h, 0.93], [X(fb, v) + wb, fb * h, 0.93], [X(fb, v) - wb, fb * h, 0.93], col, fade * 0.5, 1);
+      if (q === 3 && k > 0.7) stream(v + rng.signed() * 0.05, fb, fb * 0.4, k * 0.5);
+      u = v;
+    }
+  };
+  for (const u of [-0.62, -0.1, 0.42, 0.8]) stream(u, 0.97, rng.range(0.08, 0.34), u === -0.1 ? 1.3 : 0.9);
+  const glow = m.shade(0xffc04a, 1).clone();
+  for (let c = 0; c < cols; c++) {
+    const [a, b] = [P[rows]?.[c], P[rows]?.[c + 1]];
+    if (a && b) m.tri([a[0], a[1] - 0.006, 0.92], [b[0], b[1] - 0.006, 0.92], [(a[0] + b[0]) / 2, Math.max(a[1], b[1]) + 0.012, 0.92], glow, fade * 0.4, 1);
+  }
+  // Ash: heaps of facets, lit from below, bent by the wind
+  for (let q = 0; q < 34; q++) {
+    const f = q / 34;
+    const [x, y] = [at + 0.02 * rng.signed() + f ** 1.6 * 0.42, h * 1.0 + f * 0.46 + 0.02 * rng.signed()];
+    const s = 0.03 + 0.085 * f ** 0.8;
+    const col = m.shade(0x5a4650, 0.7 + 0.35 * rng.float()).clone().lerp(new THREE.Color(0xff8a3a), Math.max(0, 0.75 - f * 4.2));
+    const k = 6;
+    const turn = rng.float() * 6;
+    for (let e = 0; e < k; e++) {
+      const [a0, a1] = [turn + (e / k) * Math.PI * 2, turn + ((e + 1) / k) * Math.PI * 2];
+      m.tri([x, y + s * 0.2, 0.9], [x + Math.cos(a0) * s * 1.2, y + Math.sin(a0) * s, 0.9], [x + Math.cos(a1) * s * 1.2, y + Math.sin(a1) * s, 0.9], col.clone().multiplyScalar(0.88 + 0.12 * Math.sin((a0 + a1) / 2)), Math.min(0.86, fade + f * 0.4), Math.max(0, 0.5 - f * 3));
+    }
+  }
+}
+
 function city(m: Mesher, rng: Rng, count: number, lo: number, hi: number, fade: number): void {
   const WALL = [0x4a4a7a, 0x5a4a72, 0x3f4a70, 0x6a5276];
   const LIGHT = [0xffd890, 0xffb460, 0x9ae4ff, 0xff8ad0];
@@ -231,18 +312,34 @@ export class Backdrop {
     this.mesh.name = 'backdrop';
   }
 
-  build(kind: Skyline, biome: Biome, seed: number): void {
+  build(kind: Skyline, biome: Biome, seed: number, sea: number | null = null, island = false, peakAt = 0): void {
     const m = new Mesher();
+    m.sea = sea;
+    // An island: far land only as a low line in the haze
+    if (island) m.sink = 0.3;
     const rng = new Rng((seed ^ 0xbacd) >>> 0);
     const L = LOOKS[biome];
     // Farthest first: later ones cover it
     if (kind === 'mesas') {
       mesas(m, rng, 13, 0.07, 0.21, 0.6);
       mesas(m, rng, 11, 0.04, 0.15, 0.32);
+    } else if (kind === 'volcano') {
+      ridge(m, rng, seed + 1, 60, 0.05, 0.2, 0.62, L, false);
+      greatPeak(m, rng, peakAt + 2.6, 0.42, 0.24, 0.5, L.low, L.high, 0, true);
+      greatPeak(m, rng, peakAt, 0.66, 0.42, 0.2, L.low, L.high, 0, true);
+      ridge(m, rng, seed + 2, 84, 0.015, 0.1, 0.24, { ...L, capAt: 9 }, false);
+    } else if (kind === 'plains') {
+      ridge(m, rng, seed + 1, 50, 0.015, 0.075, 0.66, L, false);
+      mesas(m, rng, 5, 0.03, 0.1, 0.55);
+      ridge(m, rng, seed + 3, 84, 0.008, 0.026, 0.4, { ...L, low: 0xa88a40, high: 0xc09a50 }, false);
+    } else if (kind === 'peak') {
+      ridge(m, rng, seed + 1, 50, 0.02, 0.08, 0.66, L, false);
+      greatPeak(m, rng, peakAt, 0.78, 0.3, 0.42, 0x8a6a72, 0x7a7090, 0xfcf4f0, false);
+      ridge(m, rng, seed + 3, 84, 0.008, 0.03, 0.4, { ...L, low: 0xa88a40, high: 0xc09a50 }, false);
     } else if (kind === 'peaks') {
       ridge(m, rng, seed + 1, 74, 0.1, 0.4, 0.55, L, false);
       ridge(m, rng, seed + 2, 92, 0.05, 0.24, 0.32, L, false);
-      ridge(m, rng, seed + 3, 72, 0.02, 0.07, 0.45, { ...L, low: 0x4a6a86, high: 0x4a6a86, capAt: 9 }, true);
+      ridge(m, rng, seed + 3, 72, 0.02, 0.07, 0.45, { ...L, ...(biome === 'volcano' ? {} : { low: 0x4a6a86, high: 0x4a6a86 }), capAt: 9 }, biome !== 'volcano');
     } else {
       ridge(m, rng, seed + 1, 66, 0.07, 0.29, 0.6, L, false);
       ridge(m, rng, seed + 2, 84, 0.03, 0.15, 0.42, { ...L, capAt: 9, high: 0x5f7a5c }, false);

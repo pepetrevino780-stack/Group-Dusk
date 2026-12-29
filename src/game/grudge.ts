@@ -3,6 +3,7 @@
 import { CONFIG } from '../config';
 import type { CarId, CarKit } from '../types';
 import type { Personality } from './challenge';
+import type { ProfileId } from './difficulty';
 
 const G = CONFIG.grudge;
 
@@ -64,6 +65,8 @@ export interface RivalDef {
   pace: number;
   /** Share of the tight bends taken sideways. */
   drift: number;
+  /** What their car is good at. */
+  profile: ProfileId;
   home: string;
   prize: string;
 }
@@ -83,6 +86,7 @@ export const RIVALS: Readonly<Record<RivalId, RivalDef>> = {
     personality: { lineNoiseM: 0.6, mistakeChancePerCorner: 0.07, reactionDelayS: 0.22, aggression: 0.95 },
     pace: 0.55,
     drift: 0.75,
+    profile: 'accel',
     home: 'forest-02',
     prize: 'livery-roxy',
   },
@@ -100,6 +104,7 @@ export const RIVALS: Readonly<Record<RivalId, RivalDef>> = {
     personality: { lineNoiseM: 0.3, mistakeChancePerCorner: 0.03, reactionDelayS: 0.18, aggression: 0.45 },
     pace: 1,
     drift: 0.35,
+    profile: 'corners',
     home: 'forest-03',
     prize: 'livery-silas',
   },
@@ -117,6 +122,7 @@ export const RIVALS: Readonly<Record<RivalId, RivalDef>> = {
     personality: { lineNoiseM: 0.5, mistakeChancePerCorner: 0.05, reactionDelayS: 0.2, aggression: 0.55 },
     pace: 0.7,
     drift: 0.8,
+    profile: 'grip',
     home: 'forest-04',
     prize: 'livery-wren',
   },
@@ -134,6 +140,7 @@ export const RIVALS: Readonly<Record<RivalId, RivalDef>> = {
     personality: { lineNoiseM: 0.4, mistakeChancePerCorner: 0.05, reactionDelayS: 0.18, aggression: 0.7 },
     pace: 0.85,
     drift: 0.6,
+    profile: 'speed',
     home: 'desert-02',
     prize: 'livery-juno',
   },
@@ -151,6 +158,7 @@ export const RIVALS: Readonly<Record<RivalId, RivalDef>> = {
     personality: { lineNoiseM: 0.25, mistakeChancePerCorner: 0.02, reactionDelayS: 0.24, aggression: 0.5 },
     pace: 0.9,
     drift: 0.95,
+    profile: 'allround',
     home: 'snow-01',
     prize: 'livery-greta',
   },
@@ -370,32 +378,4 @@ export function lineUp(g: Grudges, races: number, slots: number): RivalId[] {
     .sort((a, b) => b.v - a.v)
     .slice(0, slots)
     .map((x) => x.id);
-}
-
-/** Portraits: our own flat drawings. */
-export function portrait(id: RivalId, mood: Mood): string {
-  const cross = mood === 'angry' || mood === 'revenge';
-  const brow = (x: number, d: number): string => `<path d="M${x - 7} ${cross ? 33 + d * 3 : 33}L${x + 7} ${cross ? 33 - d * 3 : 33}" stroke="#15101f" stroke-width="3.4" stroke-linecap="round"/>`;
-  const mouth = mood === 'respect' ? 'M32 58Q40 65 48 58' : cross ? 'M32 61Q40 55 48 61' : 'M33 59L47 59';
-  const face = (skin: string): string => `<path d="M22 24H58V48L50 64L40 69L30 64L22 48Z" fill="${skin}"/><path d="M40 24H58V48L50 64L40 69Z" fill="#00000022"/>`;
-  const eyes = `<circle cx="32" cy="40" r="3" fill="#15101f"/><circle cx="48" cy="40" r="3" fill="#15101f"/>${brow(32, -1)}${brow(48, 1)}<path d="${mouth}" stroke="#15101f" stroke-width="3" fill="none" stroke-linecap="round"/>`;
-  const body = (a: string, b: string): string => `<path d="M8 90L18 72L32 66H48L62 72L72 90Z" fill="${a}"/><path d="M36 66H44L46 90H34Z" fill="${b}"/>`;
-  const back = (a: string, b: string): string => `<rect width="80" height="90" fill="${a}"/><path d="M0 64L80 24V90H0Z" fill="${b}"/>`;
-  const glasses = (c: string): string => `<g fill="none" stroke="${c}" stroke-width="2.4"><rect x="25" y="35" width="13" height="10" rx="2"/><rect x="42" y="35" width="13" height="10" rx="2"/><path d="M38 39H42"/></g>`;
-  const ART: Record<RivalId, () => string> = {
-    roxy: () =>
-      `${back('#5a1a3a', '#7a2440')}<path d="M14 30L20 10L34 14L42 4L52 14L66 12L66 36L70 58L60 62V30H20V62L10 58Z" fill="#2a1430"/><path d="M42 4L52 14L66 12L66 30L50 22Z" fill="#ff5a4a"/>${body('#d8362a', '#15101f')}${face('#c98a62')}${eyes}<path d="M50 46L56 52" stroke="#fff4e0" stroke-width="3"/><path d="M20 26H60V20Q40 12 20 20Z" fill="#ffd166"/><path d="M24 25H56V20H24Z" fill="#2a2140"/>`,
-    silas: () =>
-      `${back('#16305e', '#1f4480')}${body('#e8f0ff', '#1f3a8b')}${face('#f0cdb0')}<path d="M19 38L21 14L40 8L60 14L62 36L56 26L38 21L24 28Z" fill="#dfe6f2"/><path d="M40 8L60 14L62 36L56 26L40 21Z" fill="#b8c4dc"/>${eyes}${glasses('#15101f')}`,
-    // Ginger hair in two tufts like ears, freckles, green hood
-    wren: () =>
-      `${back('#1f3a2a', '#2c5a3f')}<path d="M10 84L16 40L26 22H54L64 40L70 84Z" fill="#23402e"/><path d="M18 34L16 4L32 16H48L64 4L62 34L56 26H24Z" fill="#e8782a"/><path d="M48 16L64 4L62 34L56 26H40V16Z" fill="#c45a1a"/>${body('#2c5a3f', '#fff4e0')}${face('#f2c6a0')}<path d="M22 24H58L50 34L42 26L30 35Z" fill="#e8782a"/>${eyes}<g fill="#c4703a"><circle cx="28" cy="48" r="1.3"/><circle cx="32" cy="50" r="1.3"/><circle cx="48" cy="50" r="1.3"/><circle cx="52" cy="48" r="1.3"/></g>`,
-    // Violet quiff, big headphones, yellow jacket
-    juno: () =>
-      `${back('#3a1466', '#5a1f9a')}${body('#f2c81e', '#15101f')}${face('#8a5a3c')}<path d="M22 30L20 14L36 4L62 6L58 18L58 28L50 20H30Z" fill="#b46aff"/><path d="M36 4L62 6L58 18L58 28L50 20H40Z" fill="#8a3ae0"/>${eyes}<path d="M18 42Q14 10 40 9Q66 10 62 42" stroke="#15101f" stroke-width="4" fill="none"/><rect x="13" y="34" width="10" height="18" rx="4" fill="#ffe14a"/><rect x="57" y="34" width="10" height="18" rx="4" fill="#ffe14a"/>`,
-    // White curls, red glasses, old leather helmet strap and a scarf
-    greta: () =>
-      `${back('#4a1a34', '#7a1f3a')}<g fill="#f4f0ea"><circle cx="20" cy="30" r="11"/><circle cx="60" cy="30" r="11"/><circle cx="18" cy="46" r="9"/><circle cx="62" cy="46" r="9"/><circle cx="30" cy="16" r="11"/><circle cx="50" cy="16" r="11"/></g>${body('#7a1f3a', '#c79bff')}${face('#efc7a8')}<path d="M22 28Q40 16 58 28V20Q40 8 22 20Z" fill="#fffaf2"/>${eyes}<path d="M25 50L30 52M55 50L50 52" stroke="#b98468" stroke-width="1.8"/>${glasses('#e8362a')}<path d="M26 64L40 71L54 64L58 74L40 82L22 74Z" fill="#c79bff"/>`,
-  };
-  return `<svg viewBox="0 0 80 90" aria-hidden="true">${ART[id]()}</svg>`;
 }

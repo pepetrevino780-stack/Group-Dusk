@@ -8,6 +8,7 @@ import { CONFIG } from '../../config';
 import type { PhysicsWorld } from '../../core/physics';
 import { emptyInput } from '../../core/input';
 import { Vehicle, type Pose } from '../../car/vehicle';
+import { getCarDef, rideHeight } from '../../car/carDefs';
 import { CarVisual } from '../../car/carVisual';
 import { TranslucentCar } from '../../car/translucentCar';
 import { ProgressTracker } from '../../stage/progress';
@@ -119,6 +120,8 @@ export class Opponent {
   private readonly pilot: DriftPilot | null;
   /** Its top speed without nitro, as he drives it (m/s). */
   private readonly vmax: number;
+  /** Its chassis rides this far above the road. */
+  private readonly ride: number;
   /** Nitro beyond the simulation bubble. */
   private kinTank = 1;
   private kinBoost = false;
@@ -135,6 +138,7 @@ export class Opponent {
     this.ghost = o.ghost;
     const d = o.stage.data;
     const pace = o.gripUse * (o.ghost ? 1 : CONFIG.ai.racePace);
+    this.ride = rideHeight(getCarDef(o.setup.carId));
     this.plan = planDriver(d, o.setup, { gripUse: pace, topMs: CONFIG.ai.noLimitMs, personality: o.rival.personality, seed: o.seed });
     this.vmax = topSpeed(o.setup) * flatPace(pace);
     // The far-away runner takes the same bends without the slides
@@ -589,7 +593,7 @@ export class Opponent {
     _m.makeBasis(_t, _u, _r);
     _q.setFromRotationMatrix(_m);
     const off = (this.plan.line.offset[Math.max(0, Math.min(d.count - 1, i))] ?? 0) + this.shift;
-    const lift = CONFIG.challenge.rideHeightM + extraLift;
+    const lift = this.ride + extraLift;
     out.pos.x = (d.pos[k] ?? 0) + _r.x * off + _u.x * lift;
     out.pos.y = (d.pos[k + 1] ?? 0) + _r.y * off + _u.y * lift;
     out.pos.z = (d.pos[k + 2] ?? 0) + _r.z * off + _u.z * lift;

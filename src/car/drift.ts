@@ -1,11 +1,10 @@
 // The slide in formulas (pure): how far the car may turn sideways, how hard it is pulled round the corner,
 // what the angle costs in speed. The vehicle applies them each tick; the rivals plan with the same ones.
 import { CONFIG } from '../config';
-import type { CarDef } from './carDefs';
+import type { CarDef, Drive } from './carDefs';
 
 const D = CONFIG.drift;
 const RAD = Math.PI / 180;
-export type Drive = keyof typeof CONFIG.drift.drive;
 
 const clamp01 = (x: number): number => (x < 0 ? 0 : x > 1 ? 1 : x);
 /** [v0, y0, v1, y1]: straight line between two speeds, flat outside. */

@@ -2,7 +2,7 @@
 import type { Drive } from '../car/carDefs';
 import type { ZoneKind } from '../stage/course';
 import type { WeatherId } from '../stage/weather';
-import type { Biome, Ground } from '../types';
+import type { Biome, Difficulty, Ground } from '../types';
 import type { RivalId } from './grudge';
 
 export interface TipContext {
@@ -29,6 +29,8 @@ export interface TipContext {
   line: boolean;
   /** Finished races so far. */
   races: number;
+  /** Career race against rivals. */
+  level?: Difficulty | undefined;
 }
 
 export interface Tip {
@@ -70,6 +72,7 @@ export const TIPS: readonly Tip[] = [
   { id: 'crest', tag: 'CRESTS', when: (c) => !c.fast, text: 'You cannot see behind a crest, but the pace notes can. Straighten the wheels before the top.' },
   { id: 'lift', tag: 'GAS', text: 'Running wide? Lift for a moment. Engine braking puts weight on the front tyres and the nose comes back.' },
   { id: 'tow', tag: 'SLIPSTREAM', when: (c) => c.rivals.length > 0, text: 'Blue air behind a car is its slipstream. Tuck in on a straight and the tow makes you faster, then pull out and pass.' },
+  { id: 'catch', tag: 'CATCH-UP BOOST', when: (c) => c.rivals.length > 0, text: 'Fallen behind the leader? A rush of air over your car means the catch-up boost is on. It works for you and for your rivals.' },
   { id: 'fair', tag: 'RIVALS', when: (c) => c.rivals.length > 0, text: 'Same engine, same tyres, same upgrades as yours. Two rivals have a touch more, some a touch less. The rest is driving.' },
   { id: 'flames', tag: 'RIVALS', when: (c) => c.rivals.length > 0 && c.nitro, text: 'Blue flames ahead? That rival is spending nitro now. Keep yours for the way out of the next corner.' },
   { id: 'clean', tag: 'COINS', text: 'A race without a crash pays extra. So does every second in the lead.' },
@@ -105,16 +108,22 @@ export const TIPS: readonly Tip[] = [
   // The car
   { id: 'fwd', tag: 'FRONT-WHEEL DRIVE', when: (c) => c.drive === 'FWD', text: 'The front wheels pull you out of trouble. Slides stay small, so throw it in early.' },
   { id: 'rwd', tag: 'REAR-WHEEL DRIVE', when: (c) => c.drive === 'RWD', text: 'In a slide your right foot steers: more gas for a bigger angle, less to tuck in.', touch: 'In a slide the gas steers too: more for a bigger angle, less to tuck in.' },
-  { id: 'awd', tag: 'FOUR-WHEEL DRIVE', when: (c) => c.drive === 'AWD', text: 'All four wheels pull. Your drifts keep the most speed of anyone out there.' },
+  { id: 'awd', tag: 'ALL-WHEEL DRIVE', when: (c) => c.drive === 'AWD', text: 'All four wheels pull. Your drifts keep the most speed of anyone out there.' },
+  { id: '4wd', tag: 'FOUR-WHEEL DRIVE', when: (c) => c.drive === '4WD', text: 'A heavy car turns late and keeps turning, so steer early and let go early. Sand and mud hardly slow it down.' },
   { id: 'sport', tag: 'SPORT HANDLING', when: (c) => !c.easy, text: 'Sport handling has less grip and no safety net. Brake before everybody else does.' },
   // Rivals
   { id: 'roxy', tag: 'ROXY VANCE', when: meets('roxy'), text: 'Hit Roxy and she hits back, next race too. Leave her room and she calms down.' },
   { id: 'silas', tag: 'SILAS WINTER', when: meets('silas'), text: 'Silas hardly makes mistakes, and he is faster when he is angry. Pass him early.' },
-  { id: 'wren', tag: 'WREN TULLY', when: meets('wren'), text: 'Lost sight of Wren? She took a side path. Follow her once and you will know it too.' },
+  { id: 'wren', tag: 'WREN TULLY', when: meets('wren'), text: 'Lost sight of Wren? He took a side path. Follow him once and you will know it too.' },
   { id: 'juno', tag: 'JUNO CALDER', when: meets('juno'), text: 'Juno hides in your slipstream. Move across before the straight and she has nothing to pull on.' },
   { id: 'greta', tag: 'GRETA MORHOLT', when: meets('greta'), text: 'Greta starts slowly and gets faster all race. Build your gap in the first half.' },
+  { id: 'level', tag: 'DIFFICULTY', when: (c) => c.level !== undefined && c.level !== 'hard', text: 'Rivals always drive your own car, a little weaker on Easy and a little stronger on Hard. Upgrades help you both.' },
+  { id: 'hard', tag: 'HARD', when: (c) => c.level === 'hard', text: 'They have more power, so do not race them on the straights. Take their slipstream, then pass where they brake.' },
   { id: 'duel', tag: 'DUEL', when: (c) => c.duel, text: 'One against one. No pack to hide in, so a clean run beats a brave one.' },
 ];
+
+/** On the loading screen of Career races on Hard until it is found: no more than this is said. */
+export const SECRET_HINT = 'Somebody in the garage is waiting for a driver who wins every Career race on Hard.';
 
 export const tipText = (t: Tip, touch: boolean): string => (touch && t.touch) || t.text;
 

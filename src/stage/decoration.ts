@@ -128,10 +128,11 @@ export function scatterTrees(data: StageData, index: RoadIndex, terrain: Terrain
     const slope = slopeAt(terrain, x, z);
     const wet = wetAt(terrain, x, z);
     if (!near && scenery) {
+      if (scenery.sea && terrainHeightAt(terrain, x, z) < scenery.sea.y + 0.7) continue;
       if (scenery.clear.some((c) => Math.hypot(c.x - x, c.z - z) < c.r) || inLake(scenery.lakes, x, z, 2.5)) continue;
       if ((keep * 7.31) % 1 > woodsAt(biome, meadow, seed, x, z, slope)) continue;
     }
-    const kind = treeKindAt(biome, leaf, seed, x, z, slope, wet, near, draw);
+    const kind = treeKindAt(biome, leaf, seed, x, z, slope, wet, near, draw, scenery?.scene.jungle ?? 0);
     stay.push(i);
     scales.push(scale);
     yaws.push(yaw);

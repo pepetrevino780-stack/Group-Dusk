@@ -1,5 +1,5 @@
 // The game controller: screen flow (section 19), drive plans per mode, results -> save, ads
-// (section 13.10), pause, music, garage preview and the menu fly-by. main.ts boots the core
+// (section 13.10), pause, music, garage preview and the picture behind the menus. main.ts boots the core
 // objects (section 4) and hands them over.
 import * as THREE from 'three';
 import type { LineSource } from '../stage/raceLine';
@@ -19,13 +19,15 @@ import { Music } from '../fx/music';
 import type { DamageSystem } from '../car/damage';
 import { defaultSetup } from '../car/setup';
 import { getCarDef } from '../car/carDefs';
-import type { CarId, CarSetup, StageDef } from '../types';
+import type { CarId, CarSetup, Difficulty, StageDef } from '../types';
 import { buildStagePhysics } from '../stage/stagePhysics';
 import { buildStageVisual } from '../stage/stageVisual';
 import { skylineOf } from '../stage/scenery';
-import { findStage, getStage, isCareer, type StageParams } from '../stage/stages';
-import { sampleAtDist } from '../stage/stageGen';
+import { findStage, getStage, type StageParams } from '../stage/stages';
 import { SIDE_ROADS } from '../stage/sideRoadTable';
+import { HomeView, type FreeArea } from '../home/homeView';
+import { ParkedCar } from '../home/parked';
+import { curtain } from '../home/curtain';
 import { Router } from '../ui/router';
 import { BannerManager } from '../ui/banner';
 import { TouchPad } from '../ui/touch';
@@ -39,10 +41,11 @@ import { track } from './analytics';
 import { canShowMidgame, newAdClock, noteMidgame, type AdClock } from './adPolicy';
 import { countRace } from './rewards';
 import { nextRace, stageUnlockedById } from './progression';
-import { nextForm } from './form';
 import { RIVALS, afterDuel, afterRace, lineUp, type RivalId } from './grudge';
-import { applyChallenge, applyContracts, applyDailyRallyStage, applyDailyRecord, applyRunBonuses, applyStageResult, type AppliedResult, type GameMode, applyEgg, payDuel, progressView } from './results';
+import { applyCareerWin, applyChallenge, applyContracts, applyDailyRallyStage, applyDailyRecord, applyRunBonuses, applyStageResult, type AppliedResult, type GameMode, applyEgg, payDuel, progressView, settleRewards } from './results';
+import { hasWon, type CareerReward } from './career';
 import { pickContracts, type Contract } from './contracts';
+import { careerPace, tuneField } from './difficulty';
 import { hashCombine } from '../core/rng';
 import { challengeRace } from './challenge';
 import { dailyCar, dailyParamsFor, dailyRallyId, dailyRecordId, dailyTyre, newRally, touchStreak, utcDay } from './daily';
@@ -54,8 +57,11 @@ import type { AutoDriver } from './ai/driver';
 import type { Opponent } from './ai/opponent';
 import { RaceIntro } from './intro';
 import type * as PodiumModule from '../podium/show';
+import { firstRun, mainMenu } from '../ui/home';
 import * as menus from '../ui/menus';
 import * as race from '../ui/raceScreens';
+import { careerLand } from '../ui/career';
+import { openReveal } from '../ui/reveal';
 
 export interface AppCore {
   platform: Platform;
@@ -101,11 +107,11 @@ export interface DrivePlan {
   contractsRerolled: boolean;
   /** A duel with one of the two rivals who remember you. */
   duel?: RivalId;
+  /** Career races against a grid: how good the rivals' cars are. Fixed for the whole race, retries included. */
+  difficulty?: Difficulty;
 }
 
 type View = 'menu' | 'garage' | 'drive';
-
-const _look = new THREE.Vector3();
 
 /** Two steps on: the browser has drawn what was just put on the page. */
 const paint = (): Promise<void> => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
@@ -152,15 +158,17 @@ export class App {
   private adWaitEl: HTMLDivElement | null = null;
   private toastEl: HTMLDivElement | null = null;
   private toastTimer: ReturnType<typeof setTimeout> | null = null;
-  private menuS = 0;
-  private readonly menuCamPos = new THREE.Vector3();
-  private readonly menuCamLook = new THREE.Vector3();
-  private menuCamInit = false;
+  /** The picture behind the menus: the player's car on the road of the next race. */
+  private home: HomeView | null = null;
+  /** The map being built for it, and a number that goes up when that is no longer wanted. */
+  private homeFor = '';
+  private homeRun = 0;
+  private homeArea: FreeArea | null = null;
+  private loading: Promise<unknown> | null = null;
   private autodrive: AutoDriver | null = null;
   private readonly autoInput = { steer: 0, throttle: 0, brake: 0, handbrake: false, resetPressed: false, cameraPressed: false };
   private readonly kin = { x: 0, z: 0, fx: 1, fz: 0, speed: 0, slip: 0 };
   private readonly walletEls = new Set<HTMLElement>();
-  private loadingEl: HTMLDivElement | null = null;
   /** Loading screen + opening shots of the race that is starting. */
   private intro: RaceIntro | null = null;
   /** Podium after the race; its code is loaded while the race is built. */
@@ -326,9 +334,10 @@ export class App {
 
   /** Garage / shop: render the turntable preview instead of the stage. */
   /** Garage turntable; `make` comes from the lazily loaded garage chunk. */
-  showGarageView(carId: CarId, setup: CarSetup, make: () => GaragePreview): void {
+  showGarageView(carId: CarId, setup: CarSetup, make: () => GaragePreview, secret = false): void {
     if (!this.preview) this.preview = make();
     this.preview.setCar(carId, setup.look);
+    this.preview.setSecret(secret);
     this.preview.attach(this.rc.renderer.domElement);
     this.view = 'garage';
   }
@@ -367,15 +376,30 @@ export class App {
       return;
     }
     this.leaveDriveView();
+    this.syncHome();
     this.music.play('menu');
+    if (settleRewards(this.save.data).length > 0) this.save.save(); // rewards for races won before there were any
     this.checkAchievements('menu'); // before the menu is built (it shows the count)
-    this.router.show(menus.mainMenu(this));
+    if (this.showReveals(() => this.showMain(), () => this.session === null)) return;
+    this.router.show(mainMenu(this));
   }
 
   /** First launch: one Drive button straight into the tutorial stage. */
   showFirstRun(): void {
     this.music.play('menu');
-    this.router.show(menus.firstRun(this, () => void this.drive(this.careerPlan('forest-01'))));
+    this.router.show(firstRun(this, this.careerPlan('forest-01')));
+  }
+
+  /** Unlocked, but not shown yet: one screen after another, then `done`. False when there is nothing to show. */
+  showReveals(done: () => void, wanted: () => boolean = () => true): boolean {
+    if (this.save.data.career.unseen.length === 0) return false;
+    void openReveal(this, done, wanted);
+    return true;
+  }
+
+  /** An unlock screen is up: achievement notes wait. */
+  holdToasts(on: boolean): void {
+    this.achToasts.hold(on);
   }
 
   private leaveDriveView(): void {
@@ -404,9 +428,10 @@ export class App {
       testDrive: false,
       carLocked: false,
       tyreLocked: false,
-      back: () => (tutorial || !this.save.data.tutorialDone ? this.showMain() : this.router.show(menus.stageGrid(this, p.def.biome))),
+      back: () => (tutorial || !this.save.data.tutorialDone ? this.showMain() : this.router.show(careerLand(this, p.def.biome))),
       contracts: [],
       contractsRerolled: false,
+      ...(tutorial || !this.settings.rivals ? {} : { difficulty: this.save.data.career.difficulty }),
     };
   }
 
@@ -421,7 +446,8 @@ export class App {
     const s = this.save.data;
     const home = RIVALS[id].home;
     const stage = stageUnlockedById(home, progressView(s)) ? home : 'forest-05';
-    return { ...this.careerPlan(stage), duel: id, tutorial: false, back: () => this.showMain() };
+    const { difficulty: _no, ...plan } = this.careerPlan(stage);
+    return { ...plan, duel: id, tutorial: false, back: () => this.showMain() };
   }
 
   timeAttackPlan(stageId: string, ghost: GhostChoice): DrivePlan {
@@ -473,17 +499,21 @@ export class App {
 
   testDrivePlan(carId: CarId): DrivePlan {
     const last = findStage(this.save.data.lastStage);
-    const id = last && isCareer(last) ? last.def.id : 'forest-01';
+    const id = last?.def.id ?? 'forest-01';
     const p = getStage(id);
     return { mode: 'career', params: p, setup: { ...defaultSetup(carId), look: defaultSetup(carId).look }, ghost: 'none', tutorial: false, challenge: null, testDrive: true, carLocked: true, tyreLocked: false, back: () => void menus.openGarage(this, 'cars'), contracts: [], contractsRerolled: false };
   }
 
-  /** Main menu "Next race": the first one still to finish (or the circuit you last lapped), in one click. */
-  continuePlan(): DrivePlan | null {
+  /** Main menu "Next race": the first one still to finish, in one click. */
+  nextPlan(): DrivePlan {
     const id = this.save.data.lastStage;
-    const p = id ? findStage(id) : undefined;
-    if (!p) return null;
-    return !isCareer(p) ? this.timeAttackPlan(id, 'lap') : this.careerPlan(nextRace(progressView(this.save.data), id));
+    return this.careerPlan(this.nextCareer(id && findStage(id) ? id : 'forest-01'));
+  }
+
+  /** The next race to finish, then the next one not won yet on the chosen difficulty. */
+  nextCareer(from: string): string {
+    const c = this.save.data.career;
+    return nextRace(progressView(this.save.data), from, (id) => hasWon(c, id, c.difficulty));
   }
 
   /** Straight into a Career race, no race card: best tyres, and the contracts show while it loads. */
@@ -525,20 +555,37 @@ export class App {
 
   // ---------------------------------------------------------------- stages
 
-  private async loadStage(p: StageParams): Promise<LoadedStage> {
+  /** One map at a time. null: `wanted` said no on the way (someone went off to race). */
+  private async loadStage(p: StageParams, wanted: () => boolean = () => true): Promise<LoadedStage | null> {
+    while (this.loading) await this.loading;
+    if (!wanted()) return null;
     if (this.stage && this.stage.params.def.id === p.def.id) return this.stage;
-    if (!this.intro) this.showLoading(true);
-    await paint(); // let the overlay paint
+    const job = this.buildStage(p, wanted);
+    this.loading = job.catch(() => null);
+    try {
+      return await job;
+    } finally {
+      this.loading = null;
+    }
+  }
+
+  private async buildStage(p: StageParams, wanted: () => boolean): Promise<LoadedStage | null> {
+    await paint(); // let the loading screen or the curtain paint
+    if (!wanted()) return null;
+    this.closeHome();
     this.stage?.dispose();
     this.stage = null;
     const physics = buildStagePhysics(this.pw, p);
-    if (this.intro) {
-      this.intro.progress(0.5);
-      await paint();
+    this.intro?.step('land');
+    await paint();
+    if (!wanted()) {
+      physics.dispose();
+      return null;
     }
     const q = CONFIG.quality[this.settings.quality];
     const visual = buildStageVisual(this.rc.scene, physics, q.treeDensity, q.treeShadows);
-    this.rc.backdrop.build(skylineOf(p.def.id, p.def.biome), p.def.biome, p.def.seed);
+    const sea = physics.scenery.sea;
+    this.rc.backdrop.build(skylineOf(p.def.id, p.def.biome), p.def.biome, p.def.seed, sea?.dir !== undefined ? Math.atan2(sea.dz, sea.dx) : null, sea?.round === true, ((physics.scenery.scene.peakAt ?? 0) * Math.PI) / 180);
     this.stage = {
       params: p,
       physics,
@@ -548,30 +595,59 @@ export class App {
         physics.dispose();
       },
     };
-    this.menuCamInit = false;
-    this.showLoading(false);
     return this.stage;
   }
 
-  /** Stage behind the menus (boot): the last stage or the tutorial stage. */
-  async loadMenuStage(): Promise<void> {
-    const id = this.save.data.lastStage && findStage(this.save.data.lastStage) ? this.save.data.lastStage : 'forest-01';
-    const st = await this.loadStage(getStage(id));
-    this.rc.setBiome(st.params.def.biome, st.params.night ?? 0, st.params.weather);
-    st.visual.setSky((this.rc.scene.fog as THREE.Fog).color, this.rc.daylight());
+  // ---------------------------------------------------------------- the picture behind the menus
+
+  /** The map behind the menus is the one raced next. */
+  private get homeKey(): string {
+    return `${this.nextPlan().params.def.id} ${this.settings.quality} ${this.settings.reduceMotion}`;
   }
 
-  private showLoading(on: boolean): void {
-    if (on && !this.loadingEl) {
-      const el = document.createElement('div');
-      el.className = 'gd-loading';
-      el.textContent = 'LOADING STAGE';
-      document.body.appendChild(el);
-      this.loadingEl = el;
-    } else if (!on && this.loadingEl) {
-      this.loadingEl.remove();
-      this.loadingEl = null;
-    }
+  /** Before the first screen: the menu's picture, ready to be drawn. */
+  async loadMenuStage(): Promise<void> {
+    await this.openHome();
+  }
+
+  /** The next race and the player's car, as they are now. Quick when nothing changed; another map is built behind a
+   *  curtain while the menu can already be used. */
+  private syncHome(): void {
+    if (this.session || this.intro) return;
+    if (this.homeFor === this.homeKey) this.home?.setCar(this.setupFor(this.save.data.selectedCar));
+    else void this.openHome().catch((e: unknown) => console.error(e));
+  }
+
+  private async openHome(): Promise<void> {
+    const p = this.nextPlan().params;
+    this.homeFor = this.homeKey;
+    const run = ++this.homeRun;
+    const wanted = (): boolean => run === this.homeRun;
+    const other = this.stage?.params.def.id !== p.def.id;
+    if (other) curtain(true);
+    const st = await this.loadStage(p, wanted);
+    if (!st || !wanted()) return;
+    this.closeHome();
+    const v = new HomeView(this.rc, st, this.settings.reduceMotion);
+    this.home = v;
+    v.setCar(this.setupFor(this.save.data.selectedCar));
+    v.setArea(this.homeArea);
+    v.update(0);
+    // Shaders first, so that it does not appear in pieces
+    await Promise.race([this.rc.renderer.compileAsync(this.rc.scene, this.rc.camera), new Promise((r) => setTimeout(r, 1500))]).catch(() => {});
+    if (wanted()) curtain(false);
+  }
+
+  /** Off to a race (or to another map): the menu's car, dust and weather go. */
+  private closeHome(): void {
+    this.home?.dispose();
+    this.home = null;
+  }
+
+  /** The part of the screen the main menu leaves free for the car; null: another screen lies over it. */
+  setHomeArea(a: FreeArea | null): void {
+    if (a) this.homeArea = a;
+    this.home?.setArea(a);
   }
 
   // ---------------------------------------------------------------- driving
@@ -580,10 +656,20 @@ export class App {
   async drive(plan: DrivePlan): Promise<void> {
     if (this.intro) return; // already on the way
     this.disposeSession();
+    this.homeRun++; // a map still being built for the menu is not needed any more
+    this.homeFor = '';
+    // From the menu the next race's road is already there, with your car on it: it stays while the race is put together
+    const live = !plan.tutorial && this.home !== null && this.loading === null && this.stage?.params.def.id === plan.params.def.id;
+    if (!live) this.closeHome();
+    curtain(false);
     this.hideGarageView();
     this.disposePreview();
-    const intro = new RaceIntro(this, plan);
+    const intro = new RaceIntro(this, plan, live);
     this.intro = intro;
+    if (live && this.home) {
+      this.home.setCar(plan.setup);
+      this.home.setArea(intro.screen.freeArea());
+    }
     try {
       await this.build(plan, intro);
     } catch (e) {
@@ -606,9 +692,10 @@ export class App {
   }
 
   private async build(plan: DrivePlan, intro: RaceIntro): Promise<void> {
-    intro.progress(0.2);
+    intro.step('track');
     const st = await this.loadStage(plan.params);
-    intro.progress(0.75);
+    if (!st) throw new Error('stage not built');
+    intro.step('rivals');
     await paint();
     const s = this.save.data;
     if (plan.direct && !plan.tyreLocked) plan.setup = { ...plan.setup, tyre: (await import('./ai/aiSetup')).bestTyre(st.physics.data) };
@@ -643,9 +730,9 @@ export class App {
     // Career: a pack of rivals to chase. Medals still go by time.
     const rivals = CONFIG.field.career[this.settings.quality];
     if (plan.mode === 'career' && !plan.tutorial && (this.settings.rivals || plan.duel) && rivals > 0) {
-      const [{ bestTyre }, ai, { addGrudges, buildField, careerPace, grudgeEntry, matchCars }] = await Promise.all([import('./ai/aiSetup'), import('./ai/opponent'), import('./field')]);
+      const [{ bestTyre }, ai, { addGrudges, buildField, grudgeEntry, matchCars }] = await Promise.all([import('./ai/aiSetup'), import('./ai/opponent'), import('./field')]);
       opponentClass = ai.Opponent;
-      const o = { key: plan.params.def.id, pace: careerPace(plan.params.def.tier, s.form), tyre: bestTyre(st.physics.data) };
+      const o = { key: plan.params.def.id, pace: careerPace(plan.difficulty ?? 'normal', plan.params.def.tier, plan.params.def.id), tyre: bestTyre(st.physics.data) };
       let field = buildField({ ...o, count: rivals });
       if (plan.duel) field = [grudgeEntry(plan.duel, s.grudges[plan.duel].heat, o, CONFIG.grudge.duelPace)];
       else {
@@ -653,8 +740,9 @@ export class App {
         field = addGrudges(field, this.rivalsHere(), { roxy: g.roxy.heat, silas: g.silas.heat, wren: g.wren.heat, juno: g.juno.heat, greta: g.greta.heat }, o);
         for (const f of field) f.explore ??= CONFIG.rivalPaths.others;
       }
-      // Same engine, tyres and upgrades as yours: two a bit above, the rest level or a touch below
-      for (const f of matchCars(field, plan.setup)) opponents.push({ ...f, tier: plan.params.def.tier, ghost: false });
+      // Same engine, tyres and upgrades as yours, as much better or worse as the difficulty says, and nobody eases off or
+      // speeds up for you on the way. A duel is one against one, a touch above.
+      for (const f of plan.duel ? matchCars(field, plan.setup) : tuneField(field, plan.setup, plan.difficulty ?? 'normal', plan.params.def.id)) opponents.push({ ...f, rubber: plan.duel !== undefined, tier: plan.params.def.tier, ghost: false });
     }
     // Racing line: the way round for this car, with its braking points.
     let raceLine: LineSource | null = null;
@@ -666,7 +754,13 @@ export class App {
     }
     const damageStart = plan.mode === 'dailyRally' ? (s.dailyRally?.damage ?? null) : null;
     this.plan = plan;
+    intro.step('cars');
+    await paint();
     this.loop.paused = true; // until the opening shots or the countdown begin
+    // The menu's car goes into the film; its weather makes room for the race's
+    const parked = intro.film ? (this.home?.release() ?? null) : null;
+    if (parked) this.home = null;
+    else this.closeHome();
     this.session = new RaceSession(
       { rc: this.rc, pw: this.pw, rig: this.rig, audio: this.audio, settings: this.settings, damage: this.damage, uiRoot: this.uiRoot, save: this.save, platform: this.platform },
       st,
@@ -701,7 +795,12 @@ export class App {
     this.music.play(this.settings.musicWhileDriving ? 'drive' : null);
     this.audio.duckMusic(CONFIG.audio.duckDrivingDb);
     this.input.clear();
-    intro.progress(0.92);
+    if (intro.film) {
+      const car = parked ?? new ParkedCar(this.rc, st, this.settings.reduceMotion, this.session.weather.wet > 0.5);
+      if (!parked) car.setCar(plan.setup);
+      intro.park(car);
+    }
+    intro.step('lights');
     if (!this.podiumCode && opponents.length > 0) void import('../podium/show').then((m) => (this.podiumCode = m)).catch(() => {}); // without it: straight to the results
     // Shaders ready before the first frame, so nothing stutters at the start.
     await Promise.race([this.rc.renderer.compileAsync(this.rc.scene, this.rc.camera), new Promise((r) => setTimeout(r, 1500))]).catch(() => {});
@@ -778,11 +877,7 @@ export class App {
     this.plan = null;
     this.audio.duckMusic(0);
     this.view = 'menu';
-    this.menuCamInit = false;
-    if (this.stage) {
-      this.rc.setBiome(this.stage.params.def.biome, this.stage.params.night ?? 0, this.stage.params.weather);
-      this.stage.visual.setSky((this.rc.scene.fog as THREE.Fog).color, this.rc.daylight());
-    }
+    this.syncHome();
     this.music.play('menu');
     if (this.nitroDue) this.showNitro();
     else (plan?.back ?? (() => this.showMain()))();
@@ -848,11 +943,6 @@ export class App {
       track('duel', { rival: plan.duel, won });
     }
     if (applied && r.egg) applyEgg(s, applied, def.id);
-    if (applied && plan.mode === 'career' && !plan.duel && r.rivals.length > 0) {
-      // Nobody home yet: the win was clear
-      const next = Math.min(...r.rivals.filter((v) => v.finishMs >= r.timeMs).map((v) => v.finishMs - r.timeMs)) / 1000;
-      s.form = nextForm(s.form, place, r.rivals.length + 1, next);
-    }
     const goals = applied
       ? countRace(s, this.day, {
           run: r.run,
@@ -862,18 +952,32 @@ export class App {
         })
       : [];
     if (applied && plan.contracts.length > 0) applyContracts(s, applied, plan.contracts, r.run, def);
+    let rewards: CareerReward[] = [];
+    if (applied) {
+      if (plan.mode === 'career' && plan.difficulty && r.rivals.length > 0) {
+        const times = r.rivals.filter((v) => v.finishMs >= 0).map((v) => v.finishMs);
+        const best = times.length > 0 ? Math.min(...times) : r.timeMs;
+        applyCareerWin(s, applied, def.id, plan.difficulty, place, Math.abs(best - r.timeMs) / 1000);
+        track('career_race', { stageId: def.id, difficulty: plan.difficulty, place });
+      }
+      rewards = settleRewards(s, applied);
+    }
     const medal = applied?.medal ?? medalFor(r.timeMs, def.medalTimesMs);
     track('stage_finish', { stageId: def.id, timeMs: r.timeMs, medal, improved: applied?.improved ?? false, restartsBeforeFinish: r.restarts });
     this.music.play('finish');
     this.audio.duckMusic(0);
-    this.finishModal = race.finishScreen(this, plan, r, applied, goals);
+    this.finishModal = race.finishScreen(this, plan, r, applied, goals, rewards);
     const results = this.finishModal;
+    const toResults = (): void => {
+      const here = (): boolean => this.finishModal === results; // not restarted or left meanwhile
+      if (here() && !this.showReveals(() => here() && this.router.openModal(results), here)) this.router.openModal(results);
+    };
     if (this.podiumCode?.hasPodium(this, plan, r)) {
-      this.podium = new this.podiumCode.PodiumShow(this, plan, r, () => this.router.openModal(results));
+      this.podium = new this.podiumCode.PodiumShow(this, plan, r, applied?.career ?? null, toResults);
       this.session?.setPodium(true);
       document.documentElement.classList.add('podium-on');
       this.router.openModal(this.podium.screen());
-    } else this.router.openModal(results);
+    } else toResults();
     // The session is finished here, so toasts may show over the finish screen.
     this.checkAchievements('finish', {
       mode: plan.mode,
@@ -1156,14 +1260,15 @@ export class App {
     this.router.pollGamepad(performance.now() / 1000);
     this.music.sync();
     const rc = this.rc;
-    if (this.view === 'garage' && this.preview) {
-      this.preview.update(dt, rc.camera.aspect);
-      this.preview.render(rc.renderer);
-      return;
-    }
+    // An unlock or a mystery box plays over everything, the garage too
     if (this.menuScene) {
       this.menuScene.update(Math.min(dt, 0.05), rc.camera.aspect);
       this.menuScene.render(rc.renderer);
+      return;
+    }
+    if (this.view === 'garage' && this.preview) {
+      this.preview.update(dt, rc.camera.aspect);
+      this.preview.render(rc.renderer);
       return;
     }
     const s = this.session;
@@ -1182,8 +1287,10 @@ export class App {
       this.loop.timeScale = s.render(dt, alpha);
       this.intro?.render(dt);
       if (this.photoOrbit) this.photoOrbit.apply(rc.camera, this.liveFocus(s), dt, this.pw.world);
+      if (this.intro && !this.intro.visible) return; // the last picture stays until the film begins
     } else {
-      this.menuCamera(dt);
+      if (!this.home) return; // behind the curtain
+      this.home.update(Math.min(dt, 0.05));
     }
     this.drawWorld();
   }
@@ -1192,54 +1299,24 @@ export class App {
   drawWorld(): void {
     const rc = this.rc;
     const s = this.session;
-    const fine = s !== null && rc.quality === 'high';
+    const fine = rc.quality === 'high';
     rc.camera.updateMatrixWorld();
     rc.sky.mesh.position.copy(rc.camera.position);
     this.stage?.visual.update(this.worldDt, rc.camera);
     this.worldDt = 0;
-    s?.weather.mirror(fine ? this.speedBlur.picture : null);
+    const weather = s?.weather ?? this.home?.weather;
+    weather?.mirror(fine ? this.speedBlur.picture : null);
     rc.renderer.render(rc.scene, rc.camera);
-    if (!s || !fine) return;
+    if (!weather || !fine) return;
     const frame = this.speedBlur.grab(rc.renderer);
     const P = this.stage?.params;
-    if (P?.def.biome === 'desert' && (P.weather ?? 'clear') === 'clear' && !this.settings.reduceMotion && s.weather.tunnel < 0.2) {
+    if (P?.def.biome === 'desert' && (P.weather ?? 'clear') === 'clear' && !this.settings.reduceMotion && s && s.weather.tunnel < 0.2) {
       this.heatTime = (this.heatTime + 1 / 60) % 600;
       this.heat.render(rc.renderer, frame, rc.camera, this.heatTime);
     }
-    if (!this.replay && !this.photoOrbit) this.speedBlur.render(rc.renderer, Math.max(s.speedFeel, this.intro?.rush ?? 0) * CONFIG.speedFx.blur.max);
+    if (s && !this.replay && !this.photoOrbit) this.speedBlur.render(rc.renderer, Math.max(s.speedFeel, this.intro?.rush ?? 0) * CONFIG.speedFx.blur.max);
     const B = CONFIG.weatherFx.bloom;
-    this.bloom.render(rc.renderer, frame, frame.image.width, frame.image.height, B.base + (B.dark - B.base) * s.weather.dark);
-  }
-
-  /** Main-menu backdrop: a slow fly-by along the loaded stage. */
-  private menuCamera(dt: number): void {
-    const st = this.stage;
-    if (!st) return;
-    const d = st.physics.data;
-    const M = CONFIG.menuCam;
-    this.menuS += dt * M.speedMs;
-    if (this.menuS > d.lengthM - M.lookAheadM - 10 || !this.menuCamInit) {
-      this.menuS = M.startM;
-      this.menuCamInit = false; // snap back to the start
-    }
-    const i = sampleAtDist(d, this.menuS);
-    const j = sampleAtDist(d, this.menuS + M.lookAheadM);
-    const k = i * 3;
-    const px = (d.pos[k] ?? 0) - (d.right[k] ?? 0) * M.side + (d.up[k] ?? 0) * M.height;
-    const py = (d.pos[k + 1] ?? 0) - (d.right[k + 1] ?? 0) * M.side + (d.up[k + 1] ?? 1) * M.height;
-    const pz = (d.pos[k + 2] ?? 0) - (d.right[k + 2] ?? 1) * M.side + (d.up[k + 2] ?? 0) * M.height;
-    const kl = j * 3;
-    _look.set(d.pos[kl] ?? 0, (d.pos[kl + 1] ?? 0) + 1.5, d.pos[kl + 2] ?? 0);
-    const f = this.menuCamInit ? 1 - Math.exp(-M.smoothK * dt) : 1;
-    this.menuCamPos.x += (px - this.menuCamPos.x) * f;
-    this.menuCamPos.y += (py - this.menuCamPos.y) * f;
-    this.menuCamPos.z += (pz - this.menuCamPos.z) * f;
-    this.menuCamLook.lerp(_look, f);
-    this.menuCamInit = true;
-    const cam = this.rc.camera;
-    cam.position.copy(this.menuCamPos);
-    cam.lookAt(this.menuCamLook);
-    this.rc.followShadow(this.menuCamPos.x, this.menuCamPos.y, this.menuCamPos.z);
+    this.bloom.render(rc.renderer, frame, frame.image.width, frame.image.height, B.base + (B.dark - B.base) * weather.dark);
   }
 
   /** Debug autopilot (?autodrive): the AI driver drives the player car. */

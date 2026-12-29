@@ -2,11 +2,13 @@
 // points. Everything ends up in a few merged meshes. Local axes of a model: +Z faces the road, y up from the ground.
 import * as THREE from 'three';
 import type { Rng } from '../core/rng';
+import type { Fluid } from './scenery';
 import { box, type Painted } from './shapes';
 
 /** Invented, generic words only. */
 export const WORDS = [
   'NOODLES', 'PIZZA', 'TYRES', 'DINER', 'ARCADE', 'BAKERY', 'OPEN', 'MOTEL', 'JAZZ', '24H', 'HOTEL', 'GARAGE', 'MARKET', 'BOOKS', 'CAFE', 'MUSIC', 'CINEMA', 'TOWN HALL', 'LODGE', 'GAS', 'SALOON', 'STORE', 'SKI RENT', 'FLOWERS', 'FISH', 'SAWMILL', 'RADIO', 'BARBER',
+  'BANK', 'SHERIFF', 'STATION', 'GOLD MINE', 'SUSHI', 'TAXI', 'CLUB', 'SURF', 'BAR', 'DOCKS', 'LAB', 'ICE CREAM', 'SEAFOOD', 'BOATS', 'RAMEN', 'KARAOKE', 'TOWER', 'PARKING', 'METRO', 'EXIT', 'BUNKER 09', 'DANGER', 'RESORT', 'BEACH CLUB',
 ] as const;
 export type Word = (typeof WORDS)[number];
 const TONES: readonly string[] = ['#2de2e6', '#ff4a5a', '#ffd166', '#ff8a3d', '#ff5ad0', '#ffe6a0', '#5affa0', '#7ab8ff', '#c88aff', '#ff5a5a'];
@@ -17,7 +19,7 @@ export interface Mover {
   parts: Painted[];
   /** World place and heading of the pivot. */
   m: THREE.Matrix4;
-  kind: 'spinX' | 'spinY' | 'spinZ' | 'nod' | 'bob' | 'cable';
+  kind: 'spinX' | 'spinY' | 'spinZ' | 'nod' | 'sway' | 'bob' | 'cable';
   speed: number;
   amount: number;
   /** Cable cars: the way they go (world metres), and where along it they start. */
@@ -32,6 +34,7 @@ export interface Fall {
   h: number;
   out: number;
   ice: boolean;
+  fluid?: Fluid | undefined;
 }
 
 interface Sign {
@@ -118,8 +121,8 @@ export class Kit {
     return this;
   }
 
-  fall(x: number, y: number, z: number, w: number, h: number, out: number, ice: boolean): this {
-    this.falls.push({ m: this.m.clone().multiply(new THREE.Matrix4().makeTranslation(x, y, z)), w, h, out, ice });
+  fall(x: number, y: number, z: number, w: number, h: number, out: number, ice: boolean, fluid?: Fluid): this {
+    this.falls.push({ m: this.m.clone().multiply(new THREE.Matrix4().makeTranslation(x, y, z)), w, h, out, ice, fluid });
     return this;
   }
 

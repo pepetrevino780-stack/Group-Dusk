@@ -28,7 +28,7 @@ it('pack', async () => {
     const pw = createPhysicsWorld();
     const stage = buildStagePhysics(pw, getStage(run.id));
     const tyre = bestTyre(stage.data);
-    const pace = CONFIG.field.careerPace;
+    const pace = CONFIG.difficulty.normal.pace;
     const g = CONFIG.ai.gripUse[run.tier - 1]!;
     const n = run.ch ? CONFIG.field.challengeCars[run.tier - 1]! - 1 : 5;
     const named = run.ch ? TIERS[run.tier - 1]!.rivals.map((rival, i) => ({ rival, setup: { ...defaultSetup(rival.carId), tyre }, gripUse: g, seed: 99 + i, rubber: false })) : [];
