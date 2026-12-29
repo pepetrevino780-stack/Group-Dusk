@@ -83,7 +83,7 @@ void main() {
   gl_Position = vA > 0.004 ? projectionMatrix * p : vec4(2.0, 2.0, 2.0, 1.0);
 }`;
 const frag = /* glsl */ `
-uniform vec3 uCool; uniform vec3 uTeal; uniform vec3 uHot; uniform float uPaint;
+uniform vec3 uCool; uniform vec3 uTeal; uniform vec3 uHot; uniform float uPaint; uniform float uSolid;
 varying vec4 vShape; varying float vA; varying float vTone;
 void main() {
   float y = abs(vShape.y);
@@ -96,7 +96,7 @@ void main() {
     core = (1.0 - r) * (1.0 - r);
     a = 0.85 * core;
   }
-  a *= vA;
+  a *= vA * uSolid;
   vec3 c = mix(mix(uCool, uTeal, vTone), uHot, core * vShape.w);
   gl_FragColor = vec4(c * a, a * uPaint);
 }`;
@@ -205,7 +205,7 @@ export class SlipstreamFx {
       blending: THREE.CustomBlending,
       blendSrc: THREE.OneFactor,
       blendDst: THREE.OneMinusSrcAlphaFactor,
-      uniforms: { ...this.u, ...this.n, uCool: color(F.cool), uTeal: color(F.teal), uHot: color(F.hot) },
+      uniforms: { ...this.u, ...this.n, uCool: color(F.cool), uTeal: color(F.teal), uHot: color(F.hot), uSolid: { value: F.solid } },
     });
     this.mesh = new THREE.Mesh(this.geo, this.mat);
     this.mesh.frustumCulled = false;

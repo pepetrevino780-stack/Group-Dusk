@@ -76,8 +76,8 @@ function seen(app: App, id: string): void {
   app.save.save();
 }
 
-/** `test`: the private test page shows a reveal without giving anything. */
-export function revealScreen(app: App, u: Unlock, m: typeof SceneModule | null, next: () => void, test = false): Screen {
+/** `test`: the private test page shows a reveal without giving anything; DRIVE IT does this instead. */
+export function revealScreen(app: App, u: Unlock, m: typeof SceneModule | null, next: () => void, test: (() => void) | null = null): Screen {
   let scene: RevealScene | null = null;
   let onKey: ((e: KeyboardEvent) => void) | null = null;
   let left = false;
@@ -112,7 +112,7 @@ export function revealScreen(app: App, u: Unlock, m: typeof SceneModule | null, 
             const st = s.setups[carId];
             if (st && u.item) st.look = look;
           }
-          go(next);
+          go(test ?? next);
         }, { cls: 'big' });
         wear.dataset['autofocus'] = '';
         button(row, 'KEEP GOING', () => go(next), { alt: true, cls: 'big' });
@@ -171,8 +171,9 @@ export function revealScreen(app: App, u: Unlock, m: typeof SceneModule | null, 
 export async function previewLegend(app: App, done: () => void): Promise<void> {
   const u = unlockOf(app, LEGEND_REWARD);
   const m = await import('./revealScene');
-  if (u) app.router.openModal(revealScreen(app, u, m, () => {
+  const close = (then: () => void) => (): void => {
     app.router.closeModal();
-    done();
-  }, true));
+    then();
+  };
+  if (u) app.router.openModal(revealScreen(app, u, m, close(done), close(() => void app.drive(app.testDrivePlan(SECRET_CAR)))));
 }

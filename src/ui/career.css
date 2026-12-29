@@ -67,7 +67,8 @@
   .finish .fcareer { padding: 3px 12px; font-size: 12px; } .finish .fcareer .cup { width: 24px; height: 26px; }
 }
 
-/* Unlock screens (ui/reveal.ts) */
+/* Unlock screens (ui/reveal.ts): the page they were opened from is not seen through them */
+body:has(.gd-screen[data-screen='reveal']) :is(.gd-screen:not([data-screen='reveal']), .hud) { visibility: hidden; }
 /* The achievement note moves aside for the titles */
 body:has(.pod-win) .gd-ach { left: auto; right: max(14px, env(safe-area-inset-right)); transform: translate(20px, 0); } body:has(.pod-win) .gd-ach.on { transform: none; }
 .gd-screen.modal[data-screen='reveal'], .gd-screen[data-screen='reveal'] { background: linear-gradient(0deg, #0b0712d9 0%, #0b071200 42%, #0b071200 76%, #0b0712aa 100%); padding: 0; }

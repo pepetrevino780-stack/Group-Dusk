@@ -1491,6 +1491,7 @@ export const CONFIG = {
     lengthM: [3.2, 7.5],
     widthM: 0.062, // half, with its soft edge; the thread inside is a fifth of it
     alpha: 0.8,
+    solid: 0.48, // how solid all of the air is: 1 = the first version, lower = you see more through it
     cool: 0x3fdcec, teal: 0x22c7b8, hot: 0xe6fdff,
     onSnow: { cool: 0x16bfe0, teal: 0x10aeb4, hot: 0xbdf6ff }, // deeper: it is seen against white
     paint: { day: 0.62, snow: 0.82, night: 0.4 }, // 1 = covers like paint, 0 = only adds light

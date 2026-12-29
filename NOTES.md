@@ -1259,3 +1259,9 @@ Looks, camera and sound only: the tow (`CONFIG.draft`, `mods.draft`) and the boo
 - The secret car's hint is a card of its own on Career races on Hard until the car is found (`SECRET_HINT`); it left the tips.
 - Checked: wide and car shots of all 80 maps by eye; `intro.test.ts` flies wide, run and grid on all 80 (road, hills, trees,
   cave roofs).
+
+## Unlock scene from the garage, lighter slipstream (29 Dec; reported by the owner)
+- `App.render` drew the garage turntable before `menuScene`, so an unlock (or a mystery box) opened over the garage never moved
+  on: no texts, no buttons, no way out. `menuScene` comes first now. The page and the race HUD under an unlock are hidden
+  (`career.css`). On the test page DRIVE IT starts the test drive of the secret car; nothing is given.
+- `CONFIG.draftFx.solid` (0.48): how solid all of the slipstream's and the boost's air is; 1 = the version before.

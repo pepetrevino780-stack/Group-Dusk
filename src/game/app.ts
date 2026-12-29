@@ -1260,14 +1260,15 @@ export class App {
     this.router.pollGamepad(performance.now() / 1000);
     this.music.sync();
     const rc = this.rc;
-    if (this.view === 'garage' && this.preview) {
-      this.preview.update(dt, rc.camera.aspect);
-      this.preview.render(rc.renderer);
-      return;
-    }
+    // An unlock or a mystery box plays over everything, the garage too
     if (this.menuScene) {
       this.menuScene.update(Math.min(dt, 0.05), rc.camera.aspect);
       this.menuScene.render(rc.renderer);
+      return;
+    }
+    if (this.view === 'garage' && this.preview) {
+      this.preview.update(dt, rc.camera.aspect);
+      this.preview.render(rc.renderer);
       return;
     }
     const s = this.session;
