@@ -10,6 +10,8 @@ import { carPrice, medalPoints, nextCar } from '../game/progression';
 import { progressView } from '../game/results';
 import { boxReady, goalState, goalsFor, hoursToNewDay } from '../game/rewards';
 import { shopItem } from '../game/shop';
+import { playerLook } from '../people/player';
+import { driverPortrait } from '../people/portraits';
 import { BIOME_INFO } from '../stage/biomes';
 import { getStage } from '../stage/stages';
 import { careerHome } from './career';
@@ -60,6 +62,19 @@ function navigation(app: App, parent: HTMLElement): HTMLElement {
   add('SHOP', ICON.cart, () => void menus.openShop(app, 'featured'));
   add('SETTINGS', ICON.gear, () => app.router.show(menus.settings(app, () => app.showMain(), false)));
   return nav;
+}
+
+/** Who is driving: opens the driver page. */
+function driverChip(app: App, parent: HTMLElement): void {
+  const s = app.save.data;
+  const look = app.setupFor(s.selectedCar).look;
+  const b = button(parent, '', () => void menus.openDriver(app), { alt: true, cls: 'home-panel home-driver', title: 'Your driver: name, face and suit' });
+  h('div', 'face', '', b).innerHTML = driverPortrait(playerLook(s.driver, { primary: look.primary, secondary: look.secondary, number: look.raceNumber }));
+  const t = h('div', 'txt', '', b);
+  h('small', '', 'YOUR DRIVER', t);
+  h('b', s.driver.name ? '' : 'none', s.driver.name.toUpperCase() || 'WHO ARE YOU?', t);
+  h('span', '', 'CHANGE', t);
+  if (!s.hints.includes('driver')) h('em', '', 'NEW', b);
 }
 
 /** How far the Career is, medals and achievements. Opens the achievements. */
@@ -199,6 +214,7 @@ export const mainMenu = (app: App): Screen =>
     navigation(app, left);
     rewardPanel(app, left, plan);
     const top = h('div', 'home-top', '', root);
+    driverChip(app, top);
     careerPanel(app, top);
     app.wallet(h('div', 'wallet', '', top));
     todayChip(app, root);

@@ -58,7 +58,8 @@ export interface LoadingInfo {
   secret: string | null;
   rivals: readonly LoadingRival[];
   rivalsTitle: string;
-  car: { name: string; tag: string; number: number; color: string; shot: HTMLCanvasElement | null };
+  /** `who`: the name you chose, '' = none. */
+  car: { who: string; name: string; tag: string; number: number; color: string; shot: HTMLCanvasElement | null };
   colors: { top: string; mid: string; horizon: string; sun: string; ground: string };
   touch: boolean;
   calm: boolean;
@@ -107,7 +108,7 @@ export class LoadingScreen {
     strap.style.setProperty('--c', o.car.color);
     h('i', 'no', String(o.car.number), strap);
     const st = h('div', '', '', strap);
-    h('small', '', 'YOUR CAR', st);
+    h('small', '', o.car.who ? `${o.car.who} DRIVES` : 'YOUR CAR', st);
     h('b', '', o.car.name, st);
     h('em', '', o.car.tag, strap);
 

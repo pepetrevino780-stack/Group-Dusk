@@ -6,27 +6,9 @@ import type { CarId, CarLook } from '../types';
 import { kitKey } from '../car/kit';
 import { CarVisual } from '../car/carVisual';
 import { getCarDef } from '../car/carDefs';
+import { duskSky } from './duskSky';
 
 const G = CONFIG.garage;
-
-function gradientTexture(): THREE.CanvasTexture {
-  const c = document.createElement('canvas');
-  c.width = 4;
-  c.height = 256;
-  const g = c.getContext('2d');
-  if (g) {
-    const grad = g.createLinearGradient(0, 0, 0, 256);
-    grad.addColorStop(0, '#1a1030');
-    grad.addColorStop(0.45, '#5b2a6e');
-    grad.addColorStop(0.75, '#e8604c');
-    grad.addColorStop(1, '#ffb04a');
-    g.fillStyle = grad;
-    g.fillRect(0, 0, 4, 256);
-  }
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  return t;
-}
 
 export class GaragePreview {
   readonly scene = new THREE.Scene();
@@ -48,7 +30,7 @@ export class GaragePreview {
   private target: HTMLElement | null = null;
 
   constructor() {
-    this.bg = gradientTexture();
+    this.bg = duskSky();
     this.scene.background = this.bg;
     const hemi = new THREE.HemisphereLight(0xffd6b0, 0x4a2a6a, 2);
     const sun = new THREE.DirectionalLight(0xffd2a0, 3.4);
