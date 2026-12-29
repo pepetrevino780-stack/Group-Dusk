@@ -242,6 +242,15 @@ export class CarVisual {
     this.setWheelPose(-steer * CONFIG.handling.showSteer, this.rolled);
   }
 
+  /** Parked with the engine running: the body on its springs (m, rad) over wheels that stay put, front wheels turned. */
+  setIdle(heave: number, roll: number, pitch: number, steer: number): void {
+    const s = this.built.sprung;
+    s.position.y = heave;
+    s.rotation.set(roll, 0, pitch);
+    for (let i = 0; i < 4; i++) this.setHub(i, this.room.y);
+    this.setWheelPose(steer, 0);
+  }
+
   /** Replay pose for the wheels: front steer angle (rad) and rolled distance (m). */
   setWheelPose(steer: number, rolledM: number): void {
     for (let i = 0; i < 4; i++) {

@@ -1,5 +1,5 @@
 // The game controller: screen flow (section 19), drive plans per mode, results -> save, ads
-// (section 13.10), pause, music, garage preview and the menu fly-by. main.ts boots the core
+// (section 13.10), pause, music, garage preview and the picture behind the menus. main.ts boots the core
 // objects (section 4) and hands them over.
 import * as THREE from 'three';
 import type { LineSource } from '../stage/raceLine';
@@ -22,10 +22,11 @@ import { getCarDef } from '../car/carDefs';
 import type { CarId, CarSetup, Difficulty, StageDef } from '../types';
 import { buildStagePhysics } from '../stage/stagePhysics';
 import { buildStageVisual } from '../stage/stageVisual';
-import { skyOf, skylineOf } from '../stage/scenery';
+import { skylineOf } from '../stage/scenery';
 import { findStage, getStage, type StageParams } from '../stage/stages';
-import { sampleAtDist } from '../stage/stageGen';
 import { SIDE_ROADS } from '../stage/sideRoadTable';
+import { HomeView, type FreeArea } from '../home/homeView';
+import { curtain } from '../home/curtain';
 import { Router } from '../ui/router';
 import { BannerManager } from '../ui/banner';
 import { TouchPad } from '../ui/touch';
@@ -55,6 +56,7 @@ import type { AutoDriver } from './ai/driver';
 import type { Opponent } from './ai/opponent';
 import { RaceIntro } from './intro';
 import type * as PodiumModule from '../podium/show';
+import { firstRun, mainMenu } from '../ui/home';
 import * as menus from '../ui/menus';
 import * as race from '../ui/raceScreens';
 import { careerLand } from '../ui/career';
@@ -110,8 +112,6 @@ export interface DrivePlan {
 
 type View = 'menu' | 'garage' | 'drive';
 
-const _look = new THREE.Vector3();
-
 /** Two steps on: the browser has drawn what was just put on the page. */
 const paint = (): Promise<void> => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
 
@@ -157,15 +157,17 @@ export class App {
   private adWaitEl: HTMLDivElement | null = null;
   private toastEl: HTMLDivElement | null = null;
   private toastTimer: ReturnType<typeof setTimeout> | null = null;
-  private menuS = 0;
-  private readonly menuCamPos = new THREE.Vector3();
-  private readonly menuCamLook = new THREE.Vector3();
-  private menuCamInit = false;
+  /** The picture behind the menus: the player's car on the road of the next race. */
+  private home: HomeView | null = null;
+  /** The map being built for it, and a number that goes up when that is no longer wanted. */
+  private homeFor = '';
+  private homeRun = 0;
+  private homeArea: FreeArea | null = null;
+  private loading: Promise<unknown> | null = null;
   private autodrive: AutoDriver | null = null;
   private readonly autoInput = { steer: 0, throttle: 0, brake: 0, handbrake: false, resetPressed: false, cameraPressed: false };
   private readonly kin = { x: 0, z: 0, fx: 1, fz: 0, speed: 0, slip: 0 };
   private readonly walletEls = new Set<HTMLElement>();
-  private loadingEl: HTMLDivElement | null = null;
   /** Loading screen + opening shots of the race that is starting. */
   private intro: RaceIntro | null = null;
   /** Podium after the race; its code is loaded while the race is built. */
@@ -373,17 +375,18 @@ export class App {
       return;
     }
     this.leaveDriveView();
+    this.syncHome();
     this.music.play('menu');
     if (settleRewards(this.save.data).length > 0) this.save.save(); // rewards for races won before there were any
     this.checkAchievements('menu'); // before the menu is built (it shows the count)
     if (this.showReveals(() => this.showMain(), () => this.session === null)) return;
-    this.router.show(menus.mainMenu(this));
+    this.router.show(mainMenu(this));
   }
 
   /** First launch: one Drive button straight into the tutorial stage. */
   showFirstRun(): void {
     this.music.play('menu');
-    this.router.show(menus.firstRun(this, () => void this.drive(this.careerPlan('forest-01'))));
+    this.router.show(firstRun(this, this.careerPlan('forest-01')));
   }
 
   /** Unlocked, but not shown yet: one screen after another, then `done`. False when there is nothing to show. */
@@ -501,9 +504,9 @@ export class App {
   }
 
   /** Main menu "Next race": the first one still to finish, in one click. */
-  continuePlan(): DrivePlan | null {
+  nextPlan(): DrivePlan {
     const id = this.save.data.lastStage;
-    return id && findStage(id) ? this.careerPlan(this.nextCareer(id)) : null;
+    return this.careerPlan(this.nextCareer(id && findStage(id) ? id : 'forest-01'));
   }
 
   /** The next race to finish, then the next one not won yet on the chosen difficulty. */
@@ -551,16 +554,32 @@ export class App {
 
   // ---------------------------------------------------------------- stages
 
-  private async loadStage(p: StageParams): Promise<LoadedStage> {
+  /** One map at a time. null: `wanted` said no on the way (someone went off to race). */
+  private async loadStage(p: StageParams, wanted: () => boolean = () => true): Promise<LoadedStage | null> {
+    while (this.loading) await this.loading;
+    if (!wanted()) return null;
     if (this.stage && this.stage.params.def.id === p.def.id) return this.stage;
-    if (!this.intro) this.showLoading(true);
-    await paint(); // let the overlay paint
+    const job = this.buildStage(p, wanted);
+    this.loading = job.catch(() => null);
+    try {
+      return await job;
+    } finally {
+      this.loading = null;
+    }
+  }
+
+  private async buildStage(p: StageParams, wanted: () => boolean): Promise<LoadedStage | null> {
+    await paint(); // let the loading screen or the curtain paint
+    if (!wanted()) return null;
+    this.closeHome();
     this.stage?.dispose();
     this.stage = null;
     const physics = buildStagePhysics(this.pw, p);
-    if (this.intro) {
-      this.intro.progress(0.5);
-      await paint();
+    this.intro?.progress(0.5);
+    await paint();
+    if (!wanted()) {
+      physics.dispose();
+      return null;
     }
     const q = CONFIG.quality[this.settings.quality];
     const visual = buildStageVisual(this.rc.scene, physics, q.treeDensity, q.treeShadows);
@@ -575,30 +594,59 @@ export class App {
         physics.dispose();
       },
     };
-    this.menuCamInit = false;
-    this.showLoading(false);
     return this.stage;
   }
 
-  /** Stage behind the menus (boot): the last stage or the tutorial stage. */
-  async loadMenuStage(): Promise<void> {
-    const id = this.save.data.lastStage && findStage(this.save.data.lastStage) ? this.save.data.lastStage : 'forest-01';
-    const st = await this.loadStage(getStage(id));
-    this.rc.setBiome(st.params.def.biome, st.params.night ?? 0, st.params.weather, skyOf(st.params.def.id));
-    st.visual.setSky((this.rc.scene.fog as THREE.Fog).color, this.rc.daylight());
+  // ---------------------------------------------------------------- the picture behind the menus
+
+  /** The map behind the menus is the one raced next. */
+  private get homeKey(): string {
+    return `${this.nextPlan().params.def.id} ${this.settings.quality} ${this.settings.reduceMotion}`;
   }
 
-  private showLoading(on: boolean): void {
-    if (on && !this.loadingEl) {
-      const el = document.createElement('div');
-      el.className = 'gd-loading';
-      el.textContent = 'LOADING STAGE';
-      document.body.appendChild(el);
-      this.loadingEl = el;
-    } else if (!on && this.loadingEl) {
-      this.loadingEl.remove();
-      this.loadingEl = null;
-    }
+  /** Before the first screen: the menu's picture, ready to be drawn. */
+  async loadMenuStage(): Promise<void> {
+    await this.openHome();
+  }
+
+  /** The next race and the player's car, as they are now. Quick when nothing changed; another map is built behind a
+   *  curtain while the menu can already be used. */
+  private syncHome(): void {
+    if (this.session || this.intro) return;
+    if (this.homeFor === this.homeKey) this.home?.setCar(this.setupFor(this.save.data.selectedCar));
+    else void this.openHome().catch((e: unknown) => console.error(e));
+  }
+
+  private async openHome(): Promise<void> {
+    const p = this.nextPlan().params;
+    this.homeFor = this.homeKey;
+    const run = ++this.homeRun;
+    const wanted = (): boolean => run === this.homeRun;
+    const other = this.stage?.params.def.id !== p.def.id;
+    if (other) curtain(true);
+    const st = await this.loadStage(p, wanted);
+    if (!st || !wanted()) return;
+    this.closeHome();
+    const v = new HomeView(this.rc, st, this.settings.reduceMotion);
+    this.home = v;
+    v.setCar(this.setupFor(this.save.data.selectedCar));
+    v.setArea(this.homeArea);
+    v.update(0);
+    // Shaders first, so that it does not appear in pieces
+    await Promise.race([this.rc.renderer.compileAsync(this.rc.scene, this.rc.camera), new Promise((r) => setTimeout(r, 1500))]).catch(() => {});
+    if (wanted()) curtain(false);
+  }
+
+  /** Off to a race (or to another map): the menu's car, dust and weather go. */
+  private closeHome(): void {
+    this.home?.dispose();
+    this.home = null;
+  }
+
+  /** The part of the screen the main menu leaves free for the car; null: another screen lies over it. */
+  setHomeArea(a: FreeArea | null): void {
+    if (a) this.homeArea = a;
+    this.home?.setArea(a);
   }
 
   // ---------------------------------------------------------------- driving
@@ -607,6 +655,10 @@ export class App {
   async drive(plan: DrivePlan): Promise<void> {
     if (this.intro) return; // already on the way
     this.disposeSession();
+    this.homeRun++; // a map still being built for the menu is not needed any more
+    this.homeFor = '';
+    this.closeHome();
+    curtain(false);
     this.hideGarageView();
     this.disposePreview();
     const intro = new RaceIntro(this, plan);
@@ -635,6 +687,7 @@ export class App {
   private async build(plan: DrivePlan, intro: RaceIntro): Promise<void> {
     intro.progress(0.2);
     const st = await this.loadStage(plan.params);
+    if (!st) throw new Error('stage not built');
     intro.progress(0.75);
     await paint();
     const s = this.save.data;
@@ -806,11 +859,7 @@ export class App {
     this.plan = null;
     this.audio.duckMusic(0);
     this.view = 'menu';
-    this.menuCamInit = false;
-    if (this.stage) {
-      this.rc.setBiome(this.stage.params.def.biome, this.stage.params.night ?? 0, this.stage.params.weather, skyOf(this.stage.params.def.id));
-      this.stage.visual.setSky((this.rc.scene.fog as THREE.Fog).color, this.rc.daylight());
-    }
+    this.syncHome();
     this.music.play('menu');
     if (this.nitroDue) this.showNitro();
     else (plan?.back ?? (() => this.showMain()))();
@@ -1220,7 +1269,8 @@ export class App {
       this.intro?.render(dt);
       if (this.photoOrbit) this.photoOrbit.apply(rc.camera, this.liveFocus(s), dt, this.pw.world);
     } else {
-      this.menuCamera(dt);
+      if (!this.home) return; // behind the curtain
+      this.home.update(Math.min(dt, 0.05));
     }
     this.drawWorld();
   }
@@ -1229,54 +1279,24 @@ export class App {
   drawWorld(): void {
     const rc = this.rc;
     const s = this.session;
-    const fine = s !== null && rc.quality === 'high';
+    const fine = rc.quality === 'high';
     rc.camera.updateMatrixWorld();
     rc.sky.mesh.position.copy(rc.camera.position);
     this.stage?.visual.update(this.worldDt, rc.camera);
     this.worldDt = 0;
-    s?.weather.mirror(fine ? this.speedBlur.picture : null);
+    const weather = s?.weather ?? this.home?.weather;
+    weather?.mirror(fine ? this.speedBlur.picture : null);
     rc.renderer.render(rc.scene, rc.camera);
-    if (!s || !fine) return;
+    if (!weather || !fine) return;
     const frame = this.speedBlur.grab(rc.renderer);
     const P = this.stage?.params;
-    if (P?.def.biome === 'desert' && (P.weather ?? 'clear') === 'clear' && !this.settings.reduceMotion && s.weather.tunnel < 0.2) {
+    if (P?.def.biome === 'desert' && (P.weather ?? 'clear') === 'clear' && !this.settings.reduceMotion && s && s.weather.tunnel < 0.2) {
       this.heatTime = (this.heatTime + 1 / 60) % 600;
       this.heat.render(rc.renderer, frame, rc.camera, this.heatTime);
     }
-    if (!this.replay && !this.photoOrbit) this.speedBlur.render(rc.renderer, Math.max(s.speedFeel, this.intro?.rush ?? 0) * CONFIG.speedFx.blur.max);
+    if (s && !this.replay && !this.photoOrbit) this.speedBlur.render(rc.renderer, Math.max(s.speedFeel, this.intro?.rush ?? 0) * CONFIG.speedFx.blur.max);
     const B = CONFIG.weatherFx.bloom;
-    this.bloom.render(rc.renderer, frame, frame.image.width, frame.image.height, B.base + (B.dark - B.base) * s.weather.dark);
-  }
-
-  /** Main-menu backdrop: a slow fly-by along the loaded stage. */
-  private menuCamera(dt: number): void {
-    const st = this.stage;
-    if (!st) return;
-    const d = st.physics.data;
-    const M = CONFIG.menuCam;
-    this.menuS += dt * M.speedMs;
-    if (this.menuS > d.lengthM - M.lookAheadM - 10 || !this.menuCamInit) {
-      this.menuS = M.startM;
-      this.menuCamInit = false; // snap back to the start
-    }
-    const i = sampleAtDist(d, this.menuS);
-    const j = sampleAtDist(d, this.menuS + M.lookAheadM);
-    const k = i * 3;
-    const px = (d.pos[k] ?? 0) - (d.right[k] ?? 0) * M.side + (d.up[k] ?? 0) * M.height;
-    const py = (d.pos[k + 1] ?? 0) - (d.right[k + 1] ?? 0) * M.side + (d.up[k + 1] ?? 1) * M.height;
-    const pz = (d.pos[k + 2] ?? 0) - (d.right[k + 2] ?? 1) * M.side + (d.up[k + 2] ?? 0) * M.height;
-    const kl = j * 3;
-    _look.set(d.pos[kl] ?? 0, (d.pos[kl + 1] ?? 0) + 1.5, d.pos[kl + 2] ?? 0);
-    const f = this.menuCamInit ? 1 - Math.exp(-M.smoothK * dt) : 1;
-    this.menuCamPos.x += (px - this.menuCamPos.x) * f;
-    this.menuCamPos.y += (py - this.menuCamPos.y) * f;
-    this.menuCamPos.z += (pz - this.menuCamPos.z) * f;
-    this.menuCamLook.lerp(_look, f);
-    this.menuCamInit = true;
-    const cam = this.rc.camera;
-    cam.position.copy(this.menuCamPos);
-    cam.lookAt(this.menuCamLook);
-    this.rc.followShadow(this.menuCamPos.x, this.menuCamPos.y, this.menuCamPos.z);
+    this.bloom.render(rc.renderer, frame, frame.image.width, frame.image.height, B.base + (B.dark - B.base) * weather.dark);
   }
 
   /** Debug autopilot (?autodrive): the AI driver drives the player car. */

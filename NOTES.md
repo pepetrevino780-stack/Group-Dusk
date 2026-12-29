@@ -1199,3 +1199,28 @@ Looks, camera and sound only: the tow (`CONFIG.draft`, `mods.draft`) and the boo
 - Models: `carExtras.ts` (own wings, lamp pods, hood vents, the truck's armour and bed). Original designs; the
   owner's pictures were a direction, not a template.
 - "Falken" is also a real tyre brand that is active in motorsport. The owner chose the name; tell him before launch.
+
+## Main menu: your car on the next race's road (28 Dec; requested by the owner, with a reference picture)
+
+- **Picture** (`src/home/homeView.ts`, `CONFIG.homeView`): the stage behind the menu is always the next race's
+  (`app.nextPlan()`), with its own sky, weather, plants, water and signs, and the player's real car (`CarVisual`
+  with his paint and parts) parked on the road. One composition for every map: the lens is worked out from the part
+  of the window the panels leave free (`setHomeArea`), so the car is as big and stands in the same place in every
+  window. The car breathes, turns its front wheels and blips the throttle; dust in the colour of the ground, lit by
+  the scene; the camera drifts 0.3 m. "Reduce motion" stops all of it.
+- **Light**: the sun disc is put into the picture, the light on the car comes from beside the camera (not from the
+  disc), reflections are 1.5x stronger, and in the dark the headlight lamp lights the car instead. All of that is
+  put back when a race starts (`dispose()`).
+- **Where it stands** (`src/home/spots.ts`): one place per Career map. `npm run probe -- homeSpots` proposes places
+  with a landmark beside the panels (TOP=3, STAGES=...); all 80 were then chosen by eye. `tests/home.test.ts`: open,
+  level road and nothing between car and camera. **A map whose road changes needs a new place.**
+- **Changing maps**: `syncHome()` in `app.ts`. The menu is there at once; the next map is built behind a dusk curtain
+  (`home/curtain.ts`) and START RACE may be pressed meanwhile (`loadStage` builds one map at a time and gives up one
+  that is no longer wanted). The race then starts on the map that is loaded already.
+- **Page** (`ui/home.ts`, `ui/home.css`, `ui/icons.ts`): everything is read from the save when it opens. There is no
+  career level in the game, so the panel shows the Career percentage of the Career screen, medals and achievements.
+  "Next reward" is `nextReward()` in `game/career.ts`: whichever of milestone, land livery, land on Hard and secret
+  car takes the fewest more races. Phones, small frames and high windows have their own arrangement.
+- **Moved, nothing removed**: today's goals are a small panel that opens the mystery box, and in full on the Daily
+  Challenge screen; the Challenge ladder is on the Rivals screen; cars owned and secrets found are in the Career
+  overview; the next achievement is on the Achievements screen (which the Career panel opens).

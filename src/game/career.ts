@@ -237,3 +237,31 @@ export function nextMilestone(c: CareerState): { wins: number; coins: number; it
   const m = C.milestones.find((x) => x.wins > hard && x.wins <= CAREER_IDS.length);
   return m ? { ...m, left: m.wins - hard } : null;
 }
+
+/** What the main menu says is coming next. */
+export interface NextReward {
+  kind: 'milestone' | 'livery' | 'landHard' | 'legend';
+  /** Races still to win on Hard; for a livery: races of the land still to finish. */
+  left: number;
+  coins: number;
+  /** Shop item, where it is known already (a livery is drawn by luck). */
+  item: string;
+  land?: Biome;
+}
+
+/** The Career reward that takes the fewest more races, seen from the land of the next race. `rivals`: they are switched on,
+ *  so that a race can be won at all. */
+export function nextReward(c: CareerState, p: ProgressView, land: Biome, rivals = true): NextReward | null {
+  const list: NextReward[] = [];
+  const l = landStatus(land, c, p);
+  if (rivals) {
+    const m = nextMilestone(c);
+    if (m) list.push({ kind: 'milestone', left: m.left, coins: m.coins, item: m.item });
+  }
+  if (!l.complete && !c.claimed.includes(liveryRewardId(land))) list.push({ kind: 'livery', left: l.total - l.done, coins: 0, item: '', land });
+  if (rivals) {
+    if (l.hard < l.total && !c.claimed.includes(landHardId(land))) list.push({ kind: 'landHard', left: l.total - l.hard, coins: C.landHardCoins, item: '', land });
+    if (!c.claimed.includes(LEGEND_REWARD)) list.push({ kind: 'legend', left: CAREER_IDS.length - winCount(c, 'hard'), coins: 0, item: '' });
+  }
+  return list.reduce<NextReward | null>((a, b) => (a && a.left <= b.left ? a : b), null);
+}

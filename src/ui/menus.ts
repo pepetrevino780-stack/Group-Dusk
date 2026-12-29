@@ -1,13 +1,10 @@
-// Menu screens (section 19): main menu, first run, career (biomes + medal grid), time attack
+// Menu screens (section 19): achievements, time attack
 // (+ ghost picker), daily (record + rally), challenge (ladder + race card), settings.
 // Garage and shop live in garage.ts (re-exported here).
 import { WEATHER_LABEL } from '../stage/weather';
-import { EGG_COUNT } from '../stage/eggs';
-import { RIVAL_IDS } from '../game/grudge';
-import { rivals } from './rivalCards';
 import './screens.css';
 import { CONFIG } from '../config';
-import { ALL_CARS, CAR_IDS, type Biome } from '../types';
+import type { Biome } from '../types';
 import type { App } from '../game/app';
 import type { Screen } from './router';
 import { button, h } from './dom';
@@ -15,17 +12,16 @@ import { medalIcon } from './medals';
 import { formatTime } from '../game/medals';
 import { BIOME_INFO } from '../stage/biomes';
 import { BIOMES, LOOP_IDS, careerStages, findStage, getStage } from '../stage/stages';
-import { careerDone, carPrice, nextCar, medalPoints, stageUnlocked, unlockText } from '../game/progression';
+import { stageUnlocked, unlockText } from '../game/progression';
 import { applyChallenge, progressView } from '../game/results';
 import { TIERS, challengeRace, offerHelp, raceId, raceUnlocked, ladderComplete } from '../game/challenge';
 import { dailyCar, dailyParamsFor, dailyRallyBestKey, dailyRecordId, dailyTyre, rallyFinished } from '../game/daily';
 import { lapGhostKey } from '../game/session';
 import { track } from '../game/analytics';
 import { service } from './raceScreens';
+import { rivals } from './rivalCards';
 import { requestTiltPermission } from './touch';
 import { todayPanel } from './mystery';
-import { careerHome } from './career';
-import { DIFFICULTY_LABEL } from '../game/difficulty';
 import { ACHIEVEMENTS, unlockedCount } from '../game/achievements';
 
 /** Garage and shop (with the turntable preview) live in their own chunk, loaded on first use. */
@@ -66,69 +62,6 @@ export function page(root: HTMLElement, app: App, title: string, onBack: () => v
   return h('div', `gd-panel gd-page${wide ? ' wide' : ''}`, '', root);
 }
 
-// ---------------------------------------------------------------- main / first run
-
-export function firstRun(app: App, onDrive: () => void): Screen {
-  return {
-    id: 'firstrun',
-    enter(root) {
-      const card = h('div', 'gd-panel start-card', '', root);
-      h('h1', '', 'GROUP DUSK', card);
-      h('p', '', `Stage 1: ${getStage('forest-01').name}`, card);
-      const b = button(card, 'DRIVE', onDrive);
-      b.dataset['autofocus'] = '';
-      void app;
-    },
-    exit() {},
-    back() {},
-  };
-}
-
-export function mainMenu(app: App): Screen {
-  return {
-    id: 'main',
-    enter(root) {
-      const s = app.save.data;
-      const top = h('div', 'gd-topbar', '', root);
-      const got = unlockedCount(s);
-      const ab = button(top, '', () => app.router.show(achievements(app)), { alt: true, cls: 'back ach-bar', title: 'Achievements' });
-      ab.setAttribute('aria-label', `Achievements: ${got} of ${ACHIEVEMENTS.length}`);
-      h('span', '', `★ ACHIEVEMENTS  ${got}/${ACHIEVEMENTS.length}`, ab);
-      h('i', '', '', h('div', 'bar', '', ab)).style.width = `${(100 * got) / ACHIEVEMENTS.length}%`;
-      const nextUp = ACHIEVEMENTS.find((a) => !a.hidden && !s.achievements.includes(a.id));
-      if (nextUp) h('small', '', `NEXT: ${nextUp.desc}  ◆ ${nextUp.reward}`, ab);
-      h('div', 'spacer', '', top);
-      const wallet = h('div', 'wallet', '', top);
-      app.wallet(wallet);
-      const col = h('div', 'main-menu', '', root);
-      const logo = h('div', 'logo', '', col);
-      h('div', 'sun', '', logo);
-      h('h1', '', 'GROUP DUSK', logo);
-      const cont = app.continuePlan();
-      if (cont) {
-        const on = cont.mode === 'career' && careerDone(progressView(s)) > 0;
-        const b = button(col, `${on ? 'NEXT RACE' : 'CONTINUE'}: ${cont.params.name.toUpperCase()}${on && cont.difficulty ? ` · ${DIFFICULTY_LABEL[cont.difficulty]}` : ''}`, () => void app.drive(cont.mode === 'career' ? app.direct(cont) : cont), { cls: 'big' });
-        b.dataset['autofocus'] = '';
-      }
-      const career = button(col, 'CAREER', () => app.router.show(careerHome(app)), { alt: cont !== null });
-      if (!cont) career.dataset['autofocus'] = '';
-      const duels = RIVAL_IDS.filter((id) => s.grudges[id].duel).length;
-      if (s.races > 0) button(col, duels > 0 ? `RIVALS · ${duels} DUEL${duels === 1 ? '' : 'S'} READY` : 'RIVALS', () => app.router.show(rivals(app)), { alt: duels === 0 });
-      button(col, 'DAILY', () => app.router.show(daily(app)), { alt: true });
-      button(col, 'CHALLENGE', () => app.router.show(challengeLadder(app)), { alt: true });
-      button(col, 'TIME ATTACK', () => app.router.show(timeAttack(app)), { alt: true });
-      const goal = nextCar(s.ownedCars);
-      button(col, goal && s.coins >= carPrice(goal) ? 'GARAGE · NEW CAR' : 'GARAGE', () => void openGarage(app, 'cars'), { alt: true });
-      button(col, 'SHOP', () => void openShop(app, 'featured'), { alt: true });
-      button(col, 'SETTINGS', () => app.router.show(settings(app, () => app.showMain(), false)), { alt: true });
-      h('div', 'muted small', `${medalPoints(s.medals)} medals · ${s.ownedCars.length}/${s.ownedCars.length > CAR_IDS.length ? ALL_CARS.length : CAR_IDS.length} cars · ${s.eggs.length}/${EGG_COUNT} secrets`, col);
-      todayPanel(app, root);
-    },
-    exit() {},
-    back() {},
-  };
-}
-
 // ---------------------------------------------------------------- achievements
 
 export function achievements(app: App): Screen {
@@ -141,7 +74,8 @@ export function achievements(app: App): Screen {
       const sum = h('div', 'ach-summary', '', panel);
       h('b', '', `${unlockedCount(s)} / ${ACHIEVEMENTS.length} unlocked`, sum);
       h('i', '', '', h('div', 'bar', '', sum)).style.width = `${(100 * unlockedCount(s)) / ACHIEVEMENTS.length}%`;
-      h('span', 'muted small', 'Hidden ones show as ??? until you find them.', sum);
+      const nextUp = ACHIEVEMENTS.find((a) => !a.hidden && !got.has(a.id));
+      h('span', 'muted small', `${nextUp ? `NEXT: ${nextUp.desc} ◆ ${nextUp.reward} · ` : ''}Hidden ones show as ??? until you find them.`, sum);
       const list = h('div', 'ach-list', '', panel);
       // Unlocked first, then the rest in list order.
       const order = [...ACHIEVEMENTS].sort((a, b) => Number(got.has(b.id)) - Number(got.has(a.id)));
@@ -253,7 +187,7 @@ export function daily(app: App): Screen {
     enter(root) {
       const s = app.save.data;
       const day = app.day;
-      const panel = page(root, app, `DAILY — ${day}`, () => this.back());
+      const panel = page(root, app, `DAILY CHALLENGE — ${day}`, () => this.back(), true);
       const cards = h('div', 'cards', '', panel);
       // Daily Record
       const rec = h('div', 'gd-panel sub', '', cards);
@@ -289,6 +223,7 @@ export function daily(app: App): Screen {
           if (plan) app.preStage(plan);
         }, { alt: true });
       }
+      todayPanel(app, cards);
     },
     exit() {},
     back() {
@@ -328,7 +263,7 @@ export function challengeLadder(app: App): Screen {
     },
     exit() {},
     back() {
-      app.showMain();
+      app.router.show(rivals(app));
     },
   };
 }

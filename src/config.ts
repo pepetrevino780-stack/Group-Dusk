@@ -860,14 +860,38 @@ export const CONFIG = {
     spin: 0.22, // rad/s
     land: { metal: '#ff9a3d', light: '#ffe0a8' }, // a land's livery: the game's own dusk
   },
-  menuCam: {
-    // Main-menu fly-by along the loaded stage
-    speedMs: 11,
-    height: 5.5,
-    side: 7,
-    lookAheadM: 45,
-    smoothK: 2,
-    startM: 10,
+  /** The picture behind the main menu: the player's car on the road of the next race (home/homeView.ts). */
+  homeView: {
+    // Camera: this far from the car and this high above the road it stands on (m)
+    distanceM: 10.6,
+    highM: 1.5,
+    noseDeg: 37, // the car's nose is turned this far out of the line to the camera
+    steerDeg: 15,
+    // Where the car stands in the free part of the screen (share of its width; of the screen's height)
+    at: 0.47,
+    fill: 0.5,
+    highest: 0.4,
+    below: 0.034,
+    fov: [18, 58],
+    // Light on the car comes from this far round to the left of the view, this high up
+    lightDeg: 128,
+    lightUpDeg: 34,
+    sunSizeDeg: 4.6,
+    fillLight: 1.5, // x the reflections on the paint
+    key: 26, // high quality: the lamp that lights the car, in the dark
+    // It breathes: metres, radians, seconds
+    heave: 0.007,
+    roll: 0.004,
+    breathS: 3.1,
+    revEveryS: [9, 16],
+    revS: 1.5,
+    steerS: 11,
+    // The camera drifts by this much (m)
+    drift: [0.34, 0.09],
+    driftS: 17,
+    follow: 2.6,
+    dust: { max: 240, perS: 34, arriveS: 1.6, arrive: 80, life: 3.4, size: 0.62, grow: 0.5, back: 2.1, side: 0.42, up: 0.42, alpha: 0.4, light: 1.15, pale: 0.3, wet: 0.2, tarmac: 0.35 },
+    fadeS: 0.7,
   },
   music: {
     // Procedural synthwave (fx/music.ts)

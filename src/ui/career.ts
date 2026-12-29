@@ -15,7 +15,8 @@ import { carShot } from '../render/carShot';
 import { BIOMES, CAREER_IDS, careerStages } from '../stage/stages';
 import { WEATHER_LABEL } from '../stage/weather';
 import { BIOME_INFO } from '../stage/biomes';
-import { DIFFICULTIES, SECRET_CAR, type Biome, type CarLook, type Difficulty } from '../types';
+import { EGG_COUNT } from '../stage/eggs';
+import { ALL_CARS, CAR_IDS, DIFFICULTIES, SECRET_CAR, type Biome, type CarLook, type Difficulty } from '../types';
 import { cup, cupCounts, cups } from './cups';
 import { button, h } from './dom';
 import { mapImage, mapPic } from './mapPics';
@@ -128,6 +129,8 @@ function overview(app: App, parent: HTMLElement): void {
   line('Lands complete', `${t.landsDone}/${t.lands}`);
   line('Liveries unlocked', `${t.liveries}/${t.liveriesAll}`);
   line('Hard rewards', `${t.hardRewards} · ◆ ${t.hardCoins.toLocaleString('en-US')}`);
+  line('Cars', `${s.ownedCars.length}/${s.ownedCars.length > CAR_IDS.length ? ALL_CARS.length : CAR_IDS.length}`);
+  line('Secrets found', `${s.eggs.length}/${EGG_COUNT}`);
   line('Secret car', t.legend ? 'UNLOCKED' : 'LOCKED');
   const m = nextMilestone(s.career);
   if (m) h('p', 'mile', `${m.left} MORE HARD WIN${m.left === 1 ? '' : 'S'}: ${m.item ? (shopItem(m.item)?.name ?? '').toUpperCase() + ' ' + ({ decal: 'DECAL', rim: 'RIMS', finish: 'PAINT FINISH' }[shopItem(m.item)?.category as string] ?? '') : `◆ ${m.coins.toLocaleString('en-US')}`}`, box);
