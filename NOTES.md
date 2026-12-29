@@ -1265,3 +1265,12 @@ Looks, camera and sound only: the tow (`CONFIG.draft`, `mods.draft`) and the boo
   on: no texts, no buttons, no way out. `menuScene` comes first now. The page and the race HUD under an unlock are hidden
   (`career.css`). On the test page DRIVE IT starts the test drive of the secret car; nothing is given.
 - `CONFIG.draftFx.solid` (0.48): how solid all of the slipstream's and the boost's air is; 1 = the version before.
+
+## Buying: one fixed button (29 Dec)
+
+- `src/ui/buyBar.ts` / `buyBar.css`: the bar in the bottom right corner of every garage and shop page. It is the only place that spends coins (the forced nitro page after the first races keeps its own button). Lists only pick: `bar.offer(el, offer)` makes a press on `el` show the thing on the car and fill the bar.
+- The BUY button has one size and one place, whatever is picked; ad and test drive buttons stand in a row above it.
+- Guards: deaf for 350 ms after a pick, counted from the picture that shows it; "BOUGHT" for 0.9 s after a purchase, so a double press never buys two levels; a held key counts once.
+- The pick survives a rebuilt page (`picked`), and is dropped when something owned is fitted (`unpick`, `clear`).
+- `onWalk` (dom.ts) instead of `focus`: previews follow keys and gamepad, but a press changes nothing before its click, otherwise the list moves under the finger.
+- Banner on these pages: a flat strip at the top right, never next to BUY. Small landscape phones keep the list to half the width, narrow windows show the car under the list (`garage.tall`).

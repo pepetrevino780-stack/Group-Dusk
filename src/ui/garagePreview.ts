@@ -186,14 +186,15 @@ export class GaragePreview {
   update(dt: number, aspect: number): void {
     this.idle += dt;
     if (!this.dragging && this.idle > G.resumeSpinS) this.yaw += dt * G.spinRadS;
-    const r = G.distance * this.zoom;
+    const tall = aspect < G.tall.below;
+    const r = G.distance * this.zoom * (tall ? G.tall.back : 1);
     // Car sits right of centre so the menu panel on the left does not cover it.
     this.camera.position.set(Math.cos(this.yaw) * Math.cos(this.pitch) * r, G.lookY + Math.sin(this.pitch) * r, Math.sin(this.yaw) * Math.cos(this.pitch) * r);
     this.camera.lookAt(0, G.lookY, 0);
     if (Math.abs(this.camera.aspect - aspect) > 1e-3) {
       this.camera.aspect = aspect;
       // Shift the view so the car sits right of the menu panel (setViewOffset updates the matrix).
-      this.camera.setViewOffset(1000 * aspect, 1000, -G.viewShift * 1000 * aspect, 0, 1000 * aspect, 1000);
+      this.camera.setViewOffset(1000 * aspect, 1000, tall ? 0 : -G.viewShift * 1000 * aspect, tall ? -G.tall.down * 1000 : 0, 1000 * aspect, 1000);
     }
   }
 

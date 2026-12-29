@@ -6,7 +6,8 @@ import { CONFIG } from '../config';
 import { CAR_IDS, PART_IDS, SECRET_CAR, type CarId, type KitSlot, type CarLook, type CarSetup, type PartId } from '../types';
 import type { App } from '../game/app';
 import type { Screen } from './router';
-import { button, h } from './dom';
+import { BuyBar, unpick } from './buyBar';
+import { button, h, onWalk } from './dom';
 import { KIT_SLOTS, kitOption, sameAsStock } from '../car/kit';
 import { carPrice } from '../game/progression';
 import { nextUpgradeCost, performanceClass, performanceRating, trySpend, nitroPrice } from '../game/economy';
@@ -68,7 +69,22 @@ function setLook(app: App, carId: CarId, look: CarLook): void {
 
 // ---------------------------------------------------------------- garage
 
+/** Prices in the lists: what is out of reach is paler. */
+function priceTag(app: App, parent: HTMLElement, price: number, was = price): void {
+  const p = h('span', `price${price > app.save.data.coins ? ' dear' : ''}`, '', parent);
+  if (was > price) h('s', '', was.toLocaleString('en-US'), p);
+  p.append(`◆ ${price.toLocaleString('en-US')}`);
+}
+
+const PICK: Readonly<Record<GarageTab, string>> = {
+  cars: 'Pick a car to look at it. This button buys it.',
+  upgrades: 'Pick an upgrade. This button buys it.',
+  body: 'Pick a part to see it on your car. This button buys it.',
+  paint: 'Pick a look to see it on your car. This button buys it.',
+};
+
 export function garage(app: App, tab: GarageTab): Screen {
+  let bar: BuyBar | null = null;
   return {
     id: `garage-${tab}`,
     enter(root) {
@@ -78,16 +94,19 @@ export function garage(app: App, tab: GarageTab): Screen {
       app.banners.acquire(); // banner screens: garage, upgrades, shop (section 13.10)
       tabs(panel, [['cars', 'CARS'], ['upgrades', 'UPGRADES'], ['body', 'BODY'], ['paint', 'PAINT']], tab, (t) => app.router.show(garage(app, t)));
       const body = h('div', 'tab-body', '', panel);
-      if (tab === 'cars') carsTab(app, body);
-      else if (tab === 'upgrades') upgradesTab(app, body);
-      else if (tab === 'body') bodyTab(app, body);
-      else paintTab(app, body);
+      bar = new BuyBar(app, root, this.id, PICK[tab]);
+      if (tab === 'cars') carsTab(app, body, bar);
+      else if (tab === 'upgrades') upgradesTab(app, body, bar);
+      else if (tab === 'body') bodyTab(app, body, bar);
+      else paintTab(app, body, bar);
       h('div', 'spin-hint', app.mobile ? 'DRAG TO TURN · PINCH TO ZOOM' : 'DRAG TO TURN · SCROLL TO ZOOM', root);
       app.showGarageView(s.selectedCar, app.setupFor(s.selectedCar), newPreview);
+      bar.ready();
       // Focus the first control of the tab body rather than the tabs.
       (body.querySelector<HTMLElement>('button.current') ?? body.querySelector<HTMLElement>('button:not([disabled])'))?.setAttribute('data-autofocus', '');
     },
     exit() {
+      bar?.close();
       app.banners.release();
     },
     back() {
@@ -105,7 +124,7 @@ const DRIVE_LINE: Readonly<Record<Drive, string>> = {
   '4WD': 'Locked for rough ground. Heavy to turn, hard to stop.',
 };
 
-function carsTab(app: App, body: HTMLElement): void {
+function carsTab(app: App, body: HTMLElement, bar: BuyBar): void {
   const s = app.save.data;
   const info = h('div', 'car-info follow', '', body);
   const showInfo = (id: CarId): void => {
@@ -135,6 +154,7 @@ function carsTab(app: App, body: HTMLElement): void {
     const row = h('div', 'gd-row car-row', '', list);
     const b = button(row, `${owned ? '' : '🔒 '}${getCarDef(id).name.toUpperCase()}${id === s.selectedCar ? '  ✓' : ''}`, () => {
       showInfo(id);
+      if (owned) bar.clear();
       if (owned && s.selectedCar !== id) {
         s.selectedCar = id;
         app.save.save();
@@ -142,46 +162,57 @@ function carsTab(app: App, body: HTMLElement): void {
       }
     }, { alt: id !== s.selectedCar, cls: id === s.selectedCar ? 'card wide current' : 'card wide' });
     h('span', `drv d-${getCarDef(id).cfg.drive.toLowerCase()}`, getCarDef(id).cfg.drive, b);
-    b.addEventListener('focus', () => showInfo(id));
+    onWalk(b, () => showInfo(id));
     if (owned) continue;
     const price = carPrice(id);
-    const short = price - s.coins;
-    const buy = button(row, short > 0 ? `◆ ${price.toLocaleString('en-US')}` : `BUY ◆ ${price.toLocaleString('en-US')}`, () => {
-      const left = trySpend(s.coins, price);
-      if (left === null || s.ownedCars.includes(id)) return;
-      s.coins = left;
-      s.ownedCars.push(id);
-      s.selectedCar = id;
-      track('car_buy', { carId: id, price });
-      app.audio.uiPurchase();
-      app.coinsChanged();
-      app.save.saveNow();
-      refresh(app, garage(app, 'cars'), false);
-    }, { alt: short > 0, disabled: short > 0, cls: 'small-btn', title: short > 0 ? `${short} more coins needed` : `Buy the ${getCarDef(id).name}` });
-    buy.addEventListener('focus', () => showInfo(id));
-    button(row, app.adsOn ? '▶ TRY (AD)' : 'TRY IT', async () => {
-      if (!app.adsOn || (await app.rewarded('test_drive'))) void app.drive(app.testDrivePlan(id));
-    }, { alt: true, cls: 'small-btn' });
+    priceTag(app, b, price);
+    bar.offer(b, {
+      key: id,
+      kind: `NEW CAR · ${getCarDef(id).cfg.drive}`,
+      name: getCarDef(id).name.toUpperCase(),
+      price,
+      look: () => showInfo(id),
+      buy: () => {
+        const left = trySpend(s.coins, price);
+        if (left === null || s.ownedCars.includes(id)) return false;
+        s.coins = left;
+        s.ownedCars.push(id);
+        s.selectedCar = id;
+        track('car_buy', { carId: id, price });
+        app.audio.uiPurchase();
+        app.coinsChanged();
+        app.save.saveNow();
+        refresh(app, garage(app, 'cars'), false);
+        return true;
+      },
+      more: [{
+        text: app.adsOn ? '▶ TEST DRIVE (AD)' : 'TEST DRIVE',
+        run: () => void (async () => {
+          if (!app.adsOn || (await app.rewarded('test_drive'))) void app.drive(app.testDrivePlan(id));
+        })(),
+      }],
+    });
   }
-  secretRow(app, list, showInfo);
+  secretRow(app, list, showInfo, bar);
   h('p', 'muted small', 'Win coins in races: every finish pays, medals and podium places pay more.', body);
   showInfo(s.selectedCar);
 }
 
 /** The reward for winning the whole Career on Hard: an outline until it is yours. */
-function secretRow(app: App, list: HTMLElement, showInfo: (id: CarId) => void): void {
+function secretRow(app: App, list: HTMLElement, showInfo: (id: CarId) => void, bar: BuyBar): void {
   const s = app.save.data;
   const row = h('div', 'gd-row car-row', '', list);
   if (s.ownedCars.includes(SECRET_CAR)) {
     const on = s.selectedCar === SECRET_CAR;
     const b = button(row, `★ ${getCarDef(SECRET_CAR).name.toUpperCase()}${on ? '  ✓' : ''}`, () => {
       showInfo(SECRET_CAR);
+      bar.clear();
       if (on) return;
       s.selectedCar = SECRET_CAR;
       app.save.save();
       refresh(app, garage(app, 'cars'), false);
     }, { alt: !on, cls: on ? 'card wide current secret' : 'card wide secret' });
-    b.addEventListener('focus', () => showInfo(SECRET_CAR));
+    onWalk(b, () => showInfo(SECRET_CAR));
     return;
   }
   const n = winCount(s.career, 'hard');
@@ -198,49 +229,69 @@ function secretRow(app: App, list: HTMLElement, showInfo: (id: CarId) => void): 
     app.showGarageView(SECRET_CAR, defaultSetup(SECRET_CAR), newPreview, true);
   };
   const b = button(row, `🔒 ? ? ?   ·   HARD ${n}/${all}`, show, { alt: true, cls: 'card wide secret' });
-  b.addEventListener('focus', show);
+  onWalk(b, show);
+  b.addEventListener('click', () => bar.clear());
   if ((globalThis as { groupDuskAllOpen?: boolean }).groupDuskAllOpen !== true) return;
   // The private test page: see it arrive and drive it, without getting it
   button(row, 'TEST: UNLOCK SCENE', () => void previewLegend(app, () => app.router.show(garage(app, 'cars'))), { alt: true, cls: 'small-btn' });
   button(row, 'TEST: DRIVE IT', () => void app.drive(app.testDrivePlan(SECRET_CAR)), { alt: true, cls: 'small-btn' });
 }
 
-function upgradesTab(app: App, body: HTMLElement): void {
+function upgradesTab(app: App, body: HTMLElement, bar: BuyBar): void {
   const s = app.save.data;
   const id = s.selectedCar;
   const st = s.setups[id];
   if (!st) return;
   h('div', 'car-info', `${getCarDef(id).name.toUpperCase()} · ${rating(st)}`, body);
   const list = h('div', 'gd-col', '', body);
+  const still = (): void => {}; // nothing of it shows on the car
   // Nitro: one bottle for every car
-  const nr = h('div', `upg nitro-row${s.nitro ? ' got' : ''}`, '', list);
-  h('span', 'lbl', 'NITRO', nr);
   const need = CONFIG.nitro.unlockRaces;
   const open = s.races >= need;
-  h('span', 'small', s.nitro ? 'ON ALL YOUR CARS · HOLD E / SHIFT' : open ? 'A HARD KICK OF SPEED' : `FINISH ${need} RACES TO UNLOCK (${s.races}/${need})`, nr);
   const np = open ? nitroPrice(s.coins) : CONFIG.nitro.price;
-  button(nr, s.nitro ? '✓ FITTED' : open ? `BUY ◆ ${np}` : `🔒 ◆ ${np}`, () => {
-    if (buyNitro(app)) refresh(app, garage(app, 'upgrades'));
-  }, { alt: s.nitro || !open, disabled: s.nitro || !open, cls: 'small-btn' });
+  const nr = button(list, '', () => {}, { alt: true, disabled: s.nitro || !open, cls: `upg nitro-row${s.nitro ? ' got' : ''}` });
+  h('span', 'lbl', 'NITRO', nr);
+  h('span', 'small', s.nitro ? 'ON ALL YOUR CARS · HOLD E / SHIFT' : open ? 'A HARD KICK OF SPEED' : `FINISH ${need} RACES TO UNLOCK (${s.races}/${need})`, nr);
+  if (s.nitro) h('span', 'max', '✓ FITTED', nr);
+  else priceTag(app, nr, np);
+  if (open && !s.nitro) {
+    bar.offer(nr, {
+      key: 'nitro', kind: 'FOR ALL YOUR CARS', name: 'NITRO', price: np, look: still,
+      buy: () => {
+        if (!buyNitro(app)) return false;
+        refresh(app, garage(app, 'upgrades'));
+        return true;
+      },
+    });
+  }
   for (const part of PART_IDS) {
     const lvl = clampLevel(st.upgrades[part]);
-    const row = h('div', 'upg', '', list);
+    const cost = nextUpgradeCost(part, lvl, id);
+    const row = button(list, '', () => {}, { alt: true, disabled: cost === null, cls: 'upg' });
     h('span', 'lbl', PART_LABEL[part], row);
     const pips = h('span', 'pips', '', row);
     for (let i = 1; i <= CONFIG.upgrades.maxLevel; i++) h('i', i <= lvl ? 'on' : '', '', pips);
-    const cost = nextUpgradeCost(part, lvl, id);
-    button(row, cost === null ? 'MAX' : `BUY ◆ ${cost}`, () => {
-      if (cost === null) return;
-      const left = trySpend(s.coins, cost);
-      if (left === null) return;
-      s.coins = left;
-      st.upgrades[part] = lvl + 1;
-      track('upgrade_buy', { carId: id, part, level: lvl + 1 });
-      app.audio.uiPurchase();
-      app.coinsChanged();
-      app.save.saveNow();
-      refresh(app, garage(app, 'upgrades'));
-    }, { alt: true, disabled: cost === null || s.coins < cost, cls: 'small-btn' });
+    row.setAttribute('aria-label', `${PART_LABEL[part]}, level ${lvl} of ${CONFIG.upgrades.maxLevel}${cost === null ? '' : `, next level ${cost} coins`}`);
+    if (cost === null) {
+      h('span', 'max', 'MAX', row);
+      continue;
+    }
+    priceTag(app, row, cost);
+    bar.offer(row, {
+      key: part, kind: PART_LABEL[part], name: `LEVEL ${lvl} → ${lvl + 1}`, price: cost, look: still,
+      buy: () => {
+        const left = trySpend(s.coins, cost);
+        if (left === null) return false;
+        s.coins = left;
+        st.upgrades[part] = lvl + 1;
+        track('upgrade_buy', { carId: id, part, level: lvl + 1 });
+        app.audio.uiPurchase();
+        app.coinsChanged();
+        app.save.saveNow();
+        refresh(app, garage(app, 'upgrades'));
+        return true;
+      },
+    });
   }
   h('h3', '', 'CHASSIS UPGRADE GOES TO', body);
   const ch = h('div', 'gd-row', '', body);
@@ -300,58 +351,58 @@ export function nitroShop(app: App): Screen {
   };
 }
 
-/** The button whose item is previewed and waits for a second press to buy. */
-let armed: { b: HTMLButtonElement; text: string } | null = null;
-
 /**
- * Button for a shop item inside the garage. Owned: fit it. For sale: the first press shows it on
- * the car with its price, the second buys and fits it. Rewards that must be earned stay locked.
+ * Button for a shop item inside the garage. Owned: fit it. For sale: shown on the car, and the bar in the corner
+ * offers it; bought there, it is fitted. Rewards that must be earned stay locked. `place`: which of two equal lists.
  */
-function itemButton(app: App, row: HTMLElement, it: ShopItem, selected: boolean, apply: () => void, sw?: string): HTMLButtonElement {
+function itemButton(app: App, row: HTMLElement, bar: BuyBar, it: ShopItem, selected: boolean, apply: () => void, sw?: { hex: string; place: string; look: () => void }): HTMLButtonElement {
   const s = app.save.data;
   const owned = isOwned(s.shop, it.id);
   const price = priceToday(it, app.day);
   const forSale = !owned && it.priceCoins > 0;
-  const text = sw ? (owned ? '' : '🔒') : owned ? it.name.toUpperCase() : forSale ? `${it.name.toUpperCase()}  ◆ ${price}` : `🔒 ${it.name.toUpperCase()}`;
-  const b = button(row, text, () => {
-    if (owned) {
-      apply();
-      return;
-    }
-    if (armed?.b !== b) {
-      if (armed) {
-        armed.b.textContent = armed.text;
-        armed.b.classList.remove('armed');
-      }
-      armed = { b, text };
-      tryOn(app, it);
-      b.classList.add('armed');
-      b.textContent = sw ? `◆${price}` : s.coins >= price ? `BUY  ◆ ${price}` : `◆ ${price - s.coins} MORE NEEDED`;
-      return;
-    }
-    const r = buyWithCoins(s.shop, s.coins, it.id, app.day);
-    if (!r.ok) return;
-    s.coins = r.coins;
-    track('shop_buy', { itemId: it.id, payMethod: 'coins' });
-    app.audio.uiPurchase();
-    app.coinsChanged();
-    app.save.saveNow();
-    apply();
-  }, { alt: !selected, cls: sw ? 'swatch' : 'opt', disabled: !owned && !forSale, title: it.earnedBy ? `${it.name}: ${it.earnedBy}` : forSale ? `${it.name}: ${price} coins. Press once to see it, twice to buy.` : it.name });
+  const text = sw ? (owned ? '' : '🔒') : owned || forSale ? it.name.toUpperCase() : `🔒 ${it.name.toUpperCase()}`;
+  const b = button(row, text, () => owned && apply(), { alt: !selected, cls: sw ? 'swatch' : 'opt', disabled: !owned && !forSale, title: it.earnedBy ? `${it.name}: ${it.earnedBy}` : forSale ? `${it.name}: ${price} coins` : it.name });
   if (sw) {
-    b.style.setProperty('--sw', sw);
+    b.style.setProperty('--sw', sw.hex);
     b.setAttribute('aria-label', forSale ? `${it.name}, ${price} coins` : it.name);
+  } else if (forSale) priceTag(app, b, price);
+  if (forSale) {
+    b.classList.add('sale');
+    bar.offer(b, {
+      key: `${sw?.place ?? ''}${it.id}`,
+      kind: sw ? sw.place : it.category.toUpperCase(),
+      name: it.name.toUpperCase(),
+      price,
+      ...(sw ? { color: sw.hex } : {}),
+      look: sw?.look ?? ((): void => tryOn(app, it)),
+      buy: () => {
+        if (!buyItem(app, it)) return false;
+        apply();
+        return true;
+      },
+    });
   }
-  if (forSale) b.classList.add('sale');
   if (selected) b.classList.add('sel');
   return b;
 }
 
+function buyItem(app: App, it: ShopItem): boolean {
+  const s = app.save.data;
+  const r = buyWithCoins(s.shop, s.coins, it.id, app.day);
+  if (!r.ok) return false;
+  s.coins = r.coins;
+  track('shop_buy', { itemId: it.id, payMethod: 'coins' });
+  app.audio.uiPurchase();
+  app.coinsChanged();
+  app.save.saveNow();
+  return true;
+}
+
 /** Bolt-on parts for the selected car: one choice per slot. */
-function bodyTab(app: App, body: HTMLElement): void {
+function bodyTab(app: App, body: HTMLElement, bar: BuyBar): void {
   const s = app.save.data;
   const id = s.selectedCar;
-  h('div', 'car-info', `${getCarDef(id).name.toUpperCase()} · press a part to see it on the car, press again to buy. Looks only: parts you own fit every car.`, body);
+  h('div', 'car-info', `${getCarDef(id).name.toUpperCase()} · looks only. Parts you own fit every car.`, body);
   const cur = app.setupFor(id).look;
   const fit = (slot: KitSlot, opt: string | null): void => {
     const look = app.setupFor(id).look;
@@ -359,6 +410,7 @@ function bodyTab(app: App, body: HTMLElement): void {
     if (opt === null) delete kit[slot];
     else kit[slot] = opt;
     setLook(app, id, { ...look, kit });
+    unpick();
     refresh(app, garage(app, 'body'));
   };
   for (const { id: slot, label } of KIT_SLOTS) {
@@ -371,18 +423,18 @@ function bodyTab(app: App, body: HTMLElement): void {
       if (it.category !== 'body' || !it.value.startsWith(`${slot}:`)) continue;
       const opt = it.value.slice(slot.length + 1);
       if (sameAsStock(id, slot, opt) && now !== opt) continue; // it would change nothing on this car
-      itemButton(app, row, it, now === opt, () => fit(slot, opt));
+      itemButton(app, row, bar, it, now === opt, () => fit(slot, opt));
     }
   }
 }
 
-function swatches(parent: HTMLElement, label: string, items: ReadonlyArray<{ hex: string; name: string; item?: ShopItem }>, current: string, pick: (hex: string) => void, app: App): void {
+function swatches(parent: HTMLElement, label: string, items: ReadonlyArray<{ hex: string; name: string; item?: ShopItem }>, current: string, pick: (hex: string) => void, app: App, sale?: { bar: BuyBar; look: (hex: string) => void }): void {
   h('h3', '', label, parent);
   const row = h('div', 'gd-row wrap swatches', '', parent);
   for (const it of items) {
     const on = it.hex.toLowerCase() === current.toLowerCase();
-    if (it.item) {
-      itemButton(app, row, it.item, on, () => pick(it.hex), it.hex);
+    if (it.item && sale) {
+      itemButton(app, row, sale.bar, it.item, on, () => pick(it.hex), { hex: it.hex, place: label, look: () => sale.look(it.hex) });
       continue;
     }
     const b = button(row, '', () => pick(it.hex), { alt: true, cls: 'swatch', title: it.name });
@@ -392,18 +444,22 @@ function swatches(parent: HTMLElement, label: string, items: ReadonlyArray<{ hex
   }
 }
 
-function paintTab(app: App, body: HTMLElement): void {
+function paintTab(app: App, body: HTMLElement, bar: BuyBar): void {
   const s = app.save.data;
   const id = s.selectedCar;
   const look = app.setupFor(id).look;
-  const redraw = (): void => refresh(app, garage(app, 'paint'));
+  const redraw = (): void => {
+    unpick();
+    refresh(app, garage(app, 'paint'));
+  };
   const set = (patch: Partial<CarLook>): void => {
     setLook(app, id, { ...app.setupFor(id).look, ...patch });
     redraw();
   };
   const paints = CATALOGUE.filter((i) => i.category === 'paint').map((i) => ({ hex: i.value, name: i.name, item: i }));
-  swatches(body, 'PRIMARY COLOUR', paints, look.primary, (hex) => set({ primary: hex }), app);
-  swatches(body, 'SECONDARY COLOUR', paints, look.secondary, (hex) => set({ secondary: hex }), app);
+  const wear = (patch: Partial<CarLook>): void => app.showGarageView(id, { ...app.setupFor(id), look: { ...app.setupFor(id).look, ...patch } }, newPreview);
+  swatches(body, 'PRIMARY COLOUR', paints, look.primary, (hex) => set({ primary: hex }), app, { bar, look: (hex) => wear({ primary: hex }) });
+  swatches(body, 'SECONDARY COLOUR', paints, look.secondary, (hex) => set({ secondary: hex }), app, { bar, look: (hex) => wear({ secondary: hex }) });
   const pick = (cat: ShopCategory, label: string, current: string | null, apply: (v: string | null) => void, allowNone = false): void => {
     h('h3', '', label, body);
     const row = h('div', 'gd-row wrap', '', body);
@@ -413,7 +469,7 @@ function paintTab(app: App, body: HTMLElement): void {
     }
     // Career designs that are still to be won would only fill the page: the shop's EARNED tab has them
     for (const it of CATALOGUE.filter((i) => i.category === cat && (!i.pool || isOwned(s.shop, i.id)))) {
-      itemButton(app, row, it, it.value === current, () => apply(it.value));
+      itemButton(app, row, bar, it, it.value === current, () => apply(it.value));
     }
   };
   pick('finish', 'FINISH', look.finish, (v) => v && set({ finish: v as CarLook['finish'] }));
@@ -433,7 +489,7 @@ function paintTab(app: App, body: HTMLElement): void {
   const dec = h('div', 'gd-row wrap', '', body);
   for (const it of CATALOGUE.filter((i) => i.category === 'decal')) {
     const on = look.decalIds.includes(it.value);
-    itemButton(app, dec, it, on, () => {
+    itemButton(app, dec, bar, it, on, () => {
       const next = on ? look.decalIds.filter((d) => d !== it.value) : [...look.decalIds, it.value].slice(-CONFIG.shop.maxDecals);
       set({ decalIds: next });
     });
@@ -453,6 +509,7 @@ function paintTab(app: App, body: HTMLElement): void {
     if (n === shown) return;
     shown = n;
     setLook(app, id, { ...app.setupFor(id).look, raceNumber: n });
+    bar.clear();
   };
   const step = (by: number): void => {
     setNumber((shown + by + 100) % 100);
@@ -492,64 +549,72 @@ function tryOn(app: App, it: ShopItem): void {
   app.showGarageView(id, { ...app.setupFor(id), look }, newPreview);
 }
 
-function itemTile(app: App, parent: HTMLElement, it: ShopItem, redraw: () => void, freeOffer: boolean): void {
+/** One thing in the shop: pressing it shows it on the car and hands it to the bar in the corner. */
+function itemTile(app: App, parent: HTMLElement, bar: BuyBar, it: ShopItem, redraw: () => void, freeOffer: boolean): void {
   const s = app.save.data;
   const day = app.day;
   const owned = isOwned(s.shop, it.id);
-  const tile = h('div', 'gd-panel item', '', parent);
-  const prev = button(tile, '', () => tryOn(app, it), { alt: true, cls: 'item-preview', title: 'Preview on your car' });
-  if (it.category === 'paint') prev.style.setProperty('--sw', it.value);
-  h('span', 'cat', it.category.toUpperCase(), prev);
-  h('b', '', it.name.toUpperCase(), prev);
-  prev.addEventListener('focus', () => tryOn(app, it));
+  const price = priceToday(it, day);
+  const tile = button(parent, '', () => {}, { alt: true, cls: `item${owned ? ' got' : ''}` });
+  if (it.category === 'paint') tile.style.setProperty('--sw', it.value);
+  h('span', 'cat', it.category.toUpperCase(), tile);
+  h('b', '', it.name.toUpperCase(), tile);
+  const foot = h('span', 'foot', '', tile);
+  if (owned) h('span', 'owned', '✓ OWNED', foot);
+  else if (it.earnedBy) h('span', 'lock', `🔒 ${it.earnedBy}`, foot);
+  else {
+    priceTag(app, foot, price, it.priceCoins);
+    if (isFeatured(it.id, day)) h('span', 'sale', `−${Math.round(CONFIG.shop.featuredDiscount * 100)}%`, foot);
+  }
+  const look = (): void => tryOn(app, it);
+  onWalk(tile, look);
+  const o = { key: it.id, kind: it.category.toUpperCase(), name: it.name.toUpperCase(), look, ...(it.category === 'paint' ? { color: it.value } : {}) };
   if (owned) {
-    h('div', 'small owned', 'OWNED', tile);
+    const now = app.setupFor(s.selectedCar).look;
+    const then = lookWith(now, it);
+    const on = JSON.stringify(now) === JSON.stringify(then);
+    bar.offer(tile, { ...o, price: null, line: `For your ${app.carName(s.selectedCar)}`, own: on ? { text: '✓ ON YOUR CAR' } : { text: 'PUT IT ON', run: () => {
+      setLook(app, s.selectedCar, then);
+      redraw();
+    } } });
     return;
   }
   if (it.earnedBy) {
-    h('div', 'small lock', it.earnedBy, tile);
+    bar.offer(tile, { ...o, price: null, line: it.earnedBy, own: { text: '🔒 NOT FOR SALE' } });
     return;
   }
-  const price = priceToday(it, day);
-  if (isFeatured(it.id, day)) h('div', 'small sale', `−${Math.round(CONFIG.shop.featuredDiscount * 100)}% TODAY`, tile);
-  const row = h('div', 'gd-row equal', '', tile);
-  button(row, `BUY ◆ ${price}`, () => {
-    const r = buyWithCoins(s.shop, s.coins, it.id, day);
-    if (r.ok) {
-      s.coins = r.coins;
-      track('shop_buy', { itemId: it.id, payMethod: 'coins' });
-      app.audio.uiPurchase();
-      app.coinsChanged();
+  // No dead ad buttons (ad blocker / ads disabled): coins only
+  const byAd = (): void => {
+    track('shop_buy', { itemId: it.id, payMethod: 'ads' });
+    app.audio.uiPurchase();
+  };
+  const ads = app.adsOn ? [{
+    text: `▶ WATCH AD ${s.shop.adProgress[it.id] ?? 0}/${adsToday(it, day)}`,
+    run: () => void (async () => {
+      if (!(await app.rewarded('shop_unlock'))) return;
+      if (addAdProgress(s.shop, it.id, day)) byAd();
       app.save.saveNow();
       redraw();
-    }
-  }, { disabled: s.coins < price, cls: 'small-btn' });
-  const need = adsToday(it, day);
-  const have = s.shop.adProgress[it.id] ?? 0;
-  if (!app.adsOn) return; // no dead ad buttons (ad blocker / ads disabled): coins only
-  button(row, `▶ WATCH AD ${have}/${need}`, async () => {
-    if (await app.rewarded('shop_unlock')) {
-      if (addAdProgress(s.shop, it.id, day)) {
-        track('shop_buy', { itemId: it.id, payMethod: 'ads' });
-        app.audio.uiPurchase();
-      }
+    })(),
+  }] : [];
+  const free = app.adsOn && freeOffer && canClaimFree(s.shop, day) ? [{
+    text: '▶ FREE TODAY (AD)',
+    run: () => void (async () => {
+      if (!(await app.rewarded('free_featured')) || !claimFree(s.shop, it.id, day)) return;
+      byAd();
       app.save.saveNow();
       redraw();
-    }
-  }, { alt: true, cls: 'small-btn' });
-  if (freeOffer && canClaimFree(s.shop, day)) {
-    button(tile, '▶ FREE TODAY (WATCH AD)', async () => {
-      if (await app.rewarded('free_featured') && claimFree(s.shop, it.id, day)) {
-        track('shop_buy', { itemId: it.id, payMethod: 'ads' });
-        app.audio.uiPurchase();
-        app.save.saveNow();
-        redraw();
-      }
-    }, { alt: true, cls: 'small-btn' });
-  }
+    })(),
+  }] : [];
+  bar.offer(tile, { ...o, price, more: [...ads, ...free], buy: () => {
+    if (!buyItem(app, it)) return false;
+    redraw();
+    return true;
+  } });
 }
 
 export function shop(app: App, tab: ShopTab): Screen {
+  let bar: BuyBar | null = null;
   return {
     id: `shop-${tab}`,
     enter(root) {
@@ -560,23 +625,27 @@ export function shop(app: App, tab: ShopTab): Screen {
       tabs(panel, [['featured', 'FEATURED'], ['catalogue', 'CATALOGUE'], ['earned', 'EARNED']], tab, (t) => app.router.show(shop(app, t)));
       const body = h('div', 'tab-body items', '', panel);
       const redraw = (): void => refresh(app, shop(app, tab));
+      const b = new BuyBar(app, root, this.id, tab === 'earned' ? 'These are won, not sold. Pick one to see it on your car.' : 'Pick something to see it on your car. This button buys it.');
+      bar = b;
       if (tab === 'featured') {
         h('p', 'muted small', `New picks every day (UTC). ${Math.round(CONFIG.shop.featuredDiscount * 100)}% off, and one can be yours free once a day.`, body);
-        for (const it of featuredItems(app.day)) itemTile(app, body, it, redraw, true);
+        for (const it of featuredItems(app.day)) itemTile(app, body, b, it, redraw, true);
       } else if (tab === 'catalogue') {
         for (const it of CATALOGUE) {
           if (it.priceCoins === 0 || it.earnedBy) continue;
-          itemTile(app, body, it, redraw, false);
+          itemTile(app, body, b, it, redraw, false);
         }
       } else {
         h('p', 'muted small', 'Won, never sold: Career lands and Hard wins, duels, the Challenge ladder.', body);
-        for (const it of CATALOGUE) if (it.earnedBy && (!it.pool || (BIOMES as readonly string[]).includes(it.pool))) itemTile(app, body, it, redraw, false);
+        for (const it of CATALOGUE) if (it.earnedBy && (!it.pool || (BIOMES as readonly string[]).includes(it.pool))) itemTile(app, body, b, it, redraw, false);
       }
       h('div', 'spin-hint', app.mobile ? 'DRAG TO TURN · PINCH TO ZOOM' : 'DRAG TO TURN · SCROLL TO ZOOM', root);
       app.showGarageView(s.selectedCar, app.setupFor(s.selectedCar), newPreview);
+      b.ready();
       body.querySelector<HTMLElement>('button:not([disabled])')?.setAttribute('data-autofocus', '');
     },
     exit() {
+      bar?.close();
       app.banners.release();
     },
     back() {

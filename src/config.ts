@@ -796,6 +796,7 @@ export const CONFIG = {
     spinRadS: 0.35,
     resumeSpinS: 2.5,
     viewShift: 0.17, // fraction of the width the car is moved right
+    tall: { below: 1.28, down: 0.15, back: 1.5 }, // narrow windows (width / height): the list is on top, the car under it and further away
   },
   /** The film before a race (camera/flyby.ts, game/intro.ts): the land from above, a part of the route, your car at the
    *  map's best sight, then the grid. */
@@ -1665,6 +1666,7 @@ export const CONFIG = {
     marginPx: 14,
     gapPx: 16, // min distance to the side panel
     maxHeightFrac: 0.36, // banner height <= this share of the viewport (small screens: 320x100 / 50)
+    stripHeightFrac: 0.16, // the same where the buy bar stands: a flat strip over the car
   },
   ui: { toastS: 3.5 },
   // Touch controls (section 23). Sizes are CSS px at button size M; S/L scale them. Every
