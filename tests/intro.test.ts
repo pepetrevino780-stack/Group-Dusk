@@ -9,7 +9,10 @@ import { makeRoadHit } from '../src/stage/roadIndex';
 import { getStage, CAREER_IDS } from '../src/stage/stages';
 import { terrainHeightAt } from '../src/stage/terrain';
 import { gridPoses } from '../src/game/session';
-import { TIPS, pickTip, tipText, type TipContext } from '../src/game/tips';
+import { spotOf } from '../src/home/spots';
+import { sampleAtDist } from '../src/stage/stageGen';
+import { STEPS } from '../src/game/loadSteps';
+import { SECRET_HINT, TIPS, pickTip, tipText, type TipContext } from '../src/game/tips';
 
 beforeAll(() => initRapier());
 
@@ -25,7 +28,11 @@ describe('opening shots', () => {
       const drive = new THREE.Vector3(player.x - 5.5 * (st.data.tan[k0] ?? 1), player.y + 2.6, player.z - 5.5 * (st.data.tan[k0 + 2] ?? 0));
       const look = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(drive, player, new THREE.Vector3(0, 1, 0)));
       const cam = new THREE.PerspectiveCamera(60, 16 / 9, 0.1, 1000);
-      const fly = new Flyby({ data: st.data, ground: (x, z) => terrainHeightAt(st.terrain, x, z), front, player, calm: false });
+      const spot = spotOf(id);
+      const at = sampleAtDist(st.data, spot.s) * 3;
+      const place = new THREE.Vector3(st.data.pos[at] ?? 0, st.data.pos[at + 1] ?? 0, st.data.pos[at + 2] ?? 0);
+      const cave = st.scenery.cave;
+      const fly = new Flyby({ data: st.data, ground: (x, z) => terrainHeightAt(st.terrain, x, z), front, player, car: { s: spot.s, at: place, view: new THREE.Vector3(st.data.tan[at] ?? 1, 0, st.data.tan[at + 2] ?? 0).normalize() }, cave: cave !== null, calm: false });
       const focus = new THREE.Vector3();
       const last = new THREE.Vector3();
       const hit = makeRoadHit();
@@ -35,7 +42,11 @@ describe('opening shots', () => {
         cam.quaternion.copy(look);
         cam.fov = 60;
         fly.update(1 / 60, cam, focus);
+        // Your car has a camera of its own (home/parked.ts)
+        if (fly.now().name === 'car') continue;
         const p = cam.position;
+        const roof = cave?.roof.at(p.x, p.z) ?? Number.NaN;
+        if (Number.isFinite(roof)) expect(p.y, `${id} ${fly.now().name} ${fly.t.toFixed(2)} s: under the roof`).toBeLessThan(roof - 0.8);
         expect(Number.isFinite(p.x + p.y + p.z + cam.quaternion.w), id).toBe(true);
         const up = p.y - terrainHeightAt(st.terrain, p.x, p.z);
         expect(up, `${id} ${fly.now().name} ${fly.t.toFixed(2)} s: height`).toBeGreaterThan(0.55);
@@ -58,9 +69,27 @@ describe('opening shots', () => {
     }
   }, 120_000);
 
-  it('take about six seconds, or just the grid with reduced motion', () => {
+  it('take less than eight seconds; with reduced motion only your car and the grid', () => {
     const F = CONFIG.flyby;
-    expect(F.glideS + F.runS + F.gridS).toBeLessThan(6.5);
+    expect(F.wideS + F.runS + F.carS + F.gridS).toBeLessThan(7.7);
+    const pw = createPhysicsWorld();
+    const st = buildStagePhysics(pw, getStage('forest-01'));
+    const o = { data: st.data, ground: () => 0, front: new THREE.Vector3(), player: new THREE.Vector3(), cave: false };
+    const car = { s: 400, at: new THREE.Vector3(), view: new THREE.Vector3(1, 0, 0) };
+    expect(new Flyby({ ...o, car, calm: false }).shots.map((s) => s.name)).toEqual(['wide', 'run', 'car', 'grid']);
+    expect(new Flyby({ ...o, car, calm: true }).shots.map((s) => s.name)).toEqual(['car', 'grid']);
+    expect(new Flyby({ ...o, car: null, calm: false }).shots.map((s) => s.name)).toEqual(['wide', 'run', 'grid']);
+    st.dispose();
+    pw.world.free();
+  });
+
+  it('say what the loading does, in order, and never go back', () => {
+    const steps = Object.values(STEPS);
+    steps.forEach(([v, what], i) => {
+      expect(v).toBeGreaterThan(steps[i - 1]?.[0] ?? 0);
+      expect(v).toBeLessThan(1);
+      expect(what.length).toBeGreaterThan(5);
+    });
   });
 });
 
@@ -73,6 +102,11 @@ describe('loading tips', () => {
       expect(t.text.length, t.id).toBeLessThan(130);
       expect(tipText(t, true), t.id).not.toMatch(/\[|SPACE|press/i);
     }
+  });
+
+  it('keep the secret car apart, and say no more than the hint', () => {
+    expect(TIPS.some((t) => t.tag === 'SECRET CAR' || t.text === SECRET_HINT)).toBe(false);
+    expect(SECRET_HINT).toBe('Somebody in the garage is waiting for a driver who wins every Career race on Hard.');
   });
 
   it('start with the basics, then talk about the race ahead', () => {

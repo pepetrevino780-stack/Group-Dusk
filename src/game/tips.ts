@@ -114,14 +114,16 @@ export const TIPS: readonly Tip[] = [
   // Rivals
   { id: 'roxy', tag: 'ROXY VANCE', when: meets('roxy'), text: 'Hit Roxy and she hits back, next race too. Leave her room and she calms down.' },
   { id: 'silas', tag: 'SILAS WINTER', when: meets('silas'), text: 'Silas hardly makes mistakes, and he is faster when he is angry. Pass him early.' },
-  { id: 'wren', tag: 'WREN TULLY', when: meets('wren'), text: 'Lost sight of Wren? She took a side path. Follow her once and you will know it too.' },
+  { id: 'wren', tag: 'WREN TULLY', when: meets('wren'), text: 'Lost sight of Wren? He took a side path. Follow him once and you will know it too.' },
   { id: 'juno', tag: 'JUNO CALDER', when: meets('juno'), text: 'Juno hides in your slipstream. Move across before the straight and she has nothing to pull on.' },
   { id: 'greta', tag: 'GRETA MORHOLT', when: meets('greta'), text: 'Greta starts slowly and gets faster all race. Build your gap in the first half.' },
   { id: 'level', tag: 'DIFFICULTY', when: (c) => c.level !== undefined && c.level !== 'hard', text: 'Rivals always drive your own car, a little weaker on Easy and a little stronger on Hard. Upgrades help you both.' },
   { id: 'hard', tag: 'HARD', when: (c) => c.level === 'hard', text: 'They have more power, so do not race them on the straights. Take their slipstream, then pass where they brake.' },
-  { id: 'legend', tag: 'SECRET CAR', when: (c) => c.level === 'hard', text: 'Somebody in the garage is waiting for a driver who wins every Career race on Hard.' },
   { id: 'duel', tag: 'DUEL', when: (c) => c.duel, text: 'One against one. No pack to hide in, so a clean run beats a brave one.' },
 ];
+
+/** On the loading screen of Career races on Hard until it is found: no more than this is said. */
+export const SECRET_HINT = 'Somebody in the garage is waiting for a driver who wins every Career race on Hard.';
 
 export const tipText = (t: Tip, touch: boolean): string => (touch && t.touch) || t.text;
 

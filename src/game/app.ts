@@ -26,6 +26,7 @@ import { skylineOf } from '../stage/scenery';
 import { findStage, getStage, type StageParams } from '../stage/stages';
 import { SIDE_ROADS } from '../stage/sideRoadTable';
 import { HomeView, type FreeArea } from '../home/homeView';
+import { ParkedCar } from '../home/parked';
 import { curtain } from '../home/curtain';
 import { Router } from '../ui/router';
 import { BannerManager } from '../ui/banner';
@@ -575,7 +576,7 @@ export class App {
     this.stage?.dispose();
     this.stage = null;
     const physics = buildStagePhysics(this.pw, p);
-    this.intro?.progress(0.5);
+    this.intro?.step('land');
     await paint();
     if (!wanted()) {
       physics.dispose();
@@ -657,12 +658,18 @@ export class App {
     this.disposeSession();
     this.homeRun++; // a map still being built for the menu is not needed any more
     this.homeFor = '';
-    this.closeHome();
+    // From the menu the next race's road is already there, with your car on it: it stays while the race is put together
+    const live = !plan.tutorial && this.home !== null && this.loading === null && this.stage?.params.def.id === plan.params.def.id;
+    if (!live) this.closeHome();
     curtain(false);
     this.hideGarageView();
     this.disposePreview();
-    const intro = new RaceIntro(this, plan);
+    const intro = new RaceIntro(this, plan, live);
     this.intro = intro;
+    if (live && this.home) {
+      this.home.setCar(plan.setup);
+      this.home.setArea(intro.screen.freeArea());
+    }
     try {
       await this.build(plan, intro);
     } catch (e) {
@@ -685,10 +692,10 @@ export class App {
   }
 
   private async build(plan: DrivePlan, intro: RaceIntro): Promise<void> {
-    intro.progress(0.2);
+    intro.step('track');
     const st = await this.loadStage(plan.params);
     if (!st) throw new Error('stage not built');
-    intro.progress(0.75);
+    intro.step('rivals');
     await paint();
     const s = this.save.data;
     if (plan.direct && !plan.tyreLocked) plan.setup = { ...plan.setup, tyre: (await import('./ai/aiSetup')).bestTyre(st.physics.data) };
@@ -747,7 +754,13 @@ export class App {
     }
     const damageStart = plan.mode === 'dailyRally' ? (s.dailyRally?.damage ?? null) : null;
     this.plan = plan;
+    intro.step('cars');
+    await paint();
     this.loop.paused = true; // until the opening shots or the countdown begin
+    // The menu's car goes into the film; its weather makes room for the race's
+    const parked = intro.film ? (this.home?.release() ?? null) : null;
+    if (parked) this.home = null;
+    else this.closeHome();
     this.session = new RaceSession(
       { rc: this.rc, pw: this.pw, rig: this.rig, audio: this.audio, settings: this.settings, damage: this.damage, uiRoot: this.uiRoot, save: this.save, platform: this.platform },
       st,
@@ -782,7 +795,12 @@ export class App {
     this.music.play(this.settings.musicWhileDriving ? 'drive' : null);
     this.audio.duckMusic(CONFIG.audio.duckDrivingDb);
     this.input.clear();
-    intro.progress(0.92);
+    if (intro.film) {
+      const car = parked ?? new ParkedCar(this.rc, st, this.settings.reduceMotion, this.session.weather.wet > 0.5);
+      if (!parked) car.setCar(plan.setup);
+      intro.park(car);
+    }
+    intro.step('lights');
     if (!this.podiumCode && opponents.length > 0) void import('../podium/show').then((m) => (this.podiumCode = m)).catch(() => {}); // without it: straight to the results
     // Shaders ready before the first frame, so nothing stutters at the start.
     await Promise.race([this.rc.renderer.compileAsync(this.rc.scene, this.rc.camera), new Promise((r) => setTimeout(r, 1500))]).catch(() => {});
@@ -1268,6 +1286,7 @@ export class App {
       this.loop.timeScale = s.render(dt, alpha);
       this.intro?.render(dt);
       if (this.photoOrbit) this.photoOrbit.apply(rc.camera, this.liveFocus(s), dt, this.pw.world);
+      if (this.intro && !this.intro.visible) return; // the last picture stays until the film begins
     } else {
       if (!this.home) return; // behind the curtain
       this.home.update(Math.min(dt, 0.05));

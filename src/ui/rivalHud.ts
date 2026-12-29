@@ -1,5 +1,6 @@
 // Names over the other cars, and what the two rivals shout at you while you race.
-import { portrait, type Mood, type RivalId } from '../game/grudge';
+import type { Mood, RivalId } from '../game/grudge';
+import { portrait } from '../people/portraits';
 import { h } from './dom';
 
 interface Tag {

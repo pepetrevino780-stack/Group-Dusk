@@ -990,7 +990,7 @@ rays use membership CAR / filter WORLD.
 
 ## Loading screens, podium, mystery box (25 Dec, night)
 
-- **Loading** (`game/intro.ts`): DRIVE -> `ui/loadingScreen.ts` (drawn dusk strips moved by CSS, so they glide while the track
+- **Loading** (first version; replaced on 28 Dec, see "Before the race"; `game/intro.ts`): DRIVE -> `ui/loadingScreen.ts` (drawn dusk strips moved by CSS, so they glide while the track
   is built; the player's own car from `render/carShot.ts`; a tip from `game/tips.ts`) -> opening shots (`camera/flyby.ts`: glide
   over the best stretch, fast low run, grid, into the driving camera). Any key, tap or pad button goes to the countdown; the race
   is held with `RaceState.hold`. Not on retries, in the tutorial or on test drives. Settings > OPENING SHOTS.
@@ -1224,3 +1224,38 @@ Looks, camera and sound only: the tow (`CONFIG.draft`, `mods.draft`) and the boo
 - **Moved, nothing removed**: today's goals are a small panel that opens the mystery box, and in full on the Daily
   Challenge screen; the Challenge ladder is on the Rivals screen; cars owned and secrets found are in the Career
   overview; the next achievement is on the Achievements screen (which the Career panel opens).
+
+## The people: podium figures and portraits (28 Dec, night; requested by the owner, two reference pictures for proportions)
+- **One identity per character** (`people/identity.ts`): skin, hair, face, suit, body shape, sponsors. The flat portrait
+  (`people/portraits.ts`, 160 x 180 SVG, four moods) and the 3D figure (`people/figure.ts`) are both drawn from it, so they are
+  the same person; `tests/podium.test.ts` checks it. **A new rival** = `RIVALS` in `game/grudge.ts` + an entry in `IDENTITY` +
+  a head in `people/heads.ts` + a drawing in `portraits.ts` + three acts in `podium/acts.ts`; the types name what is missing.
+- **Figures** are cut in code (`sculpt.ts`: rings, locks, curls, bars; `body.ts`: suit, gloves with fingers, knee pads,
+  boots; `letters.ts`: the made-up sponsors OKTRA, NOVALUBE, KITE and the start number as strokes): 4,000-6,000 triangles, one
+  skinned mesh with 45 bones and one material (roughness and metal per vertex), so one draw call each. A podium went from
+  153-312 to 75-99 draw calls. Six mouths, two brows, eyes that blink and look; `live()` adds breath, weight, hair swing.
+- Elbows and knees have a half bone that turns half the bend: sleeves keep their thickness.
+- **Acts**: arms are [out, forward, roll, elbow, palm, grip, index]; `both` brings the left hand to the cup (`Figure.reach`),
+  `Figure.grasp` turns the wrist so that the cup stands upright. Not everything moves at once (`LATE` in acts.ts) and poses
+  settle. First always holds the cup (Juno sprays with the left), second raises a fist or waves, third is the loudest;
+  Roxy cocky, Silas exact, Wren short sharp moves, Juno dances, Greta small and meant. Lines unchanged. Wren is a he.
+- Podium system, camera, steps, wall, cups, confetti, captions: untouched.
+- Rival colours come from the portraits: Greta wears purple now (was crimson), as in her brief.
+
+## Before the race: loading screen and film (28 Dec, night; requested by the owner)
+- `game/intro.ts` (`RaceIntro`) + `ui/loadingScreen.ts` / `loading.css` / `loadIcons.ts` + `camera/flyby.ts` + `home/parked.ts`.
+- From the menu the next race's road is already there with the car on it: it stays while the race is put together
+  (`live`). Other maps: their own picture (`assets/maps`) with the car in front, races of the day the drawn land.
+- When everything is built a wipe hides the change and the **film** runs on the real track: `wide` (from 28 m down toward
+  the parked car, eyes on the map's landmark; 8.4 m in caves, 3 m in tunnels) -> `run` (best stretch) -> `car` (the player's car
+  at `home/spots.ts`, light and camera of the menu picture, in the space the panels leave) -> `grid` -> driving camera. 7.6 s; a
+  key, tap or pad button skips it, `settings.intro` switches it off, reduced motion shows only `car` and `grid`. No minimum
+  time any more: the old drawn screen stayed at least 1.5 s.
+- `ParkedCar` was split out of `HomeView`: the menu hands its car over (`release()`), else the film builds one.
+- `session.drawFilm`: rain, snow and lamps follow the film's camera; `showGrid(false)` hides the grid until its shot.
+- Progress is real: `game/loadSteps.ts` names the step that is running and how much of the work is done when it begins.
+- All words come from the race: land, weather, night, surface, km, laps, contracts, rivals with mood, heat meter (-3..5) and
+  the line they would say (`lineBefore`), car, number, drivetrain. Temperature is not in the game, so it is not shown.
+- The secret car's hint is a card of its own on Career races on Hard until the car is found (`SECRET_HINT`); it left the tips.
+- Checked: wide and car shots of all 80 maps by eye; `intro.test.ts` flies wide, run and grid on all 80 (road, hills, trees,
+  cave roofs).

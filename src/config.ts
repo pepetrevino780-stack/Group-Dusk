@@ -797,28 +797,41 @@ export const CONFIG = {
     resumeSpinS: 2.5,
     viewShift: 0.17, // fraction of the width the car is moved right
   },
-  /** Shots before a race (camera/flyby.ts) and the loading screen (ui/loadingScreen.ts). */
+  /** The film before a race (camera/flyby.ts, game/intro.ts): the land from above, a part of the route, your car at the
+   *  map's best sight, then the grid. */
   flyby: {
-    glideS: 1.9,
-    runS: 1.7,
-    gridS: 2.6,
+    wideS: 1.9,
+    runS: 1.2,
+    carS: 2.6,
+    gridS: 1.9,
     stretchM: 120,
+    // From this far before the car's place (or before the best part of the track), this many metres on
+    wideFromM: -165,
+    wideM: 86,
+    // Height over the road at its start and end: under the sky, in a cave, in a tunnel
+    wideOpen: [28, 8.5],
+    wideCave: [8.4, 4.6],
+    wideTunnel: [3.1, 1.9],
+    wideLookM: 40, // looks past the car by this much, at what stands behind it
     glideFromM: -110,
     glideM: 62,
-    glideHigh: 21,
-    glideLow: 9,
     glideLookM: 62,
     runFromM: -45,
-    runM: 135, // ~80 m/s
+    runM: 98, // ~80 m/s
     runUp: 1.5,
     runLookM: 26,
     bank: 0.42,
     bankMax: 0.38,
     gridAheadM: 7.5,
     gridSideM: 3.1,
-    blend: 0.42, // last share of the grid shot: into the driving camera
+    blend: 0.46, // last share of the grid shot: into the driving camera
     overM: 0.9,
-    artMinS: 1.5, // the drawn screen stays at least this long, unless a key is pressed
+    // Your car: how much of the free part of the screen it fills, and the camera's way in (m)
+    carFill: 0.94,
+    carHighest: 0.46,
+    dollySide: 1.5,
+    dollyBack: 2.2,
+    dollyUp: 0.35,
   },
   /** Mystery box (ui/crateScene.ts). Looks only: prizes and odds are in `rewards`. */
   crate: {

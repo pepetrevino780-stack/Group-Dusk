@@ -1,5 +1,6 @@
-// A side picture of the player's own car with a clear background and spinning wheels, for the loading
-// screen. Drawn once into a small texture and turned into a canvas; the game view is not touched.
+// Pictures of the player's own car with a clear background: from the side with spinning wheels (Career), and parked,
+// three-quarter from the front (loading screen of a map whose road does not stand yet). Drawn once into a small texture and
+// turned into a canvas; the game view is not touched.
 import * as THREE from 'three';
 import { CONFIG } from '../config';
 import { getCarDef, rideHeight } from '../car/carDefs';
@@ -20,7 +21,7 @@ function film(r: number, g: number, b: number, exposure: number, out: Uint8Clamp
   out[o + 2] = srgb(-0.00327 * p - 0.07276 * q + 1.07602 * s);
 }
 
-export function carShot(renderer: THREE.WebGLRenderer, carId: CarId, look: CarLook, biome: Biome, w = 640, h = 256): HTMLCanvasElement | null {
+export function carShot(renderer: THREE.WebGLRenderer, carId: CarId, look: CarLook, biome: Biome, w = 640, h = 256, parked = false): HTMLCanvasElement | null {
   const scene = new THREE.Scene();
   const sky = CONFIG.sky[biome];
   scene.add(new THREE.HemisphereLight(sky.hemiSky, sky.hemiGround, 1.9));
@@ -46,20 +47,25 @@ export function carShot(renderer: THREE.WebGLRenderer, carId: CarId, look: CarLo
   const alpha = renderer.getClearAlpha();
   try {
     if (!g) return null;
-    cam.position.set(3.4, 1.15, 15.5);
+    // Nose toward the left front, as in the film that follows
+    const nose = (CONFIG.homeView.noseDeg * Math.PI) / 180;
+    if (parked) {
+      cam.position.set(Math.cos(nose) * 13, 1.5, Math.sin(nose) * 13);
+      sun.position.set(6, 5, 5);
+    } else cam.position.set(3.4, 1.15, 15.5);
     cam.lookAt(0, -0.02 + tall * 0.6, 0);
     // Fit the car's length into the picture.
-    const half = Math.hypot(d.hx + 0.25, 0.4);
+    const half = parked ? d.hx * Math.sin(nose) + d.hz * Math.cos(nose) + 0.3 : Math.hypot(d.hx + 0.25, 0.4);
     cam.fov = THREE.MathUtils.radToDeg(2 * Math.atan((half * 1.14 * (1 + tall * 0.5)) / (w / h) / cam.position.length()));
     cam.updateProjectionMatrix();
     renderer.setRenderTarget(target);
     renderer.setClearColor(0x000000, 0);
     // Several wheel angles on top of each other: rims in motion.
-    const N = 5;
+    const N = parked ? 1 : 5;
     const sum = new Float32Array(w * h * 4);
     const buf = new Uint16Array(w * h * 4);
     for (let k = 0; k < N; k++) {
-      car.setWheelPose(0, (k / N) * 0.36);
+      car.setWheelPose(parked ? 0.28 : 0, (k / N) * 0.36);
       renderer.clear();
       renderer.render(scene, cam);
       renderer.readRenderTargetPixels(target, 0, 0, w, h, buf);

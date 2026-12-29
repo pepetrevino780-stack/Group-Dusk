@@ -3,7 +3,7 @@ import { hashString } from '../core/rng';
 import type { RivalId } from '../game/grudge';
 import type { CarId } from '../types';
 import { CLAP_ACT, FILLER_ACTS, NEAR_ACT, PLAYER_ACTS, RIVAL_ACTS, type Act } from './acts';
-import type { FigureLook, HeadKind } from './figure';
+import { CREAM, FACE, IDENTITY, SHAPE, type FigureLook, type HeadKind, type SuitCut } from '../people/identity';
 
 export interface Racer {
   name: string;
@@ -27,36 +27,47 @@ export interface CastMember {
   color: string;
 }
 
-const RIVAL_LOOK: Readonly<Record<RivalId, FigureLook>> = {
-  roxy: { head: 'roxy', skin: 0xc98a62, hair: 0x2a1430, suit: 0xd8362a, trim: 0x2a1a2e, dark: 0x15101f, height: 1.8, build: 1.16 },
-  silas: { head: 'silas', skin: 0xf0cdb0, hair: 0xdfe6f2, suit: 0xe8f0ff, trim: 0x1f3a8b, dark: 0x1a2444, height: 1.88, build: 0.95 },
-  wren: { head: 'wren', skin: 0xf2c6a0, hair: 0xe8782a, suit: 0x2f6245, trim: 0xe8782a, dark: 0x1c2e22, height: 1.62, build: 0.9 },
-  juno: { head: 'juno', skin: 0x8a5a3c, hair: 0x5a1f9a, suit: 0xf2c81e, trim: 0x5a1f9a, dark: 0x1c1430, height: 1.72, build: 0.96 },
-  greta: { head: 'greta', skin: 0xefc7a8, hair: 0xf4f0ea, suit: 0x8a2442, trim: 0xf0e6d6, dark: 0x3a1424, height: 1.64, build: 0.98 },
-};
 const SKIN = [0xf2cba8, 0xe0a87c, 0xc68a5e, 0x9a6440, 0x6a4028] as const;
-const HAIR = [0x2a1c18, 0x5a3420, 0xb8763a, 0xe0c070, 0x3a3440, 0xa8a4b0] as const;
-const HEADS: readonly HeadKind[] = ['short', 'bun', 'beard', 'cap'];
+const HAIR = [[0x2a1c18, 0x44302a], [0x5a3420, 0x7a4a2c], [0xb8763a, 0xd6954e], [0xe0c070, 0xf2dc9a], [0x3a3440, 0x55505e], [0xa8a4b0, 0xc8c4d0]] as const;
+const HEADS: readonly HeadKind[] = ['short', 'long', 'beard', 'cap', 'curls', 'bun', 'buzz'];
+const CUTS: readonly SuitCut[] = ['arrow', 'bands', 'yoke', 'centre', 'split'];
+const SPONSORS = [['OKTRA', 'KITE'], ['NOVALUBE', 'OKTRA'], ['KITE', 'NOVALUBE']] as const;
 
 const num = (c: string): number => Number.parseInt(c.slice(1), 16) || 0;
 function luma(c: number): number {
   return (0.3 * ((c >> 16) & 255) + 0.59 * ((c >> 8) & 255) + 0.11 * (c & 255)) / 255;
 }
 
+/** Rivals look like their portrait; you wear your car's colours and a helmet; everyone else is put together from
+ *  their name, in the colours of their car, so that they look the same in every race. */
 export function lookOf(r: Racer): FigureLook {
-  if (r.id) return RIVAL_LOOK[r.id];
-  const suit = num(r.primary);
-  const trim = num(r.secondary);
-  const dark = luma(trim) < 0.3 ? trim : 0x201830;
-  if (r.you) return { head: 'helmet', skin: 0xf2cba8, hair: 0, suit, trim: Math.abs(luma(suit) - luma(trim)) < 0.12 ? 0xffd166 : trim, dark, height: 1.76, build: 1.02 };
+  if (r.id) return { ...IDENTITY[r.id], number: r.number };
+  const main = num(r.primary);
+  const near = Math.abs(luma(main) - luma(num(r.secondary))) < 0.12;
+  const second = near ? (luma(main) > 0.5 ? 0x201830 : 0xffd166) : num(r.secondary);
+  const dark = luma(second) < 0.3 ? second : 0x201830;
   const k = hashString(r.name);
+  const pick = <T>(list: readonly T[], bits: number): T => list[(k >>> bits) % list.length] as T;
+  const third = luma(main) > 0.6 ? 0xff7a3a : 0xffd166;
+  const sponsors = pick(SPONSORS, 6);
+  if (r.you) {
+    return {
+      head: 'helmet', skin: 0xf2cba8, hair: 0, hair2: 0, number: r.number, sponsors: ['OKTRA', 'KITE'],
+      face: { ...FACE, eye: 1.06, iris: 0x3a6a4a, browColor: 0x3a2418 },
+      suit: { cut: 'arrow', main, second, third, gloves: dark, boots: dark, sole: CREAM },
+      shape: { ...SHAPE, height: 1.77 },
+    };
+  }
+  const [hair, hair2] = pick(HAIR, 8);
+  const r1 = ((k >>> 12) % 16) / 15;
+  const r2 = ((k >>> 17) % 16) / 15;
+  const r3 = ((k >>> 22) % 16) / 15;
+  const head = pick(HEADS, 0);
   return {
-    head: HEADS[k % HEADS.length] ?? 'short',
-    skin: SKIN[(k >>> 4) % SKIN.length] ?? SKIN[0],
-    hair: HAIR[(k >>> 8) % HAIR.length] ?? HAIR[0],
-    suit, trim, dark,
-    height: 1.66 + ((k >>> 12) % 20) / 100,
-    build: 0.93 + ((k >>> 17) % 16) / 100,
+    head, skin: pick(SKIN, 4), hair, hair2, number: r.number, sponsors,
+    face: { ...FACE, width: 0.94 + r1 * 0.1, jaw: (head === 'beard' ? 1 : 0.92) + r2 * 0.14, chin: 0.92 + r3 * 0.2, eye: 0.92 + r1 * 0.18, slant: r2 * 0.14 - 0.04, brow: 0.8 + r3 * 0.4, browColor: luma(hair) > 0.5 ? 0x7a6248 : 0x1c1218, nose: 0.88 + r2 * 0.3 },
+    suit: { cut: pick(CUTS, 10), main, second, third, gloves: r3 > 0.5 ? dark : second, boots: dark, sole: r1 > 0.5 ? CREAM : third },
+    shape: { height: 1.68 + r1 * 0.2, shoulders: 0.93 + r2 * 0.14, waist: 0.9 + r3 * 0.16, hips: 0.92 + r1 * 0.1, limbs: 0.93 + r3 * 0.12, head: 1 },
   };
 }
 

@@ -1,7 +1,8 @@
 // Cards of the rivals who remember you, and the screen that shows all five.
 import type { App } from '../game/app';
 import { CONFIG } from '../config';
-import { MOOD_TEXT, RIVALS, RIVAL_IDS, beatsToDuel, hasJoined, moodOf, portrait, type RivalId } from '../game/grudge';
+import { MOOD_TEXT, RIVALS, RIVAL_IDS, beatsToDuel, hasJoined, moodOf, type RivalId } from '../game/grudge';
+import { portrait } from '../people/portraits';
 import { TIERS, ladderComplete, raceId, raceUnlocked } from '../game/challenge';
 import { isOwned, shopItem } from '../game/shop';
 import { button, h } from './dom';

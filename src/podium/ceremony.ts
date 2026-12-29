@@ -4,9 +4,11 @@ import * as THREE from 'three';
 import { CONFIG } from '../config';
 import { Rng } from '../core/rng';
 import type { Biome, Difficulty } from '../types';
-import { actTime, CLAP_ACT, sampleAct } from './acts';
+import { Figure } from '../people/figure';
+import { marshalLook } from '../people/identity';
+import { actTime, channel, CLAP_ACT, sampleAct } from './acts';
 import type { CastMember } from './cast';
-import { bottleGeometry, cupGeometry, Figure } from './figure';
+import { bottleGeometry, cupGeometry } from './props';
 
 const C = CONFIG.podium;
 
@@ -30,6 +32,7 @@ interface Actor {
   y: number;
   z: number;
   prop: THREE.Object3D | null;
+  left: THREE.Object3D | null;
 }
 
 const smooth = (t: number): number => {
@@ -39,6 +42,7 @@ const smooth = (t: number): number => {
 const _q = new THREE.Quaternion();
 const _q2 = new THREE.Quaternion();
 const _v = new THREE.Vector3();
+const _up = new THREE.Vector3();
 const _m = new THREE.Matrix4();
 const _s = new THREE.Vector3();
 const _e = new THREE.Euler();
@@ -282,45 +286,46 @@ export class Ceremony {
     for (const m of order) {
       const s = C.steps[m.place - 1];
       if (!s) continue;
-      const fig = new Figure(m.look);
+      const fig = new Figure(m.look, m.place * 3 + 1);
       fig.toWinner = m.place === 1 ? 0 : Math.sign(-s.x);
       let prop: THREE.Object3D | null = null;
       if (m.act.prop) {
         prop = place(m.act.prop === 'cup' ? cups[0] : bottle);
         fig.hand.add(prop);
       }
+      const left = m.act.left ? place(bottle) : null;
+      if (left) fig.handL.add(left);
       if (m.act.prop !== 'cup') {
         const c = place(cups[m.place - 1]);
         c.position.set(s.x + 0.56, s.h + 0.02, 0.32);
         this.scene.add(c);
       }
-      if (m.act.prop !== 'bottle') {
+      if (m.act.prop !== 'bottle' && !left) {
         const c = place(bottle);
         c.position.set(s.x - 0.6, s.h + 0.02, 0.36);
         this.scene.add(c);
       }
       this.scene.add(fig.root);
-      this.actors.push({ fig, m, at, x: s.x, y: s.h + 0.02, z: 0, prop });
+      this.actors.push({ fig, m, at, x: s.x, y: s.h + 0.02, z: 0, prop, left });
       at += m.place === 1 ? C.winnerS : C.introS;
     }
     this.introS = at;
     // Beside the podium: you, if you missed it, and two marshals clapping
     if (o.beside) {
-      const fig = new Figure(o.beside.look);
+      const fig = new Figure(o.beside.look, 13);
       fig.toWinner = 1;
       this.scene.add(fig.root);
-      this.actors.push({ fig, m: o.beside, at: -1, x: -3.55, y: 0, z: 0.55, prop: null });
+      this.actors.push({ fig, m: o.beside, at: -1, x: -3.55, y: 0, z: 0.55, prop: null, left: null });
     }
-    const vest = { suit: 0xff8a3d, trim: 0xfff4e0, dark: 0x2a2140 };
     const staff = [
-      { x: o.beside ? -4.35 : -3.7, z: 0.1, look: { head: 'cap', skin: 0xc68a5e, hair: 0x2a1c18, height: 1.74, build: 1.04, ...vest } },
-      { x: 3.75, z: 0.35, look: { head: 'bun', skin: 0xf2cba8, hair: 0x5a3420, height: 1.68, build: 0.95, ...vest } },
+      { x: o.beside ? -4.35 : -3.7, z: 0.1, look: marshalLook(0) },
+      { x: 3.75, z: 0.35, look: marshalLook(1) },
     ] as const;
     staff.forEach((k, i) => {
-      const fig = new Figure(k.look);
+      const fig = new Figure(k.look, 21 + i * 4);
       fig.toWinner = k.x < 0 ? 1 : -1;
       this.scene.add(fig.root);
-      this.actors.push({ fig, m: null, at: -1 - i * 0.37, x: k.x, y: 0, z: k.z, prop: null });
+      this.actors.push({ fig, m: null, at: -1 - i * 0.37, x: k.x, y: 0, z: k.z, prop: null, left: null });
     });
 
     // Crowd in front: dark shapes with raised arms
@@ -476,12 +481,13 @@ export class Ceremony {
       const act = a.m?.act ?? CLAP_ACT;
       const at = a.at < 0 ? t - a.at : Math.max(0, local - C.hopS);
       a.fig.setMood(sampleAct(act, at, a.fig.pose));
+      a.fig.live(at, dt);
       // Up from behind the step in one jump
       const k = smooth(on);
       a.fig.root.position.set(a.x, a.y - (1 - k) * 0.45, a.z - (1 - k) * 0.75);
       a.fig.root.rotation.y = a.m && a.at >= 0 ? -a.x * 0.09 : a.x < 0 ? 0.62 : -0.62;
       a.fig.apply(Math.sin(on * Math.PI) * 0.42);
-      if (a.prop) this.carry(a, act.spray, at, dt);
+      if (a.prop ?? a.left) this.carry(a, act.spray, at, dt);
     }
     this.moveCrowd(t);
     this.moveBits(dt, t);
@@ -511,23 +517,39 @@ export class Ceremony {
     this.film(dt, aspect);
   }
 
-  /** Cups stay upright in the hand; the bottle tips forward while it sprays. */
+  /** What the hands hold stands upright in the fist; a bottle tips forward while it sprays. The left hand comes to
+   *  the cup's handle when the act asks for both. */
   private carry(a: Actor, spray: readonly [number, number] | undefined, at: number, dt: number): void {
-    const prop = a.prop;
-    if (!prop) return;
-    a.fig.root.updateMatrixWorld(true);
-    a.fig.hand.getWorldQuaternion(_q).invert();
+    if (!a.m) return;
     let tip = 0;
-    if (spray && a.m) {
+    if (spray) {
       const l = actTime(a.m.act, at);
-      if (l > spray[0] && l < spray[1]) {
-        tip = smooth(Math.min(1, (l - spray[0]) * 4, (spray[1] - l) * 4)) * 0.95;
-        if (tip > 0.4) this.spray(prop, dt);
-      }
+      if (l > spray[0] && l < spray[1]) tip = smooth(Math.min(1, (l - spray[0]) * 4, (spray[1] - l) * 4)) * 0.95;
     }
-    _q2.setFromEuler(_e.set(tip, a.fig.root.rotation.y, 0));
-    prop.quaternion.copy(_q.multiply(_q2));
-    prop.position.set(0, -0.02, 0).add(_v.set(0, -0.1, 0).applyQuaternion(prop.quaternion));
+    const turn = a.fig.root.rotation.y;
+    for (const [prop, s] of [[a.prop, -1], [a.left, 1]] as const) {
+      if (!prop) continue;
+      const cup = s < 0 && a.m.act.prop === 'cup';
+      const lean = cup ? 0 : tip;
+      _up.set(0, Math.cos(lean), Math.sin(lean));
+      a.fig.root.updateMatrixWorld(true);
+      a.fig.grasp(_up, 1, s);
+      a.fig.root.updateMatrixWorld(true);
+      (s > 0 ? a.fig.handL : a.fig.hand).getWorldQuaternion(_q).invert();
+      _q2.setFromEuler(_e.set(lean, turn, 0));
+      prop.quaternion.copy(_q.multiply(_q2));
+      // By the stem of a cup, by the neck of a bottle
+      prop.position.set(0, cup ? -0.1 : -0.15, 0).applyQuaternion(prop.quaternion);
+      if (!cup && lean > 0.4) this.spray(prop, dt);
+    }
+    const both = a.fig.pose[channel('both')] ?? 0;
+    if (a.prop && both > 0.01) {
+      a.prop.updateWorldMatrix(true, false);
+      _up.set(0, 1, 0);
+      // Low down by the handle, overhead under the bowl: that is as far as an arm goes
+      const high = Math.max(0, Math.min(1, (a.prop.getWorldPosition(_v).y - a.y - 1.25) * 3));
+      a.fig.reach(1, _v.set(0.128 - 0.05 * high, 0.262 - 0.115 * high, 0).applyMatrix4(a.prop.matrixWorld), both, _up);
+    }
   }
 
   private spray(prop: THREE.Object3D, dt: number): void {

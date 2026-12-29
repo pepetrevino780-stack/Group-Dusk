@@ -210,6 +210,7 @@ export function gridPoses(d: StageData, n: number): Pose[] {
   return out;
 }
 
+const _still = new THREE.Vector3();
 const _screen = new THREE.Vector3();
 /** "How to drift" is shown at most this often per visit. */
 let driftHints = 3;
@@ -242,6 +243,7 @@ export class RaceSession {
   private readonly towView: TowView;
   /** Leaves and motes; not in weather that brings its own. */
   private readonly ambience2: Ambience | null;
+  private film = false;
   readonly weather: WeatherFx;
   private weatherSound: WeatherSound | null = null;
   private readonly litCars: LitCar[] = [];
@@ -447,7 +449,31 @@ export class RaceSession {
   /** Opening shots: the race waits on the grid and the HUD stays away. */
   setIntro(on: boolean): void {
     this.race.hold = on;
+    this.film = on;
     this.hud.root.style.display = on ? 'none' : '';
+    if (!on) this.showGrid(true);
+  }
+
+  /** The cars on the grid, or none (the film shows your car somewhere else). */
+  showGrid(on: boolean): void {
+    this.visual.root.visible = on;
+    for (const o of this.opponents) o.setVisible(on);
+    if (this.ghostCar) this.ghostCar.root.visible = on;
+  }
+
+  /** Weather and lamps of the film before the race, after its camera has moved. `s`: metres along the road there;
+   *  `car`: yours, parked for the film. null: the grid. Returns how dark it is (0..1). */
+  drawFilm(dt: number, s: number, car: LitCar | null): number {
+    if (!car) {
+      this.drawWeather(dt);
+      return this.weather.dark;
+    }
+    this.litCars.forEach((c, i) => {
+      if (i === 0) Object.assign(c, car);
+      else c.visible = false;
+    });
+    this.weather.update(dt, _still, this.stage.physics.data.zones, s, this.litCars);
+    return this.weather.dark;
   }
 
   /** Where the front car of the grid stands. */
@@ -1330,7 +1356,7 @@ export class RaceSession {
     this.ensureSound();
     this.carSound?.update(v, !this.paused, this.slip.show, this.slip.punch);
     this.ambience();
-    this.drawWeather(dt * scale);
+    if (!this.film) this.drawWeather(dt * scale); // the film does it once its camera stands
     if (this.ghostCar) {
       const lap = this.opts.ghost === 'lap';
       const t = this.race.phase === 'countdown' ? 0 : lap ? (this.race.ticks - this.lapStartTicks + alpha) * STEP * 1000 : (this.sinceGo + alpha) * STEP * 1000;
