@@ -48,7 +48,11 @@
 .home-reward > small { align-self: end; } .home-reward > b { align-self: start; margin-top: 0.12em; white-space: nowrap; }
 .home-reward .what { grid-column: 3; grid-row: 1 / 3; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.15em; } .home-reward .what .ic { width: calc(2.6 * var(--u)); height: calc(2.6 * var(--u)); } .home-reward .what small { font-size: max(9px, calc(0.78 * var(--u) * var(--s))); color: #ffd9a0; white-space: nowrap; }
 
-.home-top { position: absolute; right: max(calc(1.4 * var(--u)), env(safe-area-inset-right)); top: max(calc(0.9 * var(--u)), env(safe-area-inset-top)); display: grid; grid-template-columns: auto auto; gap: calc(0.8 * var(--u)) calc(1.3 * var(--u)); justify-items: end; align-items: start; }
+.home-top { position: absolute; right: max(calc(1.4 * var(--u)), env(safe-area-inset-right)); top: max(calc(0.9 * var(--u)), env(safe-area-inset-top)); display: grid; grid-template-columns: auto auto auto; gap: calc(0.8 * var(--u)) calc(1.3 * var(--u)); justify-items: end; align-items: start; }
+.home .gd-btn.home-driver { position: relative; width: calc(21 * var(--u)); height: 100%; display: grid; grid-template-columns: calc(7 * var(--u)) 1fr; }
+.home-driver .face { height: 100%; overflow: hidden; background: #6a3a1a; border-right: var(--edge) solid var(--amber); box-sizing: border-box; } .home-driver .face svg { display: block; width: 100%; margin-top: -3%; }
+.home-driver .txt { min-width: 0; padding: 0 calc(0.9 * var(--u)); display: flex; flex-direction: column; justify-content: center; gap: calc(0.35 * var(--u)); } .home-driver b { font-size: max(11px, calc(1.24 * var(--u) * var(--s))); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .home-driver .txt span { font-size: max(9px, calc(0.86 * var(--u) * var(--s))); letter-spacing: 0.1em; color: #d9c8ff; }
+.home-driver em { position: absolute; right: calc(-0.5 * var(--u)); top: calc(-0.6 * var(--u)); font-style: normal; font-size: max(9px, calc(0.85 * var(--u))); background: var(--amber); color: #1a0c3a; padding: 0.3em 0.7em; }
 .home .gd-btn.home-career { width: calc(27.6 * var(--u)); padding: calc(0.6 * var(--u)) calc(1.4 * var(--u)) calc(0.75 * var(--u)); display: grid; grid-template-columns: auto 1fr; column-gap: calc(0.7 * var(--u)); row-gap: calc(0.18 * var(--u)); }
 .home-career > .ic { grid-row: 1 / 3; width: calc(2.2 * var(--u)); height: calc(2.2 * var(--u)); align-self: center; color: #ffc64a; margin-left: calc(-0.4 * var(--u)); }
 .home-career .bar { grid-column: 1 / 3; height: max(8px, calc(1.15 * var(--u))); background: #07030f; border: 1px solid #ffa63d88; margin: calc(0.25 * var(--u)) 0; } .home-career .bar i { display: block; height: 100%; background: linear-gradient(180deg, #ffe45c, #ffc021 60%, #f5a514); }
@@ -81,8 +85,8 @@
 .home .gd-btn.go .ic:first-child { transform-origin: 12% 90%; } .home .gd-btn.go:hover .ic:first-child { animation: flagWave 0.5s ease-in-out infinite alternate; }
 @keyframes flagWave { from { transform: rotate(-7deg); } to { transform: rotate(7deg) skewY(-4deg); } }
 
-/* Achievement notes fit between the name and the Career panel */
-body:has(.gd-screen.home) .gd-ach { left: 45.5%; }
+/* Achievement notes fit under the driver and the Career panel */
+body:has(.gd-screen.home) .gd-ach { left: 45.5%; top: 17vh; }
 
 /* Coming in; between screens */
 @keyframes homeLeft { from { transform: translateX(-60px); opacity: 0; } } @keyframes homeRight { from { transform: translateX(60px); opacity: 0; } } @keyframes homeDown { from { transform: translateY(-34px); opacity: 0; } } @keyframes homeUp { from { transform: translateY(40px); opacity: 0; } } @keyframes pageIn { from { opacity: 0; transform: translateY(10px); } }
@@ -102,6 +106,7 @@ body:has(.gd-screen.home) .gd-ach { left: 45.5%; }
   .home .gd-btn.home-reward { margin-left: 0; width: 100%; min-height: 44px; padding: 3px 9px; column-gap: 9px; } .home-reward > .ic { width: 30px; height: 30px; } .home-reward .what .ic { width: 20px; height: 20px; }
   .home-top { right: max(12px, env(safe-area-inset-right)); top: max(8px, env(safe-area-inset-top)); gap: 8px; }
   .home .gd-btn.home-career { width: 226px; padding: 5px 9px 6px; column-gap: 7px; } .home-career > .ic { width: 22px; height: 22px; margin: 0; } .home-career > small { display: none; } .home-career > b { align-self: center; } .home-career > .ic { grid-row: 1; } .home-career > span { font-size: 10px; } .home-career .bar { height: 7px; margin: 2px 0; }
+  .home .gd-btn.home-driver { width: 156px; grid-template-columns: 50px 1fr; } .home-driver small { display: none; } .home-driver .txt { padding: 0 6px 0 8px; gap: 4px; } .home-driver b { font-size: 11.5px; letter-spacing: 0; } .home-driver em { top: -5px; font-size: 8.5px; padding: 2px 5px; }
   .home .wallet { padding: 7px 10px; font-size: 15px; }
   .home .gd-btn.home-today { left: auto; right: max(12px, env(safe-area-inset-right)); bottom: auto; top: calc(max(8px, env(safe-area-inset-top)) + 64px); min-height: 40px; padding: 4px 9px; display: flex; align-items: center; gap: 8px; font-size: 11px; } .home-today .crate { width: 28px; } .home-today em { right: -4px; top: -7px; }
   .home-race { right: max(16px, env(safe-area-inset-right)); bottom: max(10px, env(safe-area-inset-bottom)); width: min(calc(100vw - clamp(252px, 37vw, 320px) - 52px), 430px); height: 116px; grid-template-columns: 34% 1fr; grid-template-rows: 1fr 46px; column-gap: 12px; padding: 7px 14px 8px 13px; }
@@ -110,7 +115,7 @@ body:has(.gd-screen.home) .gd-ach { left: 45.5%; }
   .home .gd-btn.go { font-size: 17px; gap: 9px; } .home .gd-btn.go .ic { width: 26px; height: 26px; } .home .gd-btn.go .arrow { width: 16px; height: 16px; }
 }
 @media (max-height: 350px) { .home-race .txt small { display: none; } .gd-screen .home-logo { height: 40px; } .home-nav { gap: 5px; } .home .gd-btn.nav { height: 41px; } .home .gd-btn.nav.first { height: 43px; } .home .gd-btn.home-reward { min-height: 36px; } .home-race { height: 104px; } }
-@media (max-width: 700px) { .home .gd-btn.home-career { width: 196px; padding: 5px 7px; } .home-career > .ic { width: 15px; height: 15px; } .home-career > b { font-size: 11.5px; } .home-career > span { font-size: 9.5px; letter-spacing: 0; white-space: nowrap; } .home .wallet { padding: 6px 8px; font-size: 14px; } .home-top { gap: 6px; } }
+@media (max-width: 700px) { .home .gd-btn.home-driver { width: 132px; grid-template-columns: 42px 1fr; } .home-driver .txt { padding: 0 4px 0 6px; } .home-driver b { font-size: 10px; } .home .gd-btn.home-career { width: 196px; padding: 5px 7px; } .home-career > .ic { width: 15px; height: 15px; } .home-career > b { font-size: 11.5px; } .home-career > span { font-size: 9.5px; letter-spacing: 0; white-space: nowrap; } .home .wallet { padding: 6px 8px; font-size: 14px; } .home-top { gap: 6px; } }
 @media (max-width: 610px) and (min-aspect-ratio: 1/1) { .home-left { left: max(10px, env(safe-area-inset-left)); width: 236px; } .home .gd-btn.nav { font-size: 11.5px; } .home-race { width: calc(100vw - 236px - 40px); padding: 7px 11px 8px 10px; grid-template-columns: 31% 1fr; } .home-race .line { font-size: 10px; } .home-race .txt b { font-size: 14px; } .home .gd-btn.go { font-size: 14.5px; gap: 7px; } .home .gd-btn.go .ic:first-child { width: 20px; height: 20px; } .home .gd-btn.go .arrow { display: none; } .home-top { right: max(8px, env(safe-area-inset-right)); } }
 
 /* A window higher than it is wide: the car in the middle, everything else above and below it */
@@ -120,6 +125,6 @@ body:has(.gd-screen.home) .gd-ach { left: 45.5%; }
   .gd-screen .home-logo { position: fixed; left: 14px; top: 10px; width: min(44vw, 300px); height: auto; } .home-logo svg { width: 100%; height: auto; }
   .home-nav { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; } .home .gd-btn.nav { width: auto; height: 48px; font-size: 14px; gap: 10px; padding: 0 10px; } .home .gd-btn.nav .ic { width: 24px; height: 24px; } .home .gd-btn.nav.first { grid-column: 1 / 3; height: 56px; font-size: 20px; margin: 0; }
   .home .gd-btn.home-reward { margin: 10px 0 0; width: 100%; min-height: 50px; } 
-  .home .gd-btn.home-today { right: 14px; top: 112px; } .home-top { grid-template-columns: auto; right: 14px; top: 10px; } .home-top > .wallet { grid-row: 1; } .home .gd-btn.home-career { width: 226px; }
+  .home .gd-btn.home-today { right: 14px; top: 140px; } .home-top { grid-template-columns: auto auto; right: 14px; top: 10px; } .home .gd-btn.home-driver { height: 50px; width: 170px; } .home-top > .home-career { grid-row: 2; grid-column: 1 / 3; } .home .gd-btn.home-career { width: 226px; }
   .home-race { left: 22px; right: 22px; bottom: 322px; width: auto; height: 128px; grid-template-rows: 1fr 50px; }
 }

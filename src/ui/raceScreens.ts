@@ -19,6 +19,7 @@ import { performanceClass, performanceRating } from '../game/economy';
 import { upgradeMultipliers } from '../car/upgrades';
 import { isOwned, shopItem } from '../game/shop';
 import type { Screen } from './router';
+import { driverName } from '../people/player';
 import { button, h } from './dom';
 import { MEDAL_LABEL, medalIcon, medalTime, raceStrip } from './medals';
 import * as menus from './menus';
@@ -106,7 +107,7 @@ export function preStage(app: App, plan: DrivePlan): Screen {
       }
       if (plan.duel) {
         const r = RIVALS[plan.duel];
-        h('h3', '', `DUEL: YOU AGAINST ${r.name.toUpperCase()}`, panel);
+        h('h3', '', `DUEL: ${driverName(s.driver)} AGAINST ${r.name.toUpperCase()}`, panel);
         const row = h('div', 'rivals2', '', panel);
         rivalCard(app, row, plan.duel, lineBefore(plan.duel, s.grudges[plan.duel], s.races));
         h('p', 'muted small', `${r.about} Finish first and win ${isOwned(s.shop, r.prize) ? '' : `the ${shopItem(r.prize)?.name ?? ''} livery and `}◆ ${CONFIG.grudge.duelCoins}.`, panel);
@@ -331,7 +332,7 @@ export function finishScreen(app: App, plan: DrivePlan, r: RaceResult, a: Applie
         const order = [...r.rivals].sort((a2, b2) => (a2.finishMs < 0 ? Infinity : a2.finishMs) - (b2.finishMs < 0 ? Infinity : b2.finishMs));
         const you = (): void => {
           const tr0 = h('tr', 'you', '', t);
-          h('td', '', `${place}. YOU`, tr0);
+          h('td', '', `${place}. ${driverName(s.driver)}`, tr0);
           h('td', '', formatTime(r.timeMs), tr0);
         };
         order.forEach((rv, i) => {

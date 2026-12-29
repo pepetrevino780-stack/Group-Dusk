@@ -33,6 +33,11 @@ export async function openShop(app: App, tab: 'featured' | 'catalogue' | 'earned
   const m = await loadChunk(app, () => import('./garage'));
   if (m) app.router.show(m.shop(app, tab));
 }
+/** Name and look of the player's driver. */
+export async function openDriver(app: App): Promise<void> {
+  const m = await loadChunk(app, () => import('./driver'));
+  if (m) app.router.show(m.driverPage(app));
+}
 /** The forced stop where nitro is bought. If the chunk cannot load, nitro is fitted anyway. */
 export async function openNitro(app: App): Promise<void> {
   const m = await loadChunk(app, () => import('./garage'));

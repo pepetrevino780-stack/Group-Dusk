@@ -338,6 +338,11 @@ export const CLAP_ACT: Act = {
   mood: 'smile', loop: 0.3, end: 6,
   keys: [{ t: 0, B: REST }, { t: 0.3, B: CLAP, osc: [['Lo', 11, 2.2], ['Ro', 11, 2.2], ['nod', 3, 1.1]] }, { t: 3.4, B: [10, 74, 26, 60, 4, 0.08], nod: -8, mood: 'grin', osc: [['Lo', 11, 2.5], ['Ro', 11, 2.5]] }, { t: 5.2, B: CLAP, osc: [['Lo', 11, 2.2], ['Ro', 11, 2.2]] }],
 };
+/** Nothing to do but be looked at: the page where the player's driver is put together. */
+export const IDLE_ACT: Act = {
+  mood: 'smile', loop: 0.6, end: 17,
+  keys: [{ t: 0, B: REST }, { t: 0.6, B: REST, nod: -2 }, { t: 4.6, L: HIP, R: REST, shift: 0.025, look: -7, mood: 'proud' }, { t: 8.2, R: THUMB, L: HIP, nod: 4, cock: 4, mood: 'grin' }, { t: 10.4, B: HIP, shift: -0.02, nod: -4, spread: 7 }, { t: 13.8, R: WAVE, L: REST, look: 4, mood: 'grin', osc: [['Rr', 17, 1.9]] }, { t: 16.2, B: REST }],
+};
 /** Just missed it. */
 export const NEAR_ACT: Act = {
   mood: 'flat', loop: 1.8, end: 6.6,

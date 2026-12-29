@@ -2,6 +2,7 @@
 // and the driver on the podium are the same person. Drawn for 40 px as well as for 200 px: big shapes first. Pure.
 import type { Mood, RivalId } from '../game/grudge';
 import { CREAM, IDENTITY, INK, type FigureLook } from './identity';
+import type { Driver } from './player';
 
 const css = (c: number): string => `#${c.toString(16).padStart(6, '0')}`;
 const mix = (c: number, k: number): string => {
@@ -97,6 +98,9 @@ const glasses = (c: string, w: number, h: number, sw: number): string => {
   return `${both(`<path d="M${x + 3} ${y}H${x + w - 3}L${x + w} ${y + 4}V${y + h - 5}L${x + w - 5} ${y + h}H${x + 4}L${x} ${y + h - 5}V${y + 4}Z" fill="#ffffff1c" stroke="${c}" stroke-width="${sw}" stroke-linejoin="round"/>${line(`M${x + w} ${y + 6}L38 ${y + 4}`, c, sw * 0.9)}`)}${line(`M${80 - x} ${y + 6}Q80 ${y + 2} ${80 + x} ${y + 6}`, c, sw)}`;
 };
 
+/** A curl: seven corners round a point. */
+const curl = (x: number, y: number, r: number, fill: string): string => poly([0, 1, 2, 3, 4, 5, 6].map((i) => `${(x + r * Math.sin(i * 0.9 + x)).toFixed(1)} ${(y + r * Math.cos(i * 0.9 + x)).toFixed(1)}`).join('L'), fill);
+
 const ART: Readonly<Record<RivalId, (l: FigureLook, mood: Mood) => string>> = {
   // Dark hair to the shoulders, yellow band with goggles, red streak, plaster
   roxy: (l, m) => {
@@ -138,7 +142,7 @@ ${poly('46 56L44 32L58 14L64 24L76 2L84 16L104 0L106 14L128 8L116 30L118 54L104 
   // White curls, red glasses, lines of a good many years, a lilac scarf over purple
   greta: (l, m) => {
     const [h, d] = [css(l.hair), css(l.hair2)];
-    const c = (x: number, y: number, r: number, fill: string): string => poly([0, 1, 2, 3, 4, 5, 6].map((i) => `${(x + r * Math.sin(i * 0.9 + x)).toFixed(1)} ${(y + r * Math.cos(i * 0.9 + x)).toFixed(1)}`).join('L'), fill);
+    const c = curl;
     const s = css(l.suit.third);
     return `${back('#3e1a4c', '#5c2358')}${[[34, 60, 20], [32, 88, 19], [40, 112, 15], [54, 30, 21]].map(([x = 0, y = 0, r = 0]) => c(x, y, r, h)).join('')}${[[126, 60, 20], [128, 88, 19], [120, 112, 15], [106, 30, 21]].map(([x = 0, y = 0, r = 0]) => c(x, y, r, d)).join('')}${suit(l, '')}${head(l, m)}
 ${c(80, 22, 21, h)}${[[46, 46, 14], [58, 36, 14], [70, 42, 12]].map(([x = 0, y = 0, r = 0]) => c(x, y, r, '#fffaf2')).join('')}${[[86, 42, 12], [101, 37, 14], [114, 46, 14]].map(([x = 0, y = 0, r = 0]) => c(x, y, r, h)).join('')}
@@ -150,4 +154,68 @@ ${poly('48 128L80 148L112 128L120 146L82 168L40 146', s)}${poly('80 148L112 128L
 /** Our own flat drawing of a rival. */
 export function portrait(id: RivalId, mood: Mood): string {
   return `<svg viewBox="0 0 160 180" aria-hidden="true">${ART[id](IDENTITY[id], mood)}</svg>`;
+}
+
+// ---------------------------------------------------------------- your own driver
+
+type Layer = (l: FigureLook) => { behind?: string; front: string };
+const OWN: Readonly<Record<Driver['head'], Layer>> = {
+  short: (l) => {
+    const [h, d] = [css(l.hair), css(l.hair2)];
+    return { front: `${poly('43 78L37 50L44 28L58 14L70 18L82 6L92 14L108 10L112 22L122 30L124 52L117 78L113 58L106 46L92 52L84 42L72 52L62 44L50 56', h)}${poly('58 14L70 18L82 6L92 14L108 10L112 22L104 40L92 52L84 42L90 26L76 30', d)}${poly('43 78L37 50L44 28L50 40L50 56', mix(l.hair, 0.8))}` };
+  },
+  long: (l) => {
+    const [h, d] = [css(l.hair), css(l.hair2)];
+    return {
+      behind: `${poly('104 26L134 38L148 76L142 128L128 158L124 116L116 70', d)}${poly('134 38L148 76L142 128L128 158L132 96', mix(l.hair2, 0.8))}`,
+      front: `${poly('42 80L36 48L46 24L68 10H96L116 26L124 50L118 80L112 58L98 36L74 34L54 48L48 60', h)}${poly('68 10H96L116 26L124 50L118 80L112 58L98 36L74 34', d)}${poly('114 28L128 30L130 42L118 44', css(l.suit.main))}`,
+    };
+  },
+  loose: (l) => {
+    const [h, d] = [css(l.hair), css(l.hair2)];
+    return {
+      behind: `${poly('40 40L26 96L30 146L44 158L60 150L60 60', mix(l.hair, 0.82))}${poly('120 40L134 96L130 146L116 158L100 150L100 60', mix(l.hair, 0.7))}`,
+      front: `${poly('94 30L70 40L50 60L44 100L46 140L34 128L33 84L38 44L52 20L76 9L104 12L120 28L127 52L127 96L122 132L115 104L112 66L106 46', h)}${poly('94 30L70 40L50 60L46 80L44 58L58 34L80 20', d)}${poly('94 30L104 12L120 28L127 52L127 96L122 132L115 104L112 66L106 46', mix(l.hair, 0.86))}`,
+    };
+  },
+  bun: (l) => {
+    const [h, d] = [css(l.hair), css(l.hair2)];
+    return { behind: `${curl(80, 12, 19, h)}${curl(86, 9, 12, d)}`, front: `${poly('42 74L37 50L46 32L64 22H96L114 32L123 50L118 74L112 54L98 40L80 36L62 40L48 54', h)}${poly('64 22H96L114 32L123 50L118 74L112 54L98 40L80 36', d)}${poly('62 20H98L100 28H60', css(l.suit.main))}` };
+  },
+  curls: (l) => {
+    const [h, d] = [css(l.hair), css(l.hair2)];
+    const put = (list: ReadonlyArray<readonly [number, number, number]>, a: string, b: string): string => list.map(([x, y, r], i) => curl(x, y, r, i % 2 ? b : a)).join('');
+    return { behind: put([[34, 62, 17], [126, 62, 17], [38, 38, 18], [122, 38, 18], [58, 20, 19], [102, 20, 19], [80, 14, 20]], mix(l.hair, 0.82), h), front: put([[42, 46, 13], [118, 46, 13], [54, 32, 14], [106, 32, 14], [70, 26, 14], [90, 26, 14], [80, 38, 11], [62, 44, 10], [98, 44, 10]], h, d) };
+  },
+  buzz: (l) => ({ front: `${poly('43 66L42 44L54 28L72 21H88L106 28L118 44L117 66L112 50L98 42H62L48 50', css(l.hair))}${poly('88 21L106 28L118 44L117 66L112 50L98 42H84', mix(l.hair, 0.82))}` }),
+  beard: (l) => {
+    const [h, d] = [css(l.hair), css(l.hair2)];
+    const hole = 'M62 112L72 108H88L98 112L96 126L86 131H74L64 126Z';
+    return { front: `${poly('43 72L40 46L52 26L76 16L104 22L120 44L117 72L112 54L100 42L74 38L56 46L49 56', h)}${poly('52 26L76 16L104 22L120 44L117 72L112 54L100 42L74 38L88 26', d)}
+<path d="M43 84L47 112L58 136L70 146H90L102 136L113 112L117 84L110 102L98 106L80 102L62 106L50 102Z${hole}" fill="${h}" fill-rule="evenodd"/>${poly('117 84L113 112L102 136L90 146H80V131H86L96 126L98 112V106L110 102', mix(l.hair, 0.82))}` };
+  },
+  cap: (l) => {
+    const { main, second } = l.suit;
+    return { front: `${poly('43 60L41 86L48 74L50 60', css(l.hair))}${poly('117 60L119 86L112 74L110 60', mix(l.hair, 0.8))}${poly('38 54L41 30L56 13L80 7L104 13L119 30L122 54', css(main))}${poly('80 7L104 13L119 30L122 54H92', mix(main, 0.84))}${poly('62 46L64 22L80 16L96 22L98 46', css(CREAM))}${poly('72 40L80 24L88 40', css(second))}${poly('38 50Q80 38 122 50L132 64Q80 48 28 64', css(second))}${poly('28 64Q80 48 132 64L128 67Q80 53 32 67', mix(second, 0.6))}` };
+  },
+  helmet: (l) => {
+    const { main, second, third } = l.suit;
+    const hole = 'M40 66L46 58H114L120 66V92L112 104H48L40 92Z';
+    return { front: `<path d="M30 70L34 40L50 18L80 8L110 18L126 40L130 70L128 112L116 138L98 148H62L44 138L32 112Z${hole}" fill="${css(main)}" fill-rule="evenodd"/><path d="M80 8L110 18L126 40L130 70L128 112L116 138L98 148H80V104H112L120 92V66L114 58H80Z" fill="${mix(main, 0.84)}"/>
+${poly('70 9L80 8L90 9L94 36H66', css(second))}${poly('32 104L48 110H112L128 104L126 116L112 122H48L34 116', css(third))}${poly('66 124H94L92 131H68', css(INK))}
+${poly('36 56L42 34H118L124 56L114 50H46', '#3a2a66')}${poly('50 38H74L68 48H47', '#ffffff40')}<path d="${hole}" fill="none" stroke="${css(INK)}" stroke-width="4" stroke-linejoin="round"/>` };
+  },
+};
+const extra = (l: FigureLook): string => {
+  if (l.extra === 'glasses') return glasses(css(INK), 29, 22, 4);
+  if (l.extra === 'shades') return `${both(`${poly('5 71H34L36 75V87L30 92H9L4 87', '#2a1c44')}${poly('12 72L20 72L14 90H9', '#6a4a9a')}${line('M36 75L38 74', css(INK), 4)}`)}${line('M75 75Q80 72 85 75', css(INK), 4)}`;
+  if (l.extra === 'headphones') return `${line('M37 78Q30 16 80 16Q130 16 123 78', css(INK), 8)}${line('M47 32Q62 16 80 16Q98 16 113 32', css(l.suit.third), 4)}<rect x="22" y="66" width="19" height="35" rx="7" fill="${css(INK)}"/><rect x="19" y="69" width="16" height="29" rx="6" fill="${css(l.suit.third)}"/><rect x="119" y="66" width="19" height="35" rx="7" fill="${css(INK)}"/><rect x="125" y="69" width="16" height="29" rx="6" fill="${mix(l.suit.third, 0.82)}"/>`;
+  return '';
+};
+
+/** The player's driver, drawn like the rivals. */
+export function driverPortrait(l: FigureLook, mood: Mood = 'respect'): string {
+  const own = OWN[l.head as Driver['head']] ?? OWN.short;
+  const { behind = '', front } = own(l);
+  return `<svg viewBox="0 0 160 180" aria-hidden="true">${back('#6a3a1a', '#a8642a')}${behind}${suit(l, 'OKTRA')}${head(l, mood)}${front}${extra(l)}</svg>`;
 }

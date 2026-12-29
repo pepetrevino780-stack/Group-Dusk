@@ -123,7 +123,7 @@ export class RaceIntro {
       secret: plan.difficulty === 'hard' && plan.mode === 'career' && !s.career.claimed.includes(LEGEND_REWARD) ? SECRET_HINT : null,
       rivals,
       rivalsTitle: plan.duel ? 'ONE AGAINST ONE' : 'WATCH OUT FOR',
-      car: { name: app.carName(plan.setup.carId), tag: drive, number: look.raceNumber, color: look.primary, shot: live ? null : carShot(app.rc.renderer, plan.setup.carId, look, biome, app.mobile ? 512 : 896, app.mobile ? 256 : 448, true) },
+      car: { who: app.save.data.driver.name.toUpperCase(), name: app.carName(plan.setup.carId), tag: drive, number: look.raceNumber, color: look.primary, shot: live ? null : carShot(app.rc.renderer, plan.setup.carId, look, biome, app.mobile ? 512 : 896, app.mobile ? 256 : 448, true) },
       colors: { top: hex(sky.top), mid: hex(sky.mid), horizon: hex(sky.horizon), sun: hex(sky.sun), ground: hex(sky.ground) },
       touch: app.mobile,
       calm: st.reduceMotion,

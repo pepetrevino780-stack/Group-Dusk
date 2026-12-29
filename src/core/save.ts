@@ -8,6 +8,7 @@ import { CONFIG } from '../config';
 import { defaultLook, defaultSetup } from '../car/setup';
 import { defaultSettings, type Settings } from '../game/settings';
 import { LEGEND_REWARD, cleanCareer, newCareer, type CareerState } from '../game/career';
+import { cleanDriver, newDriver, type Driver } from '../people/player';
 import { newRally, type CarDamageSnapshot, type DailyRallyState, type PartSnapshot } from '../game/daily';
 import { ALL_CARS, CAMERA_MODES, DAMAGE_PARTS, MEDALS, SECRET_CAR, SURFACES, type CarId, type CarLook, type CarSetup, type DamagePart, type Medal, type UpgradeLevels } from '../types';
 
@@ -50,6 +51,8 @@ export interface SaveData {
   grudges: Grudges;
   /** Stages whose hidden find was collected. */
   eggs: string[];
+  /** The player's own driver: name and look. */
+  driver: Driver;
   /** Stage layouts these times were set on; times from smaller tracks are dropped. */
   layoutV: number;
 }
@@ -89,6 +92,7 @@ export function defaultSave(isMobile = false, lowEnd = false): SaveData {
     career: newCareer(),
     grudges: newGrudges(),
     eggs: [],
+    driver: newDriver(),
     layoutV: LAYOUT_VERSION,
   };
 }
@@ -313,6 +317,7 @@ export function migrate(raw: unknown, isMobile = false, lowEnd = false): SaveDat
     career,
     grudges: migrateGrudges(o.grudges),
     eggs: strArray(o.eggs, 32).slice(0, 64),
+    driver: cleanDriver(o.driver),
     layoutV: LAYOUT_VERSION,
     // Older saves have no counter: every stage with a time is one race.
     races: int(o.races, Object.keys(record(o.bestMs, posNum)).length, 0, Number.MAX_SAFE_INTEGER),

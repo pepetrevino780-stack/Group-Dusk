@@ -1274,3 +1274,15 @@ Looks, camera and sound only: the tow (`CONFIG.draft`, `mods.draft`) and the boo
 - The pick survives a rebuilt page (`picked`), and is dropped when something owned is fitted (`unpick`, `clear`).
 - `onWalk` (dom.ts) instead of `focus`: previews follow keys and gamepad, but a press changes nothing before its click, otherwise the list moves under the finger.
 - Banner on these pages: a flat strip at the top right, never next to BUY. Small landscape phones keep the list to half the width, narrow windows show the car under the list (`garage.tall`).
+
+## The player's driver (29 Dec; requested by the owner)
+- `people/player.ts`: `Driver` (name, head, extra, build, suit cut; places in the lists `SKINS`, `HAIRS`, `EYES`, `SUITS`: new
+  entries go at the end), `cleanName` / `cleanDriver` for the save (`save.driver`; older saves get the helmet they always had),
+  `playerLook` = what figure and portrait are built from, in the colours of the car unless others were picked (-1 = the car's).
+- Everything is free. Names stay on the device: 12 characters, no filter. Online play will need one.
+- Heads for you: the generic ones plus `loose`; `extra` (glasses, shades, headphones) goes over the hair, not under a helmet.
+  `driverPortrait` draws all of them in the style of the rivals.
+- `ui/driver.ts` + `driver.css` + `driverScene.ts` (own chunk, shares the figure with the podium): FACE looks at the head, SUIT at
+  the whole driver (`IDLE_ACT`). Opened by the card with your face in the main menu; NEW until it was opened once.
+- The name stands on the podium, in the results, on duel cards and on the loading screen; without one the game says YOU.
+- The small driver inside the car is part of the car model and still wears the car's second colour.

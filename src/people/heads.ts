@@ -73,6 +73,7 @@ export function buildHead(s: Sculpt, l: FigureLook): void {
   if (l.head === 'helmet') helmet(s, l);
   features(s, l, f, list);
   if (l.head !== 'helmet') hair(s, l, f, list);
+  if (l.extra) wear(s, l, f, list);
 }
 
 /** Nose, eyes, brows, mouths. */
@@ -316,6 +317,21 @@ function hair(s: Sculpt, l: FigureLook, f: THREE.Matrix4, list: readonly Slice[]
       s.on([B.head, 1], f);
       break;
     }
+    case 'loose': {
+      // Down to the shoulders, parted on one side
+      cap(s, list, h, { grow: 0.014, low: 0.05, line: 0.238 });
+      s.lock([0.06, 0.27, 0.056], [0.0, 0.304, 0.1], [-0.114, 0.196, 0.058], [0.028, 0.034, 0.008], h2, 0.55, [0, 1, 0.4]);
+      s.lock([0.062, 0.272, 0.05], [0.1, 0.274, 0.082], [0.122, 0.186, 0.05], [0.022, 0.026, 0.006], h, 0.55, [0, 1, 0.4]);
+      pair((k) => {
+        s.lock([k * 0.112, 0.228, 0.03], [k * 0.142, 0.12, 0.044], [k * 0.116, -0.04, 0.05], [0.032, 0.036, 0.01], h2, 0.5, [0, 0, 1], 4);
+        s.lock([k * 0.114, 0.224, -0.02], [k * 0.156, 0.09, -0.016], [k * 0.136, -0.066, 0.0], [0.038, 0.044, 0.012], h, 0.5, [0, 0, 1], 4);
+        s.lock([k * 0.088, 0.2, -0.075], [k * 0.128, 0.08, -0.09], [k * 0.104, -0.08, -0.07], [0.046, 0.048, 0.012], shade(h, 0.88), 0.6, [k * 0.6, 0, 1], 4);
+      });
+      s.on([B.sway, 1], f);
+      s.lock([0, 0.21, -0.1], [0.008, 0.08, -0.148], [0, -0.09, -0.11], [0.07, 0.074, 0.02], h, 0.55, [1, 0, 0], 4);
+      s.on([B.head, 1], f);
+      break;
+    }
     case 'curls':
       cap(s, list, h, { grow: 0.014, low: 0.09, line: 0.245 });
       for (let i = 0; i < 26; i++) {
@@ -359,6 +375,14 @@ function hair(s: Sculpt, l: FigureLook, f: THREE.Matrix4, list: readonly Slice[]
   }
 }
 
+/** What a driver of your own wears over the hair. */
+function wear(s: Sculpt, l: FigureLook, f: THREE.Matrix4, list: readonly Slice[]): void {
+  s.on([B.head, 1], f);
+  if (l.extra === 'glasses') glasses(s, list, INK, 0.0265, 0.0205, 1);
+  if (l.extra === 'shades') glasses(s, list, INK, 0.029, 0.0205, 1.1, 0x2a1c44);
+  if (l.extra === 'headphones') headphones(s, l, l.suit.third);
+}
+
 /** A band round the head. */
 function band(s: Sculpt, list: readonly Slice[], y0: number, y1: number, color: number, grow: number): void {
   const at = (y: number, g: number): P3[] => {
@@ -382,7 +406,7 @@ function goggles(s: Sculpt, y: number, z: number, frame: number, lens: number, s
   s.box(0.016, 0.014, 0.018, [0, y - 0.004, z], frame);
 }
 
-function glasses(s: Sculpt, list: readonly Slice[], color: number, w: number, h: number, bold: number): void {
+function glasses(s: Sculpt, list: readonly Slice[], color: number, w: number, h: number, bold: number, lens?: number): void {
   s.of(SHINE);
   const r = 0.0036 * bold;
   for (const k of [1, -1]) {
@@ -394,6 +418,26 @@ function glasses(s: Sculpt, list: readonly Slice[], color: number, w: number, h:
     s.bar(pts, r, color, 1.15);
     const X = k * (0.0435 + w);
     s.bar([[X, EYE_Y + h * 0.5, z(X)], [k * 0.112, EYE_Y + h * 0.55, 0.05], [k * 0.118, EYE_Y + 0.004, -0.012]], r * 0.9, color);
+  }
+  if (lens !== undefined) {
+    // Dark glass in both frames, with a light on each
+    for (const k of [1, -1]) {
+      const at = (x: number, y: number, up: number): P3 => {
+        const X = k * 0.0435 + x * w * k;
+        return [X, EYE_Y + y * h, 0.112 - Math.abs(X) * 0.13 + up];
+      };
+      const fan = (q: ReadonlyArray<readonly [number, number]>, c: number, up: number): void => {
+        for (let i = 1; i + 1 < q.length; i++) {
+          const [a, b, d] = [q[0], q[i], q[i + 1]];
+          if (!a || !b || !d) continue;
+          const [A, B1, D] = [at(a[0], a[1], up), at(b[0], b[1], up), at(d[0], d[1], up)];
+          if (k > 0) s.tri(A, B1, D, c);
+          else s.tri(A, D, B1, c);
+        }
+      };
+      fan([[-1, -0.55], [-0.6, -1], [0.6, -1], [1, -0.5], [1, 0.55], [0.7, 1], [-0.7, 1], [-1, 0.6]], lens, 0.0004);
+      fan([[-0.5 * k - 0.1, 0.7], [-0.5 * k - 0.3, -0.3], [-0.5 * k - 0.08, -0.3], [-0.5 * k + 0.12, 0.7]], shade(lens, 2.6), 0.0009);
+    }
   }
   s.bar([[-0.0435 + w, EYE_Y + 0.006, 0.112], [0, EYE_Y + 0.011, 0.1155], [0.0435 - w, EYE_Y + 0.006, 0.112]], r * 0.95, color);
   void list;

@@ -43,7 +43,7 @@ export class PodiumShow {
     this.onDone = onDone;
     const look = plan.setup.look;
     const list: Racer[] = [
-      { name: 'You', you: true, carId: plan.setup.carId, primary: look.primary, secondary: look.secondary, number: look.raceNumber, timeMs: r.timeMs, u: Infinity },
+      { name: app.save.data.driver.name || 'YOU', you: true, driver: app.save.data.driver, carId: plan.setup.carId, primary: look.primary, secondary: look.secondary, number: look.raceNumber, timeMs: r.timeMs, u: Infinity },
       ...r.rivals.map((v): Racer => ({ name: v.name, you: false, ...(v.id ? { id: v.id } : {}), carId: v.carId, primary: v.primary, secondary: v.secondary, number: v.number, timeMs: v.finishMs, u: v.u })),
     ];
     const cast = castOf(list, (id) => RIVALS[id].color);
@@ -119,7 +119,7 @@ export class PodiumShow {
     c.style.setProperty('--c', m.color);
     h('i', '', nth(m.place), c);
     const t = h('div', '', '', c);
-    h('b', '', m.racer.you ? 'YOU' : m.racer.name, t);
+    h('b', '', m.racer.name, t);
     const first = this.top[0]?.racer.timeMs ?? -1;
     const time = m.racer.timeMs < 0 ? '' : m.place === 1 ? formatTime(m.racer.timeMs) : `+${((m.racer.timeMs - first) / 1000).toFixed(2)} s`;
     h('span', '', [m.racer.id ? RIVALS[m.racer.id].nick : this.app.carName(m.racer.carId).toUpperCase(), time].filter(Boolean).join('  ·  '), t);

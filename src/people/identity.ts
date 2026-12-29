@@ -3,7 +3,9 @@
 // A new rival = one entry here, a head in heads.ts, a face in portraits.ts and three acts in podium/acts.ts. Pure data.
 import type { RivalId } from '../game/grudge';
 
-export type HeadKind = RivalId | 'helmet' | 'short' | 'bun' | 'beard' | 'cap' | 'long' | 'curls' | 'buzz';
+export type HeadKind = RivalId | 'helmet' | 'short' | 'bun' | 'beard' | 'cap' | 'long' | 'loose' | 'curls' | 'buzz';
+/** Worn on top of the hair. */
+export type Extra = 'glasses' | 'shades' | 'headphones';
 /** Cut of the race suit. */
 export type SuitCut = 'yoke' | 'centre' | 'hood' | 'split' | 'sash' | 'arrow' | 'bands' | 'vest';
 
@@ -53,6 +55,7 @@ export interface FigureLook {
   face: Face;
   suit: Suit;
   shape: Shape;
+  extra?: Extra;
   /** Start number on chest and back. */
   number?: number;
   /** Words on the chest and the leg: the game's own made-up sponsors. */
