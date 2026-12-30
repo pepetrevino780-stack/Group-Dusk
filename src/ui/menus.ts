@@ -212,7 +212,7 @@ export function daily(app: App): Screen {
       // Daily Rally
       const ral = h('div', 'gd-panel sub', '', cards);
       h('h3', '', 'DAILY RALLY', ral);
-      h('p', 'muted', `${CONFIG.daily.rallyStages} stages, damage carries over. ${CONFIG.daily.freeRepairs} free repair, a 2nd with an ad.`, ral);
+      h('p', 'muted', `${CONFIG.daily.rallyStages} stages, damage carries over. ${CONFIG.daily.freeRepairs} free repair${app.adsOn ? ', a 2nd with an ad' : ''}.`, ral);
       const r = s.dailyRally && s.dailyRally.day === day ? s.dailyRally : null;
       const rbest = s.daily.bestMs[dailyRallyBestKey(day)];
       if (r && rallyFinished(r)) {
@@ -406,7 +406,11 @@ export function settings(app: App, onBack: () => void, modal: boolean): Screen {
       choice(ctl, 'CAMERA', ['chase', 'incar', 'bumper'] as const, () => st.camera, (v) => (st.camera = v));
       // Graphics
       const gfx = section('GRAPHICS');
-      choice(gfx, 'QUALITY', ['low', 'high'] as const, () => st.quality, (v) => (st.quality = v));
+      choice(gfx, 'QUALITY', ['auto', 'low', 'high'] as const, () => (st.autoQuality ? 'auto' : st.quality), (v) => {
+        st.autoQuality = v === 'auto';
+        st.pixels = 0;
+        st.quality = v === 'auto' ? app.firstQuality : v;
+      });
       h('span', 'small', 'Anti-aliasing and tree density change on the next stage load / reload.', gfx);
       // Audio
       const aud = section('AUDIO');

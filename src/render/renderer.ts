@@ -19,8 +19,8 @@ export interface RenderContext {
   hemi: THREE.HemisphereLight;
   quality: QualityPreset;
   /** Live part of a quality preset: pixel ratio, shadow map size, view distance + fog. (Anti-
-   *  aliasing needs a new context: reload; tree density / shadows: next stage load.) */
-  setQuality(q: QualityPreset): void;
+   *  aliasing needs a new context: reload; tree density / shadows: next stage load.) `pixels`: other pixel ratio. */
+  setQuality(q: QualityPreset, pixels?: number): void;
   /** Biome sky + lights; night 0..1 darkens toward the finale's night sky; weather hangs over it. */
   /** `own`: colours of a map that differ from its land's. */
   setBiome(b: Biome, night?: number, weather?: WeatherId, own?: Partial<SkyColors>): void;
@@ -133,11 +133,12 @@ export function createRenderContext(container: HTMLElement, quality: QualityPres
     hemi,
     head,
     quality,
-    setQuality(name) {
+    setQuality(name, pixels = 0) {
       const qq = CONFIG.quality[name];
       ctx.quality = name;
       setCarPaintQuality(name === 'high');
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, qq.pixelRatioCap));
+      const ratio = Math.min(window.devicePixelRatio || 1, pixels || qq.pixelRatioCap);
+      if (ratio !== renderer.getPixelRatio()) renderer.setPixelRatio(ratio);
       const sm = sun.shadow;
       if (sm.mapSize.x !== qq.shadowMap) {
         sm.mapSize.set(qq.shadowMap, qq.shadowMap);

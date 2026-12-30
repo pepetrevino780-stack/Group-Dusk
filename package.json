@@ -1,7 +1,7 @@
 {
   "name": "group-dusk",
   "private": true,
-  "version": "0.1.0",
+  "version": "1.0.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -13,6 +13,7 @@
     "check": "node scripts/check.mjs",
     "assets": "node scripts/assets.mjs",
     "size": "node scripts/size.mjs",
+    "pack": "node scripts/pack.mjs",
     "probe": "vitest run --config vitest.probe.config.ts --reporter=verbose"
   },
   "devDependencies": {

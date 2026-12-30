@@ -79,7 +79,8 @@ export class AudioEngine {
       void this.samples.load('world');
       this.applyMasterGain();
     }
-    if (this.ctx.state === 'suspended') void this.ctx.resume().catch(() => {});
+    // iOS calls it 'interrupted' after a phone call or a switch to another app
+    if (this.ctx.state !== 'running' && this.ctx.state !== 'closed') void this.ctx.resume().catch(() => {});
   }
 
   /** Stereo echo off trees and rock: a few early slaps, then a soft tail. */

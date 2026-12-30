@@ -27,13 +27,14 @@ export interface TutorialStep {
 
 const TU = CONFIG.tutorial;
 
-export function tutorialSteps(notes: readonly PaceNote[], jumps: readonly number[], barrierFrom: number | null): TutorialStep[] {
+/** `touch`: a phone, where the car keeps its foot down by itself. */
+export function tutorialSteps(notes: readonly PaceNote[], jumps: readonly number[], barrierFrom: number | null, touch = false): TutorialStep[] {
   // Step 3 explains the first real pace note after the steering bend (spec: "4 = medium bend").
   const firstNote = notes.find((n) => n.dir !== 'S' && n.distanceM > TU.steerAtM + TU.cornerPassM);
   const hairpin = notes.find((n) => n.dir !== 'S' && n.severity <= 2);
   const jump = jumps[0];
-  const steps: TutorialStep[] = [{ id: 1, text: 'Hold W / ▲ / GAS to drive', at: 0, passAt: Infinity }];
-  steps.push({ id: 2, text: 'Steer with A D / ◀ ▶', at: TU.steerAtM, passAt: Infinity });
+  const steps: TutorialStep[] = [{ id: 1, text: touch ? 'The car drives by itself: you steer' : 'Hold ▲ or W to drive', at: 0, passAt: Infinity }];
+  steps.push({ id: 2, text: touch ? 'Steer with ◀ ▶' : 'Steer with ◀ ▶ or A D', at: TU.steerAtM, passAt: Infinity });
   if (firstNote) {
     steps.push({ id: 3, text: `This is a pace note: ${firstNote.severity} = ${severityWord(firstNote.severity)} bend`, at: firstNote.distanceM - TU.noteLeadM, passAt: firstNote.distanceM + TU.cornerPassM });
   }
@@ -41,7 +42,7 @@ export function tutorialSteps(notes: readonly PaceNote[], jumps: readonly number
   // No tight bend here (the tracks are built for full speed): show that the gas can stay down
   const last = notes.filter((n) => n.dir !== 'S' && n.distanceM > (jump ?? 0) + TU.jumpPassM + TU.hairpinLeadM)[0];
   if (!hairpin && last) steps.push({ id: 5, text: 'Keep the gas down: this bend goes flat out', at: last.distanceM - TU.hairpinLeadM, passAt: last.distanceM + TU.cornerPassM });
-  if (hairpin) steps.push({ id: 5, text: 'Tap SPACE / HANDBRAKE to slide round', at: hairpin.distanceM - TU.hairpinLeadM, passAt: hairpin.distanceM + TU.cornerPassM });
+  if (hairpin) steps.push({ id: 5, text: touch ? 'Tap HANDBRAKE to slide round' : 'Tap SPACE to slide round', at: hairpin.distanceM - TU.hairpinLeadM, passAt: hairpin.distanceM + TU.cornerPassM });
   if (barrierFrom !== null) steps.push({ id: 6, text: '', at: barrierFrom - TU.barrierLeadM, passAt: barrierFrom + TU.cornerPassM });
   return steps;
 }

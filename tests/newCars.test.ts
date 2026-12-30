@@ -1,4 +1,4 @@
-// The four cars that came later (Falken Sturm, Kessler Tempest, Vesper Spectra, Calloway Titan): that their drivetrains
+// The four cars that came later (Habicht Sturm, Kessler Tempest, Vesper Spectra, Calloway Titan): that their drivetrains
 // make them drive differently, that their abilities do something, that rivals drive them the same way, and that the
 // nine cars before them did not change at all.
 import { readFileSync } from 'node:fs';
@@ -35,7 +35,7 @@ type New = (typeof NEW)[number];
 
 describe('the garage', () => {
   it('has the four new cars, and the secret one is still not for sale', () => {
-    expect(NEW.map((id) => [CONFIG.cars[id].name, CONFIG.cars[id].drive])).toEqual([['Falken Sturm', 'AWD'], ['Kessler Tempest', 'AWD'], ['Vesper Spectra', 'RWD'], ['Calloway Titan', '4WD']]);
+    expect(NEW.map((id) => [CONFIG.cars[id].name, CONFIG.cars[id].drive])).toEqual([['Habicht Sturm', 'AWD'], ['Kessler Tempest', 'AWD'], ['Vesper Spectra', 'RWD'], ['Calloway Titan', '4WD']]);
     expect(CAR_IDS).toHaveLength(12);
     expect(CAR_IDS).not.toContain(SECRET_CAR);
     expect(CONFIG.cars[SECRET_CAR].price).toBe(0);

@@ -429,7 +429,7 @@ export const CONFIG = {
     },
     /** All-wheel drive for traction: planted, pushes wide when you throw it in, drags itself out on the gas. */
     sturm: {
-      name: 'Falken Sturm', layout: 'FR', drive: 'AWD',
+      name: 'Habicht Sturm', layout: 'FR', drive: 'AWD',
       engine: 'turbo', steer: 0.98, engineBrake: 1.0, spring: 1.16, damper: 1.08, lean: 1.0, driftAngle: 0.92, driftGrip: 1.06, massKg: 1140, engineForce: 3780, vmax: 71.8,
       turbo: true, supercharged: false, lagS: 0.4, lagMin: 0.6, wheelX: 1.24, eraMul: 2.25,
       baseGrip: 1.67, gripFront: 0.97, gripRear: 1.0, driftMaxDeg: 16, rotation: 0.9, throttleRearLoss: 0.1, gravelMul: 1.03, brakeForce: 11800, handbrakeForce: 5800,
@@ -1693,6 +1693,9 @@ export const CONFIG = {
     opacity: 0.85,
   },
   ads: {
+    /** `vite build --mode basic`: the package for the trial launch, where the platform shows no ads at all. No ad
+     *  buttons then (a button that does nothing is not allowed); everything they give can be earned or bought. */
+    on: import.meta.env.MODE !== 'basic',
     firstAdAfterS: 120,
     midgameSpacingS: 180,
     startTimeoutS: 20, // an ad request that has not started by then counts as failed (UI unblocks)
@@ -1735,6 +1738,20 @@ export const CONFIG = {
     // farM / fogFarM: view distance (fog fully covers the cut); treeShadows: trees in the shadow pass.
     low: { pixelRatioCap: 1, shadowMap: 512, antialias: false, maxFullAI: 4, treeDensity: 0.4, farM: 700, fogFarM: 620, treeShadows: false },
     high: { pixelRatioCap: 2, shadowMap: 1024, antialias: true, maxFullAI: 7, treeDensity: 0.8, farM: 1400, fogFarM: 900, treeShadows: true },
+  },
+  /** QUALITY: AUTO (render/autoQuality.ts). Pixel ratios to go through, best first; low is also what follows high. */
+  autoQuality: {
+    high: [2, 1.5, 1],
+    low: [2, 1.5, 1.25, 1, 0.8, 0.65],
+    lowStart: 1.25, // phones begin here...
+    settleS: 2.5, // not measured: just started, or just changed
+    windowS: 3,
+    downFps: 45, // below: a step down
+    farDownFps: 26, // far below: two
+    upFps: 57,
+    upWindows: 6, // so many smooth stretches in a row: a step up at the next race
+    gain: 1.12, // all the way down, not even this much faster...
+    screenFps: 27, // ...and still at least this: a 30 Hz screen, back to the start
   },
   render: {
     near: 0.1,

@@ -336,6 +336,7 @@ export class RaceSession {
     this.race = new RaceState(st);
     this.onCollision = (h1, h2, started) => this.race.onCollision(h1, h2, started, chassis, cabin);
     this.visual = new CarVisual(setup.carId, setup.look);
+    if (deps.settings.quality === 'low') this.visual.plainShadow();
     rc.scene.add(this.visual.root);
     this.damage = new CarDamage(pw.world, this.vehicle, deps.damage.debris);
     deps.damage.add(this.damage);
@@ -532,7 +533,7 @@ export class RaceSession {
   private startTutorial(): void {
     const d = this.stage.physics.data;
     const barrier = d.params.barriers[0]?.from ?? null;
-    this.tutorial = new Tutorial(tutorialSteps(d.notes, d.jumps, barrier));
+    this.tutorial = new Tutorial(tutorialSteps(d.notes, d.jumps, barrier, this.deps.platform.isMobile()));
     this.tutorialOverlay = new TutorialOverlay(this.deps.uiRoot, () => this.skipTutorial());
   }
 

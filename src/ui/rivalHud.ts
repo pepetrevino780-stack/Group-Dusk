@@ -14,6 +14,8 @@ export interface Speech {
 
 interface Tag {
   el: HTMLDivElement;
+  /** Smallest scale at which the name still has 11 px. */
+  min: number;
   on: boolean;
 }
 
@@ -44,7 +46,7 @@ export class RivalHud {
     for (const c of cars) {
       const el = h('div', `rtag${c.color ? ' star' : ''}${c.angry ? ' angry' : ''}`, c.name.split(' ')[0]?.toUpperCase() ?? '', this.layer);
       if (c.color) el.style.setProperty('--c', c.color);
-      this.tags.push({ el, on: false });
+      this.tags.push({ el, on: false, min: 11 / (parseFloat(getComputedStyle(el).fontSize) || 11) });
     }
   }
 
@@ -57,7 +59,7 @@ export class RivalHud {
       t.el.style.display = show ? 'block' : 'none';
     }
     if (!show) return;
-    t.el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -100%) scale(${scale.toFixed(2)})`;
+    t.el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -100%) scale(${Math.max(t.min, scale).toFixed(2)})`;
     t.el.style.opacity = alpha.toFixed(2);
   }
 

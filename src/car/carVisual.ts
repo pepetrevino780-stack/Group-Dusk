@@ -1,6 +1,7 @@
 // Car visual: model + per-instance materials (never shared/mutated across cars), wheel updates,
 // interpolation from the Vehicle's prev/curr state.
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CONFIG } from '../config';
 import { BodyMotion, type MotionInput } from './bodyMotion';
 import { Dents } from './dents';
@@ -39,6 +40,9 @@ export class CarVisual {
   private readonly decor: CarDecor;
   private look: CarLook;
   private readonly glow: LampGlow;
+  /** Body and glasshouse, standing at the origin (low quality only). */
+  private hull: [THREE.Box3, THREE.Box3] | null = null;
+  private shade: THREE.Mesh<THREE.BufferGeometry, THREE.Material> | null = null;
   readonly motion: BodyMotion;
   private dentField: Dents | null = null;
   private readonly room: WheelRoom;
@@ -58,6 +62,7 @@ export class CarVisual {
     const def = getCarDef(carId);
     this.wheelBaseY = def.wheels.map((w) => w.pos.y);
     this.wheelRadius = def.wheels.map((w) => w.radius);
+    if (!carHasCoat()) this.hull = [new THREE.Box3().setFromObject(n.body), new THREE.Box3().setFromObject(n.glass)]; // before the parts are merged
     if (merged) mergeStaticCar(this.built);
     this.decor = new CarDecor(carId, n);
     this.glow = new LampGlow(this.built.lamps);
@@ -65,6 +70,31 @@ export class CarVisual {
     this.motionIn.wheelX = def.cfg.wheelX;
     this.motion = new BodyMotion(def.cfg.lean, def.cfg.spring);
     this.applyLook(look);
+    if (merged && !carHasCoat()) this.plainShadow();
+  }
+
+  /** Low quality: a few boxes cast the shadow instead of the whole car (20,000 triangles less for each car in the
+   *  race). On a shadow map that coarse nobody sees the difference. */
+  plainShadow(): void {
+    if (this.shade || !this.hull) return;
+    const [body, glass] = this.hull;
+    const parts: THREE.BufferGeometry[] = [];
+    const add = (x0: number, x1: number, y0: number, y1: number, z0: number, z1: number, taper = 1): void => {
+      const g = new THREE.BoxGeometry(x1 - x0, y1 - y0, z1 - z0);
+      const p = g.getAttribute('position');
+      for (let i = 0; i < p.count; i++) if (p.getY(i) > 0) p.setXYZ(i, p.getX(i) * taper, p.getY(i), p.getZ(i) * (0.5 + taper / 2));
+      parts.push(g.translate((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2));
+    };
+    add(body.min.x, body.max.x, body.min.y, glass.min.y + 0.03, body.min.z, body.max.z);
+    add(glass.min.x, glass.max.x, glass.min.y, glass.max.y, glass.min.z, glass.max.z, 0.72);
+    getCarDef(this.carId).wheels.forEach((w) => add(w.pos.x - w.radius * 0.8, w.pos.x + w.radius * 0.8, body.min.y - 0.2, body.min.y + 0.1, w.pos.z - 0.11, w.pos.z + 0.11));
+    const geo = mergeGeometries(parts);
+    this.extraGeometries.push(geo);
+    for (const g of parts) g.dispose();
+    this.root.traverse((o) => (o.castShadow = false));
+    this.shade = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }));
+    this.shade.castShadow = true;
+    this.built.sprung.add(this.shade);
   }
 
   node(name: CarNodeName): THREE.Object3D {

@@ -79,6 +79,10 @@ export class CrazyPlatform extends BasePlatform {
       : t === 'mobile' || t === 'tablet' || t === 'desktop' ? t : guessDeviceType(null);
     this.mutedNow = sdk.game.settings?.muteAudio === true;
     this.safe(() => sdk.game.addSettingsChangeListener((s) => this.setMuted(s.muteAudio === true)));
+    if (!CONFIG.ads.on) {
+      this.adsOk = false;
+      return;
+    }
     // Adblock detection can take up to ~5 s: never block boot on it.
     this.safe(() => {
       this.sdk.ad.hasAdblock().then((b) => {
@@ -151,6 +155,7 @@ export class CrazyPlatform extends BasePlatform {
   }
 
   override async showBanner(containerId: string, width: number, height: number): Promise<boolean> {
+    if (!CONFIG.ads.on) return false;
     try {
       await this.sdk.banner.requestBanner({ id: containerId, width, height });
       return true;
@@ -160,6 +165,7 @@ export class CrazyPlatform extends BasePlatform {
     }
   }
   override clearBanner(containerId: string): void {
+    if (!CONFIG.ads.on) return;
     this.safe(() => this.sdk.banner.clearBanner(containerId));
   }
 

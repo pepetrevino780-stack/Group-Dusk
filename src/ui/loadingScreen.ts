@@ -229,7 +229,7 @@ export class LoadingScreen {
     const el = this.root.querySelector<HTMLElement>('.name');
     if (!el || el.clientWidth === 0) return;
     const full = parseFloat(getComputedStyle(el).fontSize);
-    for (let k = 1; k > 0.45 && el.scrollWidth > el.clientWidth + 1; k -= 0.06) el.style.fontSize = `${(full * k).toFixed(1)}px`;
+    for (let k = 1; k > 0.45 && el.scrollWidth > el.clientWidth + 1; k -= 0.06) el.style.fontSize = `${Math.max(11, full * k).toFixed(1)}px`;
   }
 
   /** The part of the window the panels leave to the picture, without the way they come in. */

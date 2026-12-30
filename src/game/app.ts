@@ -5,13 +5,15 @@ import * as THREE from 'three';
 import type { LineSource } from '../stage/raceLine';
 import { Bloom } from '../render/post';
 import { HeatHaze } from '../render/heatHaze';
+import { AutoQuality } from '../render/autoQuality';
 import { SpeedBlur } from '../render/speedBlur';
 import { CONFIG } from '../config';
 import type { FixedLoop } from '../core/loop';
 import type { InputManager } from '../core/input';
 import type { PhysicsWorld } from '../core/physics';
 import type { SaveStore } from '../core/saveStore';
-import type { Platform } from '../platform/platform';
+import { isLowEndDevice, type Platform } from '../platform/platform';
+import { defaultSettings } from './settings';
 import type { RenderContext } from '../render/renderer';
 import type { CameraRig } from '../camera/cameras';
 import type { AudioEngine } from '../fx/audio';
@@ -169,6 +171,7 @@ export class App {
   private homeArea: FreeArea | null = null;
   private loading: Promise<unknown> | null = null;
   private autodrive: AutoDriver | null = null;
+  private auto: AutoQuality | null = null;
   private readonly autoInput = { steer: 0, throttle: 0, brake: 0, handbrake: false, resetPressed: false, cameraPressed: false };
   private readonly kin = { x: 0, z: 0, fx: 1, fz: 0, speed: 0, slip: 0 };
   private readonly walletEls = new Set<HTMLElement>();
@@ -265,7 +268,44 @@ export class App {
     const root = document.documentElement;
     root.classList.toggle('cb', s.colorBlind);
     root.style.setProperty('--ui-scale', String(s.textSize / 100));
-    this.rc.setQuality(s.quality);
+    this.tuneQuality();
+    this.rc.setQuality(s.quality, s.pixels);
+  }
+
+  /** The preset this device starts on. */
+  get firstQuality(): 'low' | 'high' {
+    return defaultSettings(this.mobile, isLowEndDevice()).quality;
+  }
+
+  /** QUALITY: AUTO keeps its level in the settings; picking LOW or HIGH ends it. */
+  private tuneQuality(): void {
+    const s = this.settings;
+    if (!s.autoQuality) {
+      this.auto = null;
+      s.pixels = 0;
+      return;
+    }
+    if (this.auto) return;
+    this.auto = new AutoQuality(s.quality, window.devicePixelRatio || 1, s.pixels);
+    s.pixels = this.auto.level.pixels;
+  }
+
+  private takeLevel(): void {
+    if (!this.auto) return;
+    const s = this.settings;
+    const l = this.auto.level;
+    s.quality = l.quality;
+    s.pixels = l.pixels;
+    this.rc.setQuality(l.quality, l.pixels);
+    this.save.save();
+  }
+
+  /** Every picture: is the race smooth enough? Only what the player drives counts. */
+  private watchQuality(dt: number): void {
+    const s = this.session;
+    if (!this.auto) return;
+    if (!s || !s.race.running || s.finished || this.loop.paused || this.intro || this.podium || this.replay || this.photoOrbit) this.auto.rest();
+    else if (this.auto.note(dt)) this.takeLevel();
   }
 
   /** Auto-accelerate: the setting, and always during the tutorial on mobile (section 20). */
@@ -672,6 +712,7 @@ export class App {
   /** Start a drive: load the stage (if needed), build the session, show the driving screen. */
   async drive(plan: DrivePlan): Promise<void> {
     if (this.intro) return; // already on the way
+    if (this.auto?.climb()) this.takeLevel();
     this.disposeSession();
     this.homeRun++; // a map still being built for the menu is not needed any more
     this.homeFor = '';
@@ -1276,6 +1317,7 @@ export class App {
     this.worldDt = Math.min(0.1, dt) * (this.loop.paused ? 0 : this.loop.timeScale);
     this.router.pollGamepad(performance.now() / 1000);
     this.music.sync();
+    this.watchQuality(dt);
     const rc = this.rc;
     // An unlock or a mystery box plays over everything, the garage too
     if (this.menuScene) {

@@ -1169,7 +1169,7 @@ Looks, camera and sound only: the tow (`CONFIG.draft`, `mods.draft`) and the boo
 - Tests: `tests/maps.test.ts` (ten per land, own names, own roads, tables, pictures), `tests/scenery.test.ts` runs over all 80.
 
 ## Four new cars and real drivetrains (28 Dec; requested by the owner)
-- **Falken Sturm** (AWD), **Kessler Tempest** (AWD), **Vesper Spectra** (RWD), **Calloway Titan** (4WD, the first
+- **Habicht Sturm** (AWD; another maker name in the brief, see "Release"), **Kessler Tempest** (AWD), **Vesper Spectra** (RWD), **Calloway Titan** (4WD, the first
   with that drive). For sale between the Mule and the Kaze (2,900 to 7,000), so prices still rise along the list.
   The secret car is not one of them and was not touched.
 - **One set of physics, one table.** `CONFIG.drives` holds what each kind of drive does (front share, traction,
@@ -1198,7 +1198,8 @@ Looks, camera and sound only: the tow (`CONFIG.draft`, `mods.draft`) and the boo
   `probe -- npc` (a rival in every body), `probe -- grounds` (what the roads of each land are made of).
 - Models: `carExtras.ts` (own wings, lamp pods, hood vents, the truck's armour and bed). Original designs; the
   owner's pictures were a direction, not a template.
-- "Falken" is also a real tyre brand that is active in motorsport. The owner chose the name; tell him before launch.
+- The maker name in the brief for the Sturm is also a real tyre brand that is active in motorsport. For the release (30 Dec) it became
+  "Habicht" (German for hawk instead of falcon). One word in `CONFIG.cars.sturm.name` if the owner wants something else.
 
 ## Main menu: your car on the next race's road (28 Dec; requested by the owner, with a reference picture)
 
@@ -1315,3 +1316,30 @@ Looks, camera and sound only: the tow (`CONFIG.draft`, `mods.draft`) and the boo
   stages, keys 0.23 s late, no help: eight stages, 0 finished before, 8 now; all maps once: 79 of 80 finished, loop-lake runs
   past the probe's 200 s as it does on Easy without help). Guards: `tests/sport.test.ts`.
 - The stand-in in `help.probe` moved its key twice per tick during a slide; older DRIFT=1 numbers in these notes are from before that.
+
+## Release 1.0.0 for CrazyGames (29 Dec; requested by the owner: "prep the game for release")
+- Checked against docs.crazygames.com on 29 Dec 2026: requirements/intro, technical, gameplay, ads, quality, game-covers,
+  account-integration; sdk/video-ads, sdk/user. New games start in **Basic Launch** (7 to 21 days, limited audience, no ads, no
+  revenue); after good numbers (play time, day 1 return, conversion, click-through) comes **Full Launch**.
+- `npm run pack` = the zip for Basic Launch (`vite build --mode basic`): `CONFIG.ads.on` is false, so no ad buttons, no ad words, no
+  ad or banner calls. The SDK only says "ads disabled" after the first request, a button that then does nothing is not allowed.
+  `npm run pack -- --full` = with ads. Both: under 20 MB in all (phone home page), 121 files, relative paths.
+- **Text is never under 11 px** (their rule for a pixel ratio of 1): every `font-size` in our styles is `max(11px, ..)`; name tags over
+  cars keep a smallest scale; `textaudit` walked every screen at 907x510, 844x390, 667x375. Only drawings are smaller (sponsor
+  names on race suits). Race screen on small frames and the smallest phones: no more overlapping boxes.
+- **QUALITY: AUTO** (`render/autoQuality.ts`, default, also for old saves): measured only while driving, in 3 s windows without the two
+  worst pictures. Under 45 a second: a step down (pixels, then the low preset); smooth for long: a step up at the next race; no
+  gain at the bottom but still near 30 (30 Hz screens): back to the start. Phones begin at pixel ratio 1.25 instead of 1.
+- Low quality: cars cast the shadow of six boxes (`CarVisual.plainShadow`), 20-27% fewer triangles, 40 fewer draw calls, no visible
+  difference. A shorter view was tried and saves little (0-20%): the weight is near the camera, mostly the cars.
+- iOS: sound comes back after a call (`interrupted`, not only `suspended`). Prefixed `user-select: none` on the body. A clear message
+  without WebGL. `window.__gd` only in development or with `?gd`.
+- Tutorial: words for the device (phones: no keys), under the car instead of over it.
+- Twelve races in a row on one page: geometries, textures, bodies, page elements and heap stay level.
+- Store: `store/LISTING.md` (texts), covers (`scripts/cover.mjs`), videos (`scripts/preview.mjs`, 18 s, not in git: 54 MB).
+- Third-party notices of three.js, Rapier and the fonts now ship in `THIRD-PARTY.txt`; tyre brands joined the word list of `npm run lint`.
+- **Before Full Launch**: their account rules say no separate name and picture in the game. The driver page has a name of its own; offer
+  the CrazyGames user name there (`SDK.user.getUser()`, 6-20 characters, ours has room for 12). Check photo downloads in their
+  frame. Then `pack -- --full`.
+- **Nobody could test**: a real phone, a real graphics card, a 4 GB Chromebook, a gamepad, Safari.
+

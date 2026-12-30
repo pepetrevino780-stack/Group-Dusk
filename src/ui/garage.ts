@@ -251,7 +251,7 @@ function upgradesTab(app: App, body: HTMLElement, bar: BuyBar): void {
   const np = open ? nitroPrice(s.coins) : CONFIG.nitro.price;
   const nr = button(list, '', () => {}, { alt: true, disabled: s.nitro || !open, cls: `upg nitro-row${s.nitro ? ' got' : ''}` });
   h('span', 'lbl', 'NITRO', nr);
-  h('span', 'small', s.nitro ? 'ON ALL YOUR CARS · HOLD E / SHIFT' : open ? 'A HARD KICK OF SPEED' : `FINISH ${need} RACES TO UNLOCK (${s.races}/${need})`, nr);
+  h('span', 'small', s.nitro ? app.mobile ? 'ON ALL YOUR CARS' : 'ON ALL YOUR CARS · HOLD E / SHIFT' : open ? 'A HARD KICK OF SPEED' : `FINISH ${need} RACES TO UNLOCK (${s.races}/${need})`, nr);
   if (s.nitro) h('span', 'max', '✓ FITTED', nr);
   else priceTag(app, nr, np);
   if (open && !s.nitro) {
