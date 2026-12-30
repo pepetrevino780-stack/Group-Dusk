@@ -47,7 +47,6 @@ describe('acts', () => {
     for (const p of [1, 2, 3] as const) expect(new Set(RIVAL_IDS.map((id) => at(RIVAL_ACTS[id][p]))).size).toBe(RIVAL_IDS.length);
     for (const id of RIVAL_IDS) {
       expect(new Set([1, 2, 3].map((p) => at(RIVAL_ACTS[id][p as 1 | 2 | 3]))).size).toBe(3);
-      for (const p of [1, 2, 3] as const) expect((RIVAL_ACTS[id][p].line ?? '').length).toBeGreaterThan(5);
     }
   });
 

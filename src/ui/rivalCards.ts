@@ -5,6 +5,7 @@ import { MOOD_TEXT, RIVALS, RIVAL_IDS, beatsToDuel, hasJoined, moodOf, type Riva
 import { portrait } from '../people/portraits';
 import { TIERS, ladderComplete, raceId, raceUnlocked } from '../game/challenge';
 import { isOwned, shopItem } from '../game/shop';
+import { VOICES } from '../game/voices';
 import { button, h } from './dom';
 import * as menus from './menus';
 import type { Screen } from './router';
@@ -54,6 +55,13 @@ export function rivals(app: App): Screen {
         h('b', '', `${r.name.toUpperCase()} · ${r.nick}`, t);
         h('span', 'mood', `${g.met ? MOOD_TEXT[moodOf(g.heat)] : 'NOT MET YET'} · ${app.carName(r.carId).toUpperCase()}`, t);
         h('span', 'about', r.about, t);
+        const bio = VOICES[id].bio;
+        h('p', 'story', bio.story, t);
+        for (const [k, text] of [['LIKES', bio.likes], ['HATES', bio.hates], ['SECRET', g.duelsWon > 0 ? bio.secret : `Beat ${r.name.split(' ')[0] ?? ''} in a duel to find out.`]] as const) {
+          const p = h('p', `trait${k === 'SECRET' && g.duelsWon === 0 ? ' shut' : ''}`, '', t);
+          h('em', '', k, p);
+          p.append(text);
+        }
         const won = isOwned(s.shop, r.prize);
         h('span', 'dprize', won ? `✓ YOU WON THE ${(shopItem(r.prize)?.name ?? '').toUpperCase()} DESIGN` : `DUEL PRIZE: ${(shopItem(r.prize)?.name ?? '').toUpperCase()} CAR DESIGN + ◆ ${CONFIG.grudge.duelCoins}`, t);
         if (g.duel) button(t, 'DUEL', () => app.preStage(app.duelPlan(id)));

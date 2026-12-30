@@ -363,8 +363,9 @@ body.gd-photo .hud, body.gd-photo .hood-overlay, body.gd-photo .gd-ach, body.gd-
 .fnew.secret { color: var(--ui-cyan); }
 .btns.stick { position: sticky; bottom: calc(-1 * var(--pad, 16px)); padding: 10px 0; background: #1a1030; z-index: 2; }
 .rivals2.all { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); }
-.rivals2.all .rcard .face { width: 96px; }
+.rivals2.all .rcard .face { width: 96px; align-self: flex-start; }
 .rcard .about { font-size: 0.86em; line-height: 1.3; }
+.rcard .story, .rcard .trait { margin: 0; font: 500 0.86em/1.35 system-ui, sans-serif; color: #f1e6ff; } .rcard .trait em { font: normal 0.8em 'Russo One', sans-serif; letter-spacing: 0.08em; color: var(--c); margin-right: 0.6em; } .rcard .trait.shut { opacity: 0.6; }
 .rcard .dprize { font-size: 0.74em; letter-spacing: 0.06em; color: var(--ui-cyan); }
 .rcard.locked { --c: #6a5a8a !important; }
 .rcard.locked .face { background: #3b2a63; }

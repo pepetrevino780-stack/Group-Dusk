@@ -1,7 +1,16 @@
-// Names over the other cars, and what the two rivals shout at you while you race.
+// Names over the other cars, and what the rivals say while you race.
 import type { Mood, RivalId } from '../game/grudge';
 import { portrait } from '../people/portraits';
 import { h } from './dom';
+
+export interface Speech {
+  id: RivalId;
+  mood: Mood;
+  name: string;
+  color: string;
+  text: string;
+  seconds: number;
+}
 
 interface Tag {
   el: HTMLDivElement;
@@ -16,6 +25,8 @@ export class RivalHud {
   private readonly who: HTMLElement;
   private readonly text: HTMLElement;
   private left = 0;
+  /** Answers that wait until the first one is through. */
+  private readonly next: Speech[] = [];
 
   constructor(root: HTMLElement) {
     this.layer = h('div', 'rtags', '', root);
@@ -50,15 +61,34 @@ export class RivalHud {
     t.el.style.opacity = alpha.toFixed(2);
   }
 
-  say(id: RivalId, mood: Mood, name: string, color: string, text: string, seconds: number): void {
-    this.face.innerHTML = portrait(id, mood);
-    this.who.textContent = name.toUpperCase();
-    this.text.textContent = text;
-    this.box.style.setProperty('--c', color);
+  /** Says it now; whatever was waiting is dropped. The others answer one after another. */
+  say(first: Speech, ...answers: readonly Speech[]): void {
+    this.next.length = 0;
+    this.next.push(...answers);
+    this.show(first);
+  }
+
+  /** Waits for the one who is speaking. One answer is enough. */
+  answer(s: Speech): void {
+    if (this.next.length === 0) this.next.push(s);
+  }
+
+  private show(s: Speech): void {
+    this.face.innerHTML = portrait(s.id, s.mood);
+    this.who.textContent = s.name.toUpperCase();
+    this.text.textContent = s.text;
+    this.box.style.setProperty('--c', s.color);
     this.box.classList.remove('on');
     void this.box.offsetWidth;
     this.box.classList.add('on');
-    this.left = seconds;
+    this.left = s.seconds;
+  }
+
+  /** A new start: nobody finishes an old sentence. */
+  hush(): void {
+    this.next.length = 0;
+    this.left = 0;
+    this.box.classList.remove('on');
   }
 
   get talking(): boolean {
@@ -68,6 +98,9 @@ export class RivalHud {
   update(dt: number): void {
     if (this.left <= 0) return;
     this.left -= dt;
-    if (this.left <= 0) this.box.classList.remove('on');
+    if (this.left > 0) return;
+    const s = this.next.shift();
+    if (s) this.show(s);
+    else this.box.classList.remove('on');
   }
 }

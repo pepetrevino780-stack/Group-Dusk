@@ -1479,6 +1479,9 @@ export const CONFIG = {
     lateFrom: 0.955,
     lateTo: 1.06,
   },
+  /** When rivals speak during a race (session.ts `watchRivals`): seconds of quiet before a pass, a chase or small talk is
+   *  worth a word, and how near they have to be. A hit is always answered. */
+  talk: { fromS: 6, passQuietS: 5, chatQuietS: 11, banterS: 21, chaseM: [4, 17], chaseS: 4, chaseEveryS: 34, clockEveryS: 30, hearM: 85, endFrom: 0.9, endM: 50 },
   /** Rivals on the alternative paths (game/ai/opponent.ts). */
   rivalPaths: { fox: 0.85, others: 0.12, enterM: 8, leaveM: 6, lostM: 9, lostDot: 0.45, latAcc: 21, backLat: 1.1, backLookM: 90, brake: 8, lookS: 0.3, speed: [20, 72] },
   /** Names over the cars. */

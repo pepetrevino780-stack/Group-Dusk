@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { CONFIG } from '../src/config';
 import { cleanKit } from '../src/car/kit';
 import { parseSave } from '../src/core/save';
-import { MEMORIES, RIVALS, RIVAL_IDS, afterDuel, afterRace, attitude, beatsToDuel, lineAfter, lineBefore, lineRoad, lineUp, loudest, moodOf, newGrudge, newGrudges, type Encounter, type RivalId } from '../src/game/grudge';
+import { RIVALS, RIVAL_IDS, afterDuel, afterRace, attitude, beatsToDuel, lineUp, moodOf, newGrudge, newGrudges, type Encounter, type RivalId } from '../src/game/grudge';
 import { portrait } from '../src/people/portraits';
 import { DRIVERS, addGrudges, buildField } from '../src/game/field';
 import { shopItem } from '../src/game/shop';
@@ -83,18 +83,10 @@ describe('rivals who remember', () => {
     expect(addGrudges(f, ['wren'], calm, o).find((x) => x.grudge)?.explore).toBeGreaterThan(0.5);
   });
 
-  it('always have something to say, a face, a car, a home stage and a prize', () => {
+  it('always have a face, a car, a home stage and a prize', () => {
     const faces = new Set<string>();
     for (const id of RIVAL_IDS) {
       const r = RIVALS[id];
-      for (const last of MEMORIES) {
-        const s = { ...newGrudge(), met: true, last };
-        for (let n = 0; n < 3; n++) {
-          expect(lineBefore(id, s, n).length).toBeGreaterThan(3);
-          expect(lineAfter(id, s, n).length).toBeGreaterThan(3);
-        }
-      }
-      for (const what of ['hit', 'took', 'passed'] as const) expect(lineRoad(id, what, 1).length).toBeGreaterThan(3);
       faces.add(portrait(id, 'angry'));
       faces.add(portrait(id, 'respect'));
       expect(findStage(r.home)).toBeDefined();
@@ -105,16 +97,6 @@ describe('rivals who remember', () => {
     }
     expect(faces.size).toBe(RIVAL_IDS.length * 2);
     expect(new Set(RIVAL_IDS.map((id) => RIVALS[id].carId)).size).toBe(RIVAL_IDS.length);
-  });
-
-  it('take turns speaking: newcomers first, then the strongest feelings', () => {
-    const g = newGrudges();
-    g.silas.met = true;
-    expect(loudest(g, ['silas', 'wren'])).toBe('wren');
-    for (const id of RIVAL_IDS) g[id].met = true;
-    g.silas.heat = 3;
-    expect(loudest(g)).toBe('silas');
-    expect(loudest(g, [])).toBeNull();
   });
 
   it('are kept in the save; saves with only the first two get the rest', () => {

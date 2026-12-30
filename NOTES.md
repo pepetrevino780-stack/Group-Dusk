@@ -1286,3 +1286,17 @@ Looks, camera and sound only: the tow (`CONFIG.draft`, `mods.draft`) and the boo
   the whole driver (`IDLE_ACT`). Opened by the card with your face in the main menu; NEW until it was opened once.
 - The name stands on the podium, in the results, on duel cards and on the loading screen; without one the game says YOU.
 - The small driver inside the car is part of the car model and still wears the car's second colour.
+
+## Voices of the rivals (29 Dec; requested by the owner)
+- `game/voices/*`: one file per rival (about 230 lines each) with a bio (story, likes, hates, a secret told after their first lost
+  duel, all on the RIVALS page), `extras.ts` with the talks between two rivals on the grid and the podium words of the drivers
+  without a story. Plain English without apostrophes; road lines at most 46 characters, others 76 (`talk.test.ts` checks).
+- Character: Roxy loud, scrapyard, truck called Bruno. Silas exact, counts everything. Wren teasing, trees, badger Biscuit. Juno all
+  noise and stickers. Greta sweet and merciless. Greta taught Silas; Roxy repairs Greta's wagon; Wren and Juno are best friends.
+- `game/talk.ts` picks: every line that fits (memory, mood, land, sky, home stage, your car, {name}, who else is there, series,
+  duel) goes into one hat by weight; lines said before stay out until all were heard, then the oldest return. Marks of the last
+  110 lines per rival are in `save.said` (under 1 KB each). Race card, loading page and grid no longer show the same line; the same
+  page opened twice shows the same one.
+- On the road (`session.watchRivals`, numbers in `CONFIG.talk`): hits are always answered; passes both ways, chasing, their own
+  trick, your crashes, the last tenth and small talk only after some quiet. Measured with the autopilot: 4 to 9 lines a race.
+- `line` left the podium acts: `Talk.podium` / `Talk.filler`.
