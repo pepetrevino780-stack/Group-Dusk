@@ -2,6 +2,7 @@
 // car rushes past, so they stretch and fly by faster the faster you go. One draw call, no per-frame
 // allocation; the box of streaks wraps around the camera in the vertex shader.
 import * as THREE from 'three';
+import { filmed } from '../render/film';
 import { CONFIG } from '../config';
 import { mulberry32 } from '../core/rng';
 
@@ -62,7 +63,7 @@ export class WindStreaks {
     this.geo.setAttribute('aSeed', new THREE.BufferAttribute(seed, 3));
     this.geo.setAttribute('aCorner', new THREE.BufferAttribute(corner, 2));
     this.geo.setIndex(idx);
-    this.mat = new THREE.ShaderMaterial({
+    this.mat = filmed(new THREE.ShaderMaterial({
       vertexShader: vert,
       fragmentShader: frag,
       transparent: true,
@@ -78,7 +79,7 @@ export class WindStreaks {
         uStretch: { value: W.stretchS },
         uColor: { value: this.tint },
       },
-    });
+    }));
     this.mesh = new THREE.Mesh(this.geo, this.mat);
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = 20;

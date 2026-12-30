@@ -338,6 +338,7 @@ export class RaceSession {
     this.visual = new CarVisual(setup.carId, setup.look);
     if (deps.settings.quality === 'low') this.visual.plainShadow();
     rc.scene.add(this.visual.root);
+    rc.real?.coat(this.visual);
     this.damage = new CarDamage(pw.world, this.vehicle, deps.damage.debris);
     deps.damage.add(this.damage);
     this.damageVisual = new DamageVisual(rc.scene, this.visual, this.damage);
@@ -374,6 +375,8 @@ export class RaceSession {
       if (!OpponentClass) break;
       const pose = o.ghost ? st.spawn : (grid[slot++] ?? st.spawn);
       this.opponents.push(new OpponentClass({ pw, stage: st, scene: rc.scene, rival: o.rival, setup: o.setup, gripUse: o.gripUse, ...(o.drift !== undefined ? { drift: o.drift } : {}), tier: o.tier, seed: o.seed, ghost: o.ghost, grid: pose, rubber: o.rubber ?? false, explore: o.explore ?? 0, nitro: opts.nitro, dust: density * 0.3 }));
+      const car = this.opponents[this.opponents.length - 1]?.car;
+      if (car) rc.real?.coat(car);
       this.passSide.push(0);
       this.mapCars.push({ x: 0, z: 0, u: 0, place: 0, color: o.setup.look.primary });
     }

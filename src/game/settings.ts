@@ -7,6 +7,8 @@ export interface Settings {
   autoQuality: boolean;
   /** ...and this pixel ratio; 0 = the one of the preset. */
   pixels: number;
+  /** Snow maps that have it are drawn realistically (high quality only). */
+  realSnow: boolean;
   units: 'kmh' | 'mph';
   reduceMotion: boolean;
   /** Rival cars on Career stages. */
@@ -43,6 +45,7 @@ export function defaultSettings(isMobile: boolean, lowEnd = false): Settings {
     quality: isMobile || lowEnd ? 'low' : 'high',
     autoQuality: true,
     pixels: 0,
+    realSnow: true,
     units: 'kmh',
     reduceMotion: false,
     rivals: true,

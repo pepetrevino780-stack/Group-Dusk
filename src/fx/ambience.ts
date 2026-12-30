@@ -1,6 +1,7 @@
 // Weather in the air around the camera: falling snow, drifting leaves, blowing sand. Fixed in the
 // world and wrapped round the camera in the shader, so it also streams past at speed. One draw call.
 import * as THREE from 'three';
+import { filmed } from '../render/film';
 import { CONFIG } from '../config';
 import { mulberry32 } from '../core/rng';
 import { POINT_SCALE } from '../render/pointScale';
@@ -51,7 +52,7 @@ export class Ambience {
     for (let i = 0; i < seed.length; i++) seed[i] = rand();
     this.geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3));
     this.geo.setAttribute('aSeed', new THREE.BufferAttribute(seed, 4));
-    this.mat = new THREE.ShaderMaterial({
+    this.mat = filmed(new THREE.ShaderMaterial({
       vertexShader: vert,
       fragmentShader: frag,
       transparent: true,
@@ -69,7 +70,7 @@ export class Ambience {
         uAlpha: { value: look.alpha },
         uLeaf: { value: look.leaf },
       },
-    });
+    }));
     this.points = new THREE.Points(this.geo, this.mat);
     this.points.frustumCulled = false;
     this.points.renderOrder = 15;

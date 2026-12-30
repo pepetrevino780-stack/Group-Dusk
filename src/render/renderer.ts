@@ -8,6 +8,7 @@ import { setCarEnvironment, setCarPaintQuality } from '../car/carModel';
 import type { WeatherId } from '../stage/weather';
 import { Backdrop } from './backdrop';
 import { Sky } from './sky';
+import type { RealLook } from '../real/look';
 
 export interface RenderContext {
   renderer: THREE.WebGLRenderer;
@@ -31,6 +32,8 @@ export interface RenderContext {
   daylight(): THREE.Color;
   /** Fog now: how far into a dust cloud (0..1) of this colour. */
   dust(k: number, color: number): void;
+  /** The realistic look (src/real/), while a stage wears it. Call setBiome after changing it. */
+  real: RealLook | null;
   /** The player's headlights on the road (high quality only). */
   head: THREE.SpotLight | null;
   /** Keep the shadow frustum centred on a point (the car). */
@@ -41,6 +44,8 @@ export interface RenderContext {
 
 const _sunDir = new THREE.Vector3();
 const _c = new THREE.Color();
+const _r = new THREE.Vector3();
+const _t = new THREE.Vector3();
 
 export function createRenderContext(container: HTMLElement, quality: QualityPreset, onContextLost: () => void): RenderContext {
   const q = CONFIG.quality[quality];
@@ -125,6 +130,41 @@ export function createRenderContext(container: HTMLElement, quality: QualityPres
   });
   pmrem.dispose();
 
+  /** Low sun, sky light from the look's own evening; back to the biome's dusk without it. */
+  const realLight = (exposure: number): void => {
+    const real = ctx.real;
+    const Q = CONFIG.real;
+    sky.mesh.visible = backdrop.mesh.visible = !real;
+    scene.environment = real?.env ?? null;
+    scene.environmentIntensity = real ? Q.sky.power : 1;
+    const half = real ? Q.shadow.halfM : CONFIG.render.shadowFrustum;
+    sc.left = sc.bottom = -half;
+    sc.right = sc.top = half;
+    sc.updateProjectionMatrix();
+    sun.shadow.radius = real ? Q.shadow.radius : 1;
+    sun.shadow.bias = real ? Q.shadow.bias : CONFIG.render.shadowBias;
+    sun.shadow.normalBias = real ? Q.shadow.normalBias : CONFIG.render.shadowNormalBias;
+    const map = real && ctx.quality === 'high' ? Q.shadow.map : CONFIG.quality[ctx.quality].shadowMap;
+    if (sun.shadow.mapSize.x !== map) {
+      sun.shadow.mapSize.set(map, map);
+      sun.shadow.map?.dispose();
+      sun.shadow.map = null;
+    }
+    if (!real) return;
+    sun.color.copy(real.sky.sunColor).multiplyScalar(1 / Q.sun.power);
+    base.sun = sun.intensity = Q.sun.power;
+    hemi.color.setHex(0xa8c0ff);
+    hemi.groundColor.setHex(0x8a90b0);
+    base.hemi = hemi.intensity = Q.sky.hemi;
+    base.fog.setHex(Q.fog.color);
+    base.near = Q.fog.near;
+    base.far = Q.fog.far;
+    base.haze = 0;
+    base.sunOn = 1;
+    base.moon = 0;
+    renderer.toneMappingExposure = Q.sky.exposure * exposure;
+  };
+
   const ctx: RenderContext = {
     renderer,
     scene,
@@ -134,21 +174,23 @@ export function createRenderContext(container: HTMLElement, quality: QualityPres
     sun,
     hemi,
     head,
+    real: null,
     quality,
     setQuality(name, pixels = 0) {
       const qq = CONFIG.quality[name];
       ctx.quality = name;
       setCarPaintQuality(name === 'high');
+      const map = ctx.real && name === 'high' ? CONFIG.real.shadow.map : qq.shadowMap;
       const ratio = Math.min(window.devicePixelRatio || 1, pixels || qq.pixelRatioCap);
       if (ratio !== renderer.getPixelRatio()) renderer.setPixelRatio(ratio);
       fitPoints(renderer.domElement.height);
       const sm = sun.shadow;
-      if (sm.mapSize.x !== qq.shadowMap) {
-        sm.mapSize.set(qq.shadowMap, qq.shadowMap);
+      if (sm.mapSize.x !== map) {
+        sm.mapSize.set(map, map);
         sm.map?.dispose();
         sm.map = null;
       }
-      if (camera.far > qq.farM) {
+      if (camera.far > qq.farM && !ctx.real) {
         camera.far = qq.farM;
         camera.updateProjectionMatrix();
       }
@@ -183,11 +225,12 @@ export function createRenderContext(container: HTMLElement, quality: QualityPres
       base.near = W.fog ? W.fog[0] : CONFIG.sky.fogNear;
       base.far = Math.min(W.fog ? W.fog[1] : Infinity, CONFIG.quality[ctx.quality].fogFarM * W.far);
       if (!(scene.fog instanceof THREE.Fog)) scene.fog = new THREE.Fog(0, 1, 100);
+      realLight(p.exposure);
       ctx.dust(0, 0);
       sky.setFlash(0);
       if (head) head.intensity = 0;
       // Nothing is drawn far beyond where the fog closes
-      camera.far = Math.min(CONFIG.quality[ctx.quality].farM, W.fog ? Math.max(360, base.far * 1.15) : Infinity);
+      camera.far = ctx.real ? CONFIG.real.farM : Math.min(CONFIG.quality[ctx.quality].farM, W.fog ? Math.max(360, base.far * 1.15) : Infinity);
       camera.updateProjectionMatrix();
       renderer.setClearColor(dark(p.top, N.skyDark));
     },
@@ -212,6 +255,24 @@ export function createRenderContext(container: HTMLElement, quality: QualityPres
       sky.setWeather(f.color, base.haze + (1 - base.haze) * k * 0.96, base.sunOn * (1 - k), base.moon * (1 - k));
     },
     followShadow(x: number, y: number, z: number) {
+      if (ctx.real) {
+        // Wider, and further ahead of the car; moves in whole points of the map so that edges do not crawl
+        const S = CONFIG.real.shadow;
+        const l = ctx.real.sky.sunDir;
+        camera.getWorldDirection(_t);
+        const flat = Math.hypot(_t.x, _t.z) || 1;
+        _t.set(x + (_t.x / flat) * S.aheadM, y, z + (_t.z / flat) * S.aheadM);
+        _r.set(-l.z, 0, l.x).normalize();
+        _sunDir.crossVectors(l, _r).normalize();
+        const step = (S.halfM * 2) / S.map;
+        const a = _t.dot(_r);
+        const b = _t.dot(_sunDir);
+        _t.addScaledVector(_r, Math.round(a / step) * step - a).addScaledVector(_sunDir, Math.round(b / step) * step - b);
+        sun.target.position.copy(_t);
+        sun.position.copy(_t).addScaledVector(l, CONFIG.render.sunDistance);
+        ctx.real.u.uSharp.value.set(_t.x, _t.z, S.halfM);
+        return;
+      }
       sky.getSunDirection(_sunDir);
       const el = (CONFIG.sky.lightElevationDeg * Math.PI) / 180;
       const flat = Math.hypot(_sunDir.x, _sunDir.z) || 1;

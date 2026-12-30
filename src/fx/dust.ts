@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { CONFIG } from '../config';
 import type { Vehicle } from '../car/vehicle';
 import type { Biome } from '../types';
+import { FILM } from '../render/film';
 import { Particles } from './particles';
 
 const P = CONFIG.particles;
@@ -26,6 +27,9 @@ export class DustFx {
   alpha: number;
   /** Opacity of bits and glitter: many rivals' glitter ahead adds up to a white wall. */
   private readonly sparkle: number;
+  /** Realistic look: low, short-lived powder right behind every wheel. */
+  private readonly spray: Particles | null = null;
+  private readonly sprayAcc = new Float32Array(4);
   private readonly acc = new Float32Array(4);
   private readonly bitAcc = new Float32Array(4);
 
@@ -35,8 +39,34 @@ export class DustFx {
     this.sparkle = rival ? 0.4 : 1;
     this.particles = new Particles({ max: Math.max(64, Math.round(P.dustMax * density)), drag: P.dustDrag, gravity: P.dustGravity, near: rival ? [6.5, 15] : [4.5, 9.5] });
     this.bits = new Particles({ max: Math.max(40, Math.round(P.bitsMax * density)), drag: 0.5, gravity: -9.8 });
-    this.glow = new Particles({ max: Math.max(30, Math.round(P.glowMax * density)), drag: 1.2, gravity: -5, additive: true });
+    this.glow = new Particles({ max: Math.max(30, Math.round(P.glowMax * density * (FILM.uFilm.value ? 2 : 1))), drag: 1.2, gravity: -5, additive: true });
     scene.add(this.particles.points, this.bits.points, this.glow.points);
+    if (FILM.uFilm.value) {
+      this.spray = new Particles({ max: Math.round(CONFIG.real.spray.max * (rival ? 0.4 : 1)), drag: 2.6, gravity: -3, near: [1.8, 4.2] });
+      scene.add(this.spray.points);
+    }
+  }
+
+  private powder(i: number, v: Vehicle, dt: number, speed: number, slip: number, ox: number, oz: number): void {
+    const p = this.spray;
+    if (!p) return;
+    const S = CONFIG.real.spray;
+    const rand = p.rand;
+    let a = (this.sprayAcc[i] ?? 0) + (speed > P.dustMinSpeed ? speed * S.perMetre * (i >= 2 ? 1 : 0.55) + slip * 4 : 0) * dt * (this.sparkle < 1 ? 0.4 : 1);
+    const lin = v.vel;
+    while (a >= 1) {
+      a -= 1;
+      const k = rand();
+      const c = 0.35 + 0.4 * k;
+      p.emit(
+        (v.wheelContactPos[i * 3] ?? 0) + (rand() - 0.5) * 0.3 - lin.x * dt * rand(),
+        (v.wheelContactPos[i * 3 + 1] ?? 0) + 0.08,
+        (v.wheelContactPos[i * 3 + 2] ?? 0) + (rand() - 0.5) * 0.3 - lin.z * dt * rand(),
+        lin.x * c + (rand() - 0.5) * 2.2 + ox, S.up * (0.3 + rand()) * Math.min(1, speed / 22), lin.z * c + (rand() - 0.5) * 2.2 + oz,
+        S.life * (0.6 + 0.8 * rand()), S.size * (0.8 + 0.8 * rand()), _d.setRGB(0.95, 0.97, 1), S.alpha * (0.5 + 0.5 * rand()), S.grow,
+      );
+    }
+    this.sprayAcc[i] = a;
   }
 
   private ground(v: Vehicle, i: number): Kind {
@@ -81,6 +111,7 @@ export class DustFx {
       const x = v.wheelContactPos[i * 3] ?? 0;
       const y = v.wheelContactPos[i * 3 + 1] ?? 0;
       const z = v.wheelContactPos[i * 3 + 2] ?? 0;
+      if (this.spray && (name === 'snow' || name === 'deepSnow' || name === 'ice')) this.powder(i, v, dt, speed, slide, ox * 0.5, oz * 0.5);
       let a = (this.acc[i] ?? 0) + (rolling * g.perMetre + slide * g.perSlip) * power * dt;
       while (a >= 1) {
         a -= 1;
@@ -102,7 +133,7 @@ export class DustFx {
       }
       this.acc[i] = a;
       // Bits: fans of stones / sand / grass from the driven wheels and in slides
-      let b = (this.bitAcc[i] ?? 0) + (rolling * g.bitsPerMetre + slide * g.bitsPerSlip) * power * dt;
+      let b = (this.bitAcc[i] ?? 0) + (rolling * g.bitsPerMetre + slide * g.bitsPerSlip) * power * dt * (this.spray ? (this.sparkle < 1 ? 0 : CONFIG.real.spray.clods) : 1);
       const pool = g.glow ? this.glow : this.bits;
       while (b >= 1) {
         b -= 1;
@@ -127,6 +158,7 @@ export class DustFx {
     this.particles.update(dt);
     this.bits.update(dt);
     this.glow.update(dt);
+    this.spray?.update(dt);
   }
 
   /** Landing or bump: a ring of whatever is on the ground (and sparks from the floor pan). */
@@ -161,6 +193,7 @@ export class DustFx {
     this.particles.clear();
     this.bits.clear();
     this.glow.clear();
+    this.spray?.clear();
     this.acc.fill(0);
     this.bitAcc.fill(0);
   }
@@ -169,5 +202,6 @@ export class DustFx {
     this.particles.dispose();
     this.bits.dispose();
     this.glow.dispose();
+    this.spray?.dispose();
   }
 }

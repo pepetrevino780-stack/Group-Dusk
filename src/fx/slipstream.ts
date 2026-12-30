@@ -8,6 +8,7 @@
 // further) -> active (the whole stream) -> exit (the source dries up, the last air flows past). A catch-up boost
 // is its own thing: a wave of brighter, faster air that runs over the player's car from nose to tail.
 import * as THREE from 'three';
+import { filmed } from '../render/film';
 import { CONFIG } from '../config';
 import { mulberry32 } from '../core/rng';
 
@@ -196,7 +197,7 @@ export class SlipstreamFx {
     this.n = { uDist: num(12), uHalf: num(2), uTail: num(F.behindM), uFlow: num(), uOwnFlow: num(), uTime: num(), uShow: num(), uDense: num(), uReach: num(), uFrom: num(-9), uGain: num(), uOwn: num(), uPunch: num(), uWave: num(), uWidth: num(F.widthM), uPaint: num(F.paint.day) };
     // Drawn as they are on the screen: no conversion happens after this shader
     const color = (c: number): { value: THREE.Color } => ({ value: new THREE.Color().setHex(c, THREE.LinearSRGBColorSpace) });
-    this.mat = new THREE.ShaderMaterial({
+    this.mat = filmed(new THREE.ShaderMaterial({
       vertexShader: vert,
       fragmentShader: frag,
       transparent: true,
@@ -206,7 +207,7 @@ export class SlipstreamFx {
       blendSrc: THREE.OneFactor,
       blendDst: THREE.OneMinusSrcAlphaFactor,
       uniforms: { ...this.u, ...this.n, uCool: color(F.cool), uTeal: color(F.teal), uHot: color(F.hot), uSolid: { value: F.solid } },
-    });
+    }));
     this.mesh = new THREE.Mesh(this.geo, this.mat);
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = 19;

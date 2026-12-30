@@ -21,6 +21,9 @@ import { buildSceneryVisual } from './sceneryVisual';
 import { CaveVisual } from './caveVisual';
 import { bakeLight } from './lightBake';
 import { TowersVisual } from './towersVisual';
+import { roadKind, type RealLook } from '../real/look';
+import { roadMetres } from '../real/ground';
+import { realMaterial } from '../real/snow';
 
 const L = CONFIG.stageLook;
 
@@ -116,7 +119,7 @@ function lavaLight(st: StagePhysics): number[] {
   return out;
 }
 
-export function buildStageVisual(scene: THREE.Scene, st: StagePhysics, treeDensity: number, treeShadows = true): StageVisual {
+export function buildStageVisual(scene: THREE.Scene, st: StagePhysics, treeDensity: number, treeShadows = true, look: RealLook | null = null): StageVisual {
   const own = new Owned();
   const group = new THREE.Group();
   group.name = `stage_${st.data.params.def.id}`;
@@ -129,6 +132,7 @@ export function buildStageVisual(scene: THREE.Scene, st: StagePhysics, treeDensi
     let m = roadMats.get(s);
     if (!m) {
       m = own.mat(new THREE.MeshStandardMaterial({ map: own.tex(roadTexture(s, biome, d.params.def.seed, s === 'tarmac' && (biome === 'city' || biome === 'coast' || biome === 'tunnel') ? L.street[biome] : undefined)), vertexColors: true, roughness: s === 'mud' ? 0.42 : 1, metalness: 0 }));
+      if (look) realMaterial(m, look.u, roadKind(s));
       roadMats.set(s, m);
     }
     return m;
@@ -148,14 +152,16 @@ export function buildStageVisual(scene: THREE.Scene, st: StagePhysics, treeDensi
     g.setIndex(new THREE.BufferAttribute(ch.indices, 1));
     g.computeVertexNormals();
     g.computeBoundingSphere();
+    if (look) roadMetres(g);
     const m = new THREE.Mesh(g, roadMat(ch.ground));
     m.receiveShadow = true;
     m.name = `road_${ch.index}`;
     group.add(m);
   }
 
+  look?.prepare(st);
   const land = new LandVisual(group, st);
-  const flora = new FloraVisual(group, st, treeDensity, treeShadows);
+  const flora = new FloraVisual(group, st, treeDensity, treeShadows, look);
   const scenery = buildSceneryVisual(group, st, treeShadows);
   const towers = new TowersVisual(group, st.scenery.towers, Math.max(st.data.params.night ?? 0, 0.25), treeShadows);
   const cave = new CaveVisual(group, st);
@@ -197,6 +203,7 @@ export function buildStageVisual(scene: THREE.Scene, st: StagePhysics, treeDensi
   else if (st.scenery.scene.fluid === 'lava' || biome === 'volcano') bakeLight(group, [...features.glows, ...lavaLight(st)], ['terrain_', 'road_'], 0.5);
   else if ((d.params.night ?? 0) >= 0.3) bakeLight(group, features.glows, ['terrain_', 'road_'], 0.4);
   const boundary = new BoundaryVisual(group, buildBoundary(st));
+  look?.dress(group, st);
   scene.add(group);
   return {
     group,
@@ -232,6 +239,7 @@ export function buildStageVisual(scene: THREE.Scene, st: StagePhysics, treeDensi
       roadside.dispose();
       boundary.dispose();
       gates.dispose();
+      look?.undress();
       scene.remove(group);
       group.traverse((o) => {
         if (o instanceof THREE.InstancedMesh) o.dispose();

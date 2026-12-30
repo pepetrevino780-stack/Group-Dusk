@@ -24,6 +24,7 @@ import { getCarDef } from '../car/carDefs';
 import type { CarId, CarSetup, Difficulty, StageDef } from '../types';
 import { buildStagePhysics } from '../stage/stagePhysics';
 import { buildStageVisual } from '../stage/stageVisual';
+import { RealLook } from '../real/look';
 import { skylineOf } from '../stage/scenery';
 import { findStage, getStage, type StageParams } from '../stage/stages';
 import { SIDE_ROADS } from '../stage/sideRoadTable';
@@ -640,7 +641,8 @@ export class App {
       return null;
     }
     const q = CONFIG.quality[this.settings.quality];
-    const visual = buildStageVisual(this.rc.scene, physics, q.treeDensity, q.treeShadows);
+    this.wearReal(p);
+    const visual = buildStageVisual(this.rc.scene, physics, q.treeDensity, q.treeShadows, this.rc.real);
     const sea = physics.scenery.sea;
     this.rc.backdrop.build(skylineOf(p.def.id, p.def.biome), p.def.biome, p.def.seed, sea?.dir !== undefined ? Math.atan2(sea.dz, sea.dx) : null, sea?.round === true, ((physics.scenery.scene.peakAt ?? 0) * Math.PI) / 180);
     this.stage = {
@@ -655,11 +657,20 @@ export class App {
     return this.stage;
   }
 
+  /** The realistic look comes and goes with the maps that have it. */
+  private wearReal(p: StageParams): void {
+    const rc = this.rc;
+    const on = this.settings.quality === 'high' && this.settings.realSnow && (CONFIG.real.stages as readonly string[]).includes(p.def.id);
+    if (on === (rc.real !== null)) return;
+    rc.real?.dispose();
+    rc.real = on ? new RealLook(rc.renderer, rc.scene, p.def.seed) : null;
+  }
+
   // ---------------------------------------------------------------- the picture behind the menus
 
   /** The map behind the menus is the one raced next. */
   private get homeKey(): string {
-    return `${this.nextPlan().params.def.id} ${this.settings.quality} ${this.settings.reduceMotion}`;
+    return `${this.nextPlan().params.def.id} ${this.settings.quality} ${this.settings.reduceMotion} ${this.settings.realSnow}`;
   }
 
   /** Before the first screen: the menu's picture, ready to be drawn. */
@@ -1361,9 +1372,17 @@ export class App {
     const fine = rc.quality === 'high';
     rc.camera.updateMatrixWorld();
     rc.sky.mesh.position.copy(rc.camera.position);
-    this.stage?.visual.update(this.worldDt, rc.camera);
+    const dt = this.worldDt;
+    this.stage?.visual.update(dt, rc.camera);
     this.worldDt = 0;
     const weather = s?.weather ?? this.home?.weather;
+    if (rc.real && fine && weather) {
+      const still = this.settings.reduceMotion || this.photoOrbit !== null;
+      rc.real.post.blur = still ? 0 : 1;
+      const rush = s && !this.replay && !still ? Math.max(s.speedFeel, this.intro?.rush ?? 0) : 0;
+      rc.real.draw(rc.scene, rc.camera, weather.cars, dt, rush, 1 - weather.tunnel);
+      return;
+    }
     weather?.mirror(fine ? this.speedBlur.picture : null);
     rc.renderer.render(rc.scene, rc.camera);
     if (!weather || !fine) return;
