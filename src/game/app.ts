@@ -259,6 +259,7 @@ export class App {
     this.audio.setVolume(s.volume);
     this.music.setEnabled(s.music);
     this.syncAutoAccel();
+    this.input.quick = CONFIG[s.handling].keys;
     this.touchPad?.setLayout({ size: s.buttonSize, leftHanded: s.leftHanded, tilt: s.tilt });
     this.session?.applySettings(s);
     const root = document.documentElement;

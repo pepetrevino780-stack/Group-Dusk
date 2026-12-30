@@ -24,7 +24,7 @@ function drive(st: StagePhysics, pw: ReturnType<typeof createPhysicsWorld>, help
   const d = st.data;
   const setup = { ...defaultSetup((process.env['CAR'] ?? 'comet') as CarId), tyre: bestTyre(d) };
   if (process.env['MAX']) for (const k of Object.keys(setup.upgrades) as Array<keyof typeof setup.upgrades>) setup.upgrades[k] = 3;
-  const v = new Vehicle({ world: pw.world, surfaces: pw.surfaces, setup, spawn: st.spawn, easy: true, stageGripMul: d.params.gripMul ?? 1, waterAt: st.waterAt });
+  const v = new Vehicle({ world: pw.world, surfaces: pw.surfaces, setup, spawn: st.spawn, easy: !process.env['SPORT'], stageGripMul: d.params.gripMul ?? 1, waterAt: st.waterAt });
   const race = new RaceState(st, 0, 2.5);
   const a = v.collider.handle;
   const b = v.cabin.handle;
@@ -76,7 +76,7 @@ function drive(st: StagePhysics, pw: ReturnType<typeof createPhysicsWorld>, help
     keys.push(want > 0.22 ? 1 : want < -0.22 ? -1 : 0);
     if (flick > 0 || v.driftDir !== 0) keys.length = 0; // after a slide he looks where the car goes now
     const key = keys.length > late ? keys[keys.length - 1 - (side ? 6 : late)]! : 0;
-    digital = smoothDigital(digital, key, 1 / 60);
+    if (v.driftDir === 0) digital = smoothDigital(digital, key, 1 / 60, v.tuning.keys); // in a slide: below
     const flatSide = !!side && !!process.env['FLAT'];
     let steer = side && !flatSide ? want : digital;
     let hand = false;
@@ -104,7 +104,7 @@ function drive(st: StagePhysics, pw: ReturnType<typeof createPhysicsWorld>, help
       // Steers in until the car points through the bend, then by what he sees
       slideKeys.push(v.driftS < 0.6 ? 1 : over ? (Math.abs(v.slideAngle) > 0.15 ? -1 : 0) : need > 0.8 ? 1 : need > 0.42 ? 0 : -1);
       if (t % 6 === 0) slideKey = slideKeys[Math.max(0, slideKeys.length - 11)]!;
-      digital = smoothDigital(digital, (slideKeys.length < 11 ? 1 : slideKey) * v.driftDir, 1 / 60);
+      digital = smoothDigital(digital, (slideKeys.length < 11 ? 1 : slideKey) * v.driftDir, 1 / 60, v.tuning.keys);
       steer = digital;
       worst = Math.max(worst, race.progress.edge);
       out.slides = slides;
@@ -178,7 +178,7 @@ it('steering help', async () => {
         console.log(`SIDE ${p.def.id} #${k} v ${(r.top * 3.6).toFixed(0)}/${(r.low * 3.6).toFixed(0)} ${s.def.kind} ${s.line.lengthM.toFixed(0)}m ${r.ms < 0 ? 'NOT DONE at ' + r.maxS.toFixed(0) : (r.ms / 1000).toFixed(1) + 's'} respawns ${r.respawns} wide ${r.onSide.toFixed(1)} air ${(r.air / 60).toFixed(1)}s bump ${r.bump.toFixed(1)} ${r.miss} cell ${st.terrain.cell.toFixed(1)}`);
       });
     } else {
-      for (const h of process.env['DRIFT'] ? [true] : [false, true]) {
+      for (const h of process.env['DRIFT'] ? [!process.env['SPORT'] && !process.env['NOHELP']] : process.env['SPORT'] ? [false] : [false, true]) {
         const r = drive(st, pw, h, null, Number(process.env['LATE'] ?? 14));
         console.log(`HELP ${p.def.id.padEnd(12)} ${h ? 'help' : 'none'} ${r.ms < 0 ? 'DNF' : (r.ms / 1000).toFixed(1) + 's'} off road ${(r.off / 60).toFixed(1)}s respawns ${r.respawns} ${r.miss} | top ${(r.top * 3.6).toFixed(0)} low ${(r.low * 3.6).toFixed(0)}${r.slides ? ` | slides ${r.slides} widest ${(r.wide ?? 0).toFixed(1)} m past the edge` : ''}`);
       }

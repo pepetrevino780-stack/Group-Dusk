@@ -84,7 +84,8 @@ describe('held drift', () => {
     expect(r.upright).toBe(true);
   });
 
-  it('belongs to Easy handling: Sport is left alone', async () => {
-    expect((await run(false)).dir).toBe(0);
+  it('works the same way in Sport', async () => {
+    expect((await run(false)).dir).toBe((await run(true)).dir);
+    expect((await run(false)).dir).not.toBe(0);
   });
 });
