@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { CONFIG } from '../config';
 import { mulberry32 } from '../core/rng';
+import { POINT_SCALE } from '../render/pointScale';
 
 const vert = /* glsl */ `
 attribute float aSize;
@@ -104,6 +105,7 @@ export class Particles {
       blending: o.additive ? THREE.AdditiveBlending : THREE.NormalBlending,
       uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { uScale: { value: CONFIG.particles.pointScale }, uNear: { value: new THREE.Vector2(...(o.near ?? [1.6, 4.6])) } }]),
     });
+    this.mat.uniforms['uScale'] = POINT_SCALE; // (merge copies)
     this.points = new THREE.Points(this.geo, this.mat);
     this.points.frustumCulled = false;
   }

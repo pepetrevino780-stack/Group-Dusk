@@ -707,7 +707,8 @@ export const CONFIG = {
     dustAlpha: 0.36,
     dustDrag: 1.6,
     dustGravity: -0.6,
-    pointScale: 520, // gl_PointSize = size * pointScale / depth
+    pointScale: 520, // gl_PointSize = size * pointScale / depth...
+    pointScaleAt: 720, // ...in a picture this many pixels high (render/pointScale.ts)
     colors: {
       gravel: 0xc58a68,
       tarmac: 0x9a90a8,

@@ -1332,6 +1332,8 @@ Looks, camera and sound only: the tow (`CONFIG.draft`, `mods.draft`) and the boo
   gain at the bottom but still near 30 (30 Hz screens): back to the start. Phones begin at pixel ratio 1.25 instead of 1.
 - Low quality: cars cast the shadow of six boxes (`CarVisual.plainShadow`), 20-27% fewer triangles, 40 fewer draw calls, no visible
   difference. A shorter view was tried and saves little (0-20%): the weight is near the camera, mostly the cars.
+- **Point sprites follow the height of the picture** (`render/pointScale.ts`, one shared uniform; tuned at 720 pixels). They had a fixed
+  size in pixels: dust and snow clouds covered the road on phones and small windows, and grew when AUTO took pixels away.
 - iOS: sound comes back after a call (`interrupted`, not only `suspended`). Prefixed `user-select: none` on the body. A clear message
   without WebGL. `window.__gd` only in development or with `?gd`.
 - Tutorial: words for the device (phones: no keys), under the car instead of over it.

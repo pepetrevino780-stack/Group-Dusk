@@ -11,6 +11,7 @@ import { inWater, type Water } from '../stage/features';
 import type { Biome } from '../types';
 import type { Zone } from '../stage/course';
 import type { WeatherId } from '../stage/weather';
+import { POINT_SCALE } from './pointScale';
 import type { RenderContext } from './renderer';
 
 const X = CONFIG.weatherFx;
@@ -62,7 +63,7 @@ void main() {
   float d = -mv.z;
   vA = smoothstep(0.7, 2.6, d) * (1.0 - smoothstep(uBox.x * 0.32, uBox.x * 0.5, d));
   vR = aR;
-  gl_PointSize = clamp(uSize * (0.6 + 0.9 * aR) * uScale / max(0.5, d), 1.0, 22.0);
+  gl_PointSize = clamp(uSize * (0.6 + 0.9 * aR) * uScale / max(0.5, d), 1.0, 0.0423 * uScale);
   gl_Position = projectionMatrix * mv;
 }`;
 const dotFrag = /* glsl */ `
@@ -81,7 +82,7 @@ void main() {
   vColor = aColor * uPower;
   vec4 mv = modelViewMatrix * vec4(position, 1.0);
   float d = max(1.0, -mv.z);
-  gl_PointSize = min(260.0, aSize * uScale / d);
+  gl_PointSize = min(0.5 * uScale, aSize * uScale / d);
   gl_Position = projectionMatrix * mv;
   gl_Position.z -= 0.0008 * gl_Position.w;
   vColor *= 1.0 - smoothstep(170.0, 260.0, d);
@@ -222,7 +223,7 @@ export class WeatherFx {
       geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3));
       geo.setAttribute('aSeed', new THREE.BufferAttribute(seed, 3));
       geo.setAttribute('aR', new THREE.BufferAttribute(r, 1));
-      const m = this.keep(new THREE.ShaderMaterial({ vertexShader: dotVert, fragmentShader: dotFrag, transparent: true, depthWrite: false, uniforms: { uCam: { value: this.cam }, uShift: { value: this.shift }, uBox: { value: box }, uTime: this.time, uSize: { value: F.size }, uScale: { value: CONFIG.particles.pointScale }, uSway: { value: F.kind === 'snow' ? 0.35 : 0.12 }, uColor: { value: color }, uAlpha: { value: F.alpha } } }));
+      const m = this.keep(new THREE.ShaderMaterial({ vertexShader: dotVert, fragmentShader: dotFrag, transparent: true, depthWrite: false, uniforms: { uCam: { value: this.cam }, uShift: { value: this.shift }, uBox: { value: box }, uTime: this.time, uSize: { value: F.size }, uScale: POINT_SCALE, uSway: { value: F.kind === 'snow' ? 0.35 : 0.12 }, uColor: { value: color }, uAlpha: { value: F.alpha } } }));
       o = new THREE.Points(geo, m);
     }
     o.frustumCulled = false;
@@ -378,7 +379,7 @@ export class WeatherFx {
     g.setAttribute('aColor', new THREE.BufferAttribute(col, 3));
     g.setAttribute('aSize', new THREE.BufferAttribute(size, 1));
     g.computeBoundingSphere();
-    const m = this.keep(new THREE.ShaderMaterial({ vertexShader: glowVert, fragmentShader: glowFrag, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { uScale: { value: CONFIG.particles.pointScale }, uPower: this.glowPower } }));
+    const m = this.keep(new THREE.ShaderMaterial({ vertexShader: glowVert, fragmentShader: glowFrag, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { uScale: POINT_SCALE, uPower: this.glowPower } }));
     const o = new THREE.Points(g, m);
     o.renderOrder = 14;
     this.group.add(o);

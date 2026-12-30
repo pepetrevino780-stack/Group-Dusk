@@ -1,4 +1,5 @@
 // WebGLRenderer + scene + dusk lighting. Not WebGPU (CLAUDE.md section 2).
+import { fitPoints } from './pointScale';
 import * as THREE from 'three';
 import { CONFIG, type QualityPreset } from '../config';
 import type { SkyColors } from '../stage/scenery';
@@ -47,6 +48,7 @@ export function createRenderContext(container: HTMLElement, quality: QualityPres
   const renderer = new THREE.WebGLRenderer({ antialias: q.antialias, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, q.pixelRatioCap));
   renderer.setSize(window.innerWidth, window.innerHeight);
+  fitPoints(renderer.domElement.height);
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -139,6 +141,7 @@ export function createRenderContext(container: HTMLElement, quality: QualityPres
       setCarPaintQuality(name === 'high');
       const ratio = Math.min(window.devicePixelRatio || 1, pixels || qq.pixelRatioCap);
       if (ratio !== renderer.getPixelRatio()) renderer.setPixelRatio(ratio);
+      fitPoints(renderer.domElement.height);
       const sm = sun.shadow;
       if (sm.mapSize.x !== qq.shadowMap) {
         sm.mapSize.set(qq.shadowMap, qq.shadowMap);
@@ -221,6 +224,7 @@ export function createRenderContext(container: HTMLElement, quality: QualityPres
       camera.aspect = window.innerWidth / window.innerHeight;
       camera.updateProjectionMatrix();
       renderer.setSize(window.innerWidth, window.innerHeight);
+      fitPoints(renderer.domElement.height);
     },
     dispose() {
       setCarEnvironment(null);

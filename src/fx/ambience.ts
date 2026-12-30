@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { CONFIG } from '../config';
 import { mulberry32 } from '../core/rng';
+import { POINT_SCALE } from '../render/pointScale';
 import type { Biome } from '../types';
 
 const A = CONFIG.ambience;
@@ -20,7 +21,7 @@ void main() {
   float d = -mv.z;
   vA = smoothstep(0.8, 3.0, d) * (1.0 - smoothstep(uBox.x * 0.32, uBox.x * 0.5, d));
   vT = aSeed.w;
-  gl_PointSize = clamp(uSize * (0.6 + 0.8 * aSeed.w) * uScale / max(0.5, d), 1.0, 26.0);
+  gl_PointSize = clamp(uSize * (0.6 + 0.8 * aSeed.w) * uScale / max(0.5, d), 1.0, 0.05 * uScale);
   gl_Position = projectionMatrix * mv;
 }`;
 const frag = /* glsl */ `
@@ -62,7 +63,7 @@ export class Ambience {
         uWind: { value: new THREE.Vector3(...look.wind) },
         uSway: { value: look.sway },
         uSize: { value: look.size },
-        uScale: { value: CONFIG.particles.pointScale },
+        uScale: POINT_SCALE,
         uColA: { value: new THREE.Color(look.a) },
         uColB: { value: new THREE.Color(look.b) },
         uAlpha: { value: look.alpha },

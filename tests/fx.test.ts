@@ -4,6 +4,7 @@ import { CONFIG } from '../src/config';
 import { TimeFx } from '../src/fx/timeFx';
 import { Particles } from '../src/fx/particles';
 import { Skidmarks } from '../src/fx/skidmarks';
+import { fitPoints, POINT_SCALE } from '../src/render/pointScale';
 import { shapeAxis, smoothDigital } from '../src/core/input';
 import type { Vehicle } from '../src/car/vehicle';
 
@@ -106,5 +107,16 @@ describe('input shaping', () => {
       n++;
     }
     expect(n / 60).toBeLessThanOrEqual(0.1);
+  });
+});
+
+describe('point sprites', () => {
+  it('cover the same part of the picture whatever its height', () => {
+    fitPoints(720);
+    expect(POINT_SCALE.value).toBe(CONFIG.particles.pointScale);
+    fitPoints(360);
+    expect(POINT_SCALE.value / 360).toBeCloseTo(CONFIG.particles.pointScale / 720, 6);
+    fitPoints(1440);
+    expect(POINT_SCALE.value / 1440).toBeCloseTo(CONFIG.particles.pointScale / 720, 6);
   });
 });

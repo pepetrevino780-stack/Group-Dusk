@@ -24,12 +24,15 @@ export class DustFx {
   wet = false;
   /** Opacity (rivals ahead raise a thinner cloud, so the road stays readable). */
   alpha: number;
+  /** Opacity of bits and glitter: many rivals' glitter ahead adds up to a white wall. */
+  private readonly sparkle: number;
   private readonly acc = new Float32Array(4);
   private readonly bitAcc = new Float32Array(4);
 
   /** rival: thinner clouds that also vanish near the camera, so they never hide the player. */
   constructor(scene: THREE.Scene, density: number, rival = false) {
     this.alpha = P.dustAlpha * (rival ? 0.42 : 1);
+    this.sparkle = rival ? 0.4 : 1;
     this.particles = new Particles({ max: Math.max(64, Math.round(P.dustMax * density)), drag: P.dustDrag, gravity: P.dustGravity, near: rival ? [6.5, 15] : [4.5, 9.5] });
     this.bits = new Particles({ max: Math.max(40, Math.round(P.bitsMax * density)), drag: 0.5, gravity: -9.8 });
     this.glow = new Particles({ max: Math.max(30, Math.round(P.glowMax * density)), drag: 1.2, gravity: -5, additive: true });
@@ -115,7 +118,7 @@ export class DustFx {
           g.bitsLife * (0.6 + rand() * 0.7),
           g.bitsSize * (0.6 + rand()),
           _c,
-          1,
+          this.sparkle,
           0,
         );
       }
