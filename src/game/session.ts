@@ -522,6 +522,9 @@ export class RaceSession {
     this.hud.units = s.units;
     this.hud.setColorBlind(s.colorBlind);
     this.hud.setTextScale(s.textSize);
+    // Takes hold at once, also from the pause menu
+    this.vehicle.easy = s.handling === 'easy';
+    if (this.vehicle.easy) this.vehicle.mods.steerOffset = 0;
     this.coDriver.enabled = s.voice;
     if (!s.voice) this.coDriver.reset(this.race.progress.s);
   }
@@ -1101,7 +1104,7 @@ export class RaceSession {
 
   private onGate(gate: number): void {
     this.stage.visual.gates.pass(gate);
-    if (driftHints > 0 && this.drift.count === 0 && !this.tutorialActive && !this.finished && this.vehicle.easy) {
+    if (driftHints > 0 && this.drift.count === 0 && !this.tutorialActive && !this.finished) {
       driftHints--;
       this.hud.hint(this.deps.platform.isMobile() ? 'TURN + TAP HANDBRAKE TO DRIFT, KEEP THE GAS DOWN' : 'TURN + TAP SPACE TO DRIFT, KEEP THE GAS DOWN', 5);
     }

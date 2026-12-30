@@ -12,9 +12,6 @@ export const CONFIG = {
     accEpsilonS: 1e-7, // float tolerance in the accumulator
   },
   handling: {
-    steerRate: 13, // full lock per second, standing still (x car.steer)...
-    steerRateFast: 4.2, // ...and at top speed: the wheel gets heavy
-    steerReturnMul: 1.5, // it centres itself faster than you can turn it
     downforceK: 0.9,
     airControl: 900,
     antiFlipTorque: 1500,
@@ -55,7 +52,6 @@ export const CONFIG = {
     // * car.rotation; a P controller nudges the chassis toward it (see NOTES "Handling").
     yawAssistGain: 3.4, // N*m per kg per (rad/s) of yaw-rate error
     yawLatShare: 1, // cornering the steering asks for, as a share of what the front tyres hold...
-    yawFade: [13, 46, 0.7], // ...less at speed: full below 13 m/s, 70% at 46 m/s
     yawRateMaxLow: 1.6, // rad/s cap at low speed
     yawAssistFullSpeed: 10, // m/s at which the assist reaches full strength
     driftLimitK: 30, // N*m per kg per rad beyond the car's driftMaxDeg
@@ -64,11 +60,19 @@ export const CONFIG = {
   /** Driving help for the player ("easy" handling, the default; Settings > HANDLING). The car
    *  goes where it points; big slides only happen on purpose, with the handbrake. */
   easy: {
+    /** Full lock per second, standing still and at top speed (x car.steer); it centres itself faster than you can turn
+     *  it; x how quickly a key turns the wheel (core/input.ts). */
+    steerRate: 13,
+    steerRateFast: 13,
+    steerReturnMul: 1.5,
+    keys: 1,
+    yawMax: 1, // x handling.yawRateMaxLow
+    rotation: [0.88, 0.5], // how much of CarConfig.rotation comes through: at least this, share of the difference from 1
+    heft: 1, // x the delay of heavy cars (DriveTune.heftS, gasS)
     grip: 1.36, // all tyres
     speedGrip: [6, 76, 3.6], // x this from 6 to 76 m/s: bends taken at 300 km/h without a fight
     downforce: 1.7, // x handling.downforceK
     maxG: [36, 3.2, 74, 4.3], // cornering ends here (m/s, g, m/s, g), or the nimble cars get twitchy
-    steerRateFast: 13, // full lock per second at top speed (handling.steerRateFast is SPORT)
     rearGripMin: 1.04, // rear axle at least this much of the front (no surprise spins)
     throttleLossMul: 0.4, // power oversteer left over
     yawGainMul: 2.3,
@@ -90,6 +94,42 @@ export const CONFIG = {
     airLevel: 16, // N*m per kg: brings the car level in the air...
     airSteer: 11, // m/s^2 sideways at full lock in the air
     airDamp: 5, // ...without swinging past
+    slide: { rate: 1, angle: 1 }, // held slides (CONFIG.drift): x how quickly the angle follows, x how far it goes
+  },
+  /** SPORT: same machinery, for people who want to do it themselves. The wheel is quicker, the nose bites at once and
+   *  the tail is looser; a little less grip than Easy, and no steering help. Only the player: rivals drive on `easy`. */
+  sport: {
+    steerRate: 22,
+    steerRateFast: 19,
+    steerReturnMul: 1.35,
+    keys: 1.7,
+    yawMax: 1.25,
+    rotation: [0.92, 0.75],
+    heft: 0.45,
+    grip: 1.28,
+    speedGrip: [6, 76, 3.35],
+    downforce: 1.7,
+    maxG: [36, 3.0, 74, 3.95],
+    rearGripMin: 0.98,
+    throttleLossMul: 0.7,
+    yawGainMul: 3.6,
+    overYawMul: 1.8,
+    unwind: 1.2,
+    unwindMin: 0.5,
+    driftMaxDeg: 15,
+    powerSlideDeg: 15,
+    hang: { steer: [0.3, 0.85], from: [6, 14], fast: [30, 60], fastShare: 0.45, tarmac: 0.75, outS: 0.22, backS: 0.14, hold: 11, keep: 0.5 },
+    driftHandDeg: 46,
+    driftHoldS: 0.55,
+    alignPerS: 1,
+    alignKeep: 0.8,
+    handbrakeGripMul: 0.95,
+    slideYawMul: 1.5,
+    offroadGrip: 1.06,
+    airLevel: 11,
+    airSteer: 11,
+    airDamp: 4.5,
+    slide: { rate: 1.25, angle: 1.1 },
   },
   /** Steering help (game/steerHelp.ts). */
   steerHelp: {

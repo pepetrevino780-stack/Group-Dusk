@@ -33,12 +33,13 @@ export function shapeAxis(x: number, deadzone: number): number {
   return Math.sign(x) * n * n; // curve sign(x)*x*x
 }
 
-export function smoothDigital(cur: number, target: number, dt: number): number {
+/** `quick`: x how fast a key turns the wheel (Sport). */
+export function smoothDigital(cur: number, target: number, dt: number, quick = 1): number {
   const c = CONFIG.input;
   const returning = target === 0 || target * cur < 0;
   const rate = returning ? c.steerReturn : c.steerRampUp;
   const d = target - cur;
-  const step = rate * dt;
+  const step = rate * quick * dt;
   return Math.abs(d) <= step ? target : cur + Math.sign(d) * step;
 }
 
@@ -48,6 +49,8 @@ export class InputManager {
     left: false, right: false, gas: false, brake: false, handbrake: false, nitro: false, tilt: null, resetTap: false, cameraTap: false,
   };
   autoAccel = false;
+  /** x how fast a key turns the wheel (CONFIG.easy.keys / CONFIG.sport.keys). */
+  quick = 1;
   /** Escape / P / gamepad Start. Called from the DOM event (works while the loop is paused).
    *  P is there because Esc also leaves fullscreen on CrazyGames (their technical requirements
    *  suggest an extra pause key). Returns true when it opened the pause menu; the event is then
@@ -154,7 +157,7 @@ export class InputManager {
     const left = this.down('KeyA') || this.down('ArrowLeft') || t.left;
     const right = this.down('KeyD') || this.down('ArrowRight') || t.right;
     const digitalTarget = (right ? 1 : 0) - (left ? 1 : 0);
-    this.digitalSteer = smoothDigital(this.digitalSteer, digitalTarget, dt);
+    this.digitalSteer = smoothDigital(this.digitalSteer, digitalTarget, dt, this.quick);
     let steer = this.digitalSteer;
     if (Math.abs(padSteer) > Math.abs(steer)) steer = padSteer;
     if (t.tilt !== null && Math.abs(t.tilt) > Math.abs(steer)) steer = t.tilt;

@@ -98,21 +98,23 @@ export function slipGrip(ground: Ground, slipRad: number): number {
   const g = CONFIG.grounds[ground];
   return 1 - (1 - g.slide) * smooth(g.slideDeg[0] * RAD, g.slideDeg[1] * RAD, Math.abs(slipRad));
 }
-/** Cornering (rad/s) the steering asks for: what the front tyres hold (friction `grip`), less at high speed. */
-/** Easy handling: the tyres hold on harder the faster you go, so a key press moves the car as much at speed as in town. */
-export function speedGrip(absV: number): number {
-  const [v0, v1, top] = CONFIG.easy.speedGrip;
+/** What a handling setting is made of: CONFIG.easy or CONFIG.sport. */
+type Widen<T> = T extends number ? number : T extends readonly unknown[] ? { readonly [K in keyof T]: Widen<T[K]> } : T extends object ? { readonly [K in keyof T]: Widen<T[K]> } : T;
+export type Handling = Widen<typeof CONFIG.easy>;
+
+/** The tyres hold on harder the faster you go, so a key press moves the car as much at speed as in town. */
+export function speedGrip(absV: number, e: Handling = CONFIG.easy): number {
+  const [v0, v1, top] = e.speedGrip;
   return 1 + (top - 1) * clamp((absV - v0) / (v1 - v0), 0, 1);
 }
-/** Hardest cornering (g) with Easy handling: more the faster you go, so the bends stay comfortable flat out. */
-export function maxG(absV: number): number {
-  const [v0, g0, v1, g1] = CONFIG.easy.maxG;
+/** Hardest cornering (g): more the faster you go, so the bends stay comfortable flat out. */
+export function maxG(absV: number, e: Handling = CONFIG.easy): number {
+  const [v0, g0, v1, g1] = e.maxG;
   return g0 + (g1 - g0) * clamp((absV - v0) / (v1 - v0), 0, 1);
 }
-export function yawLimit(absV: number, grip: number, easy = false): number {
-  const [v0, v1, low] = H.yawFade;
-  const fade = easy ? speedGrip(absV) : 1 - (1 - low) * clamp((absV - v0) / (v1 - v0), 0, 1);
-  return Math.min(H.yawRateMaxLow, (grip * 9.81 * H.yawLatShare * fade) / Math.max(absV, 1));
+/** Cornering (rad/s) the steering asks for: what the front tyres hold (friction `grip`). */
+export function yawLimit(absV: number, grip: number, e: Handling = CONFIG.easy): number {
+  return Math.min(H.yawRateMaxLow * e.yawMax, (grip * 9.81 * H.yawLatShare * speedGrip(absV, e)) / Math.max(absV, 1));
 }
 /** Front wheel angle at full lock: just enough for that turn, so the wheel is light in town and heavy at speed. */
 export function steerLimit(absV: number, yaw: number, wheelbase: number): number {
@@ -138,7 +140,7 @@ export interface VehicleOptions {
   isAI?: boolean;
   /** Whole-stage grip multiplier (ice), StageParams.gripMul. */
   stageGripMul?: number;
-  /** Driving help (CONFIG.easy): the player's car. */
+  /** Which handling: CONFIG.easy, or CONFIG.sport (only the player can choose it). */
   easy?: boolean;
   /** Depth of water here (0..1), stagePhysics waterAt. */
   waterAt?: (x: number, y: number, z: number) => number;
@@ -167,7 +169,7 @@ export class Vehicle {
 
   // Driving state
   steerAngle = 0;
-  /** Driving help on (Settings; can change between runs). */
+  /** Easy handling, else Sport (Settings; can change between runs). */
   easy: boolean;
   /** Nitro tank 0..1 and whether it is burning now. */
   nitro = 1;
@@ -357,6 +359,11 @@ export class Vehicle {
     );
   }
 
+  /** The numbers of the handling that is on. */
+  get tuning(): Handling {
+    return this.easy ? CONFIG.easy : CONFIG.sport;
+  }
+
   fixedUpdate(input: InputState, dt: number): void {
     const ev = this.events;
     ev.landingImpact = 0;
@@ -378,13 +385,12 @@ export class Vehicle {
     const absV = Math.abs(speed);
     const vmax = c.vmax * this.mul.topSpeed * this.mods.topSpeedMul * (1 + CONFIG.draft.vmaxAdd * perk.draft * this.mods.draft) * (1 + CONFIG.catchUp.vmaxAdd * this.mods.catchUp) * this.updateNitro(input, dt) * (this.kickS > 0 ? CONFIG.drift.kickVmax : 1);
     this.vmaxEff = vmax;
-    this.pedal = tune.gasS > 0 && !this.boosting ? Math.min(input.throttle, this.pedal + dt / tune.gasS) : input.throttle;
+    this.pedal = tune.gasS > 0 && !this.boosting ? Math.min(input.throttle, this.pedal + dt / (tune.gasS * this.tuning.heft)) : input.throttle;
     this.throttle = input.throttle;
     this.brake = input.brake;
     this.handbrake = input.handbrake;
 
-    const E = CONFIG.easy;
-    const easy = this.easy;
+    const E = this.tuning;
     const fast = clamp(absV / c.vmax, 0, 1);
     // What the car stands on (average of the wheels that touch).
     let brakeGround = 0;
@@ -426,17 +432,17 @@ export class Vehicle {
       g.brake = brakeGround;
     }
 
-    // 2. steering: quick and light when slow, heavy at speed, back to the centre by itself
+    // 2. steering: quick, back to the centre by itself even quicker
     const turning = Math.abs(input.steer) > Math.abs(this.steerIn) && input.steer * this.steerIn >= 0;
-    this.steerIn = moveToward(this.steerIn, input.steer, lerp(H.steerRate, easy ? E.steerRateFast : H.steerRateFast, fast) * c.steer * (turning ? 1 : H.steerReturnMul) * dt);
-    if (easy) this.updateDrift(input, dt);
+    this.steerIn = moveToward(this.steerIn, input.steer, lerp(E.steerRate, E.steerRateFast, fast) * c.steer * (turning ? 1 : E.steerReturnMul) * dt);
+    this.updateDrift(input, dt);
     const drifting = this.driftDir !== 0;
     const slid = this.loose;
     const ease = this.mods.ease * (1 - slid); // no help with the brakes once the slide is on
     let maxSteer = steerLimit(absV, this.maxYaw, c.wheelX * 2);
-    // The tail coming round: the front wheels are unwound a little (Easy).
+    // The tail coming round: the front wheels are unwound a little.
     const asked = Math.abs(this.steerIn) * this.maxYaw;
-    if (easy && !drifting && this.slideOkS <= 0 && absV > 8 && asked > 0.05 && Math.abs(this.yawNow) > asked) maxSteer *= Math.max(E.unwindMin, 1 - (Math.abs(this.yawNow) / asked - 1) * E.unwind);
+    if (!drifting && this.slideOkS <= 0 && absV > 8 && asked > 0.05 && Math.abs(this.yawNow) > asked) maxSteer *= Math.max(E.unwindMin, 1 - (Math.abs(this.yawNow) / asked - 1) * E.unwind);
     // In a slide the front wheels point where the car is going: opposite lock.
     const target = drifting ? clamp(this.slideAngle * 0.9 + this.steerIn * 0.1, -H.maxSteerLow, H.maxSteerLow) : this.steerIn * maxSteer;
     this.steerAngle = drifting ? moveToward(this.steerAngle, target, 5 * dt) : Math.abs(target - this.steerAngle) > 0.2 ? moveToward(this.steerAngle, target, 5 * dt) : target;
@@ -480,8 +486,8 @@ export class Vehicle {
     const hb = input.handbrake && !drifting;
     if (hb) this.slideOkS = E.driftHoldS;
     else this.slideOkS = Math.max(0, this.slideOkS - dt);
-    const rearFix = easy ? Math.max(1, (c.gripFront * E.rearGripMin) / c.gripRear) : 1;
-    const traction = (easy ? tune.spin : 1.2) * this.mul.traction;
+    const rearFix = Math.max(1, (c.gripFront * E.rearGripMin) / c.gripRear);
+    const traction = tune.spin * this.mul.traction;
     const moved = tune.transfer * this.shift * (1 - slid); // share of the grip that sits on the other axle now (in a slide all four share it)
     let frontGrip = 0;
     for (let i = 0; i < 4; i++) {
@@ -491,7 +497,7 @@ export class Vehicle {
       let f = engine * w.driveShare;
       let b = (brakeImpulse * (rear ? 1 - H.brakeFront : H.brakeFront)) / 2 + engineBrake * w.driveShare + rolling / 4;
       let grip = this.wheelGrip[i] ?? 1;
-      if (easy) grip *= E.grip * (rear ? rearFix : 1) * (this.wheelOffroad[i] ? E.offroadGrip : 1);
+      grip *= E.grip * (rear ? rearFix : 1) * (this.wheelOffroad[i] ? E.offroadGrip : 1);
       if (this.mods.hold > 0) grip *= 1 + CONFIG.steerHelp.holdGrip * this.mods.hold;
       if (this.wheelOffroad[i]) grip *= perk.offroad;
       if (moved !== 0) grip *= rear ? 1 + moved : 1 - moved;
@@ -500,11 +506,11 @@ export class Vehicle {
       // Tyres let go little by little as they slide more.
       grip *= slipGrip(this.wheelGround[i] ?? 'gravel', this.wheelBeta[i] ?? 0);
       // Gas on the rear axle costs it sideways hold, gas on the front axle washes the nose wide.
-      if (w.driveShare > 0 && absV > H.throttleLossMinSpeed) grip *= 1 - (rear ? c.throttleRearLoss : 0.22) * gas * (easy ? E.throttleLossMul : 1) * (rear ? tune.rearLoss : tune.front < 1 ? 0.5 : 1);
+      if (w.driveShare > 0 && absV > H.throttleLossMinSpeed) grip *= 1 - (rear ? c.throttleRearLoss : 0.22) * gas * E.throttleLossMul * (rear ? tune.rearLoss : tune.front < 1 ? 0.5 : 1);
       if (hb && rear) {
         f = 0;
         b = (c.handbrakeForce * dt) / 2;
-        grip *= H.handbrakeRearGripMul * (easy ? E.handbrakeGripMul / rearFix : 1);
+        grip *= H.handbrakeRearGripMul * (E.handbrakeGripMul / rearFix);
       }
       // Wheelspin: more push than the tyre can hold is lost.
       if (f > hold * traction && absV < 30) f = hold * traction;
@@ -515,7 +521,7 @@ export class Vehicle {
       }
       vc.setWheelEngineForce(i, f);
       vc.setWheelBrake(i, f !== 0 ? 0 : b);
-      if (easy) grip *= lerp(speedGrip(absV), CONFIG.drift.grip, rear ? slid : slid * slid);
+      grip *= lerp(speedGrip(absV, E), CONFIG.drift.grip, rear ? slid : slid * slid);
       vc.setWheelFrictionSlip(i, grip);
       // Side flex of the tyre: how much it slips sideways before it bites (more on loose ground).
       vc.setWheelSideFrictionStiffness(i, CONFIG.grounds[this.wheelGround[i] ?? 'gravel'].bite * (rear ? S.rearBite : 1));
@@ -562,7 +568,7 @@ export class Vehicle {
     // Downforce along chassis -Y (only with wheels on the ground, so it never pushes an
     // upside-down car into the sky).
     if (grounded > 0) {
-      const df = H.downforceK * (easy ? E.downforce : 1) * speed * speed;
+      const df = H.downforceK * E.downforce * speed * speed;
       _tmp.copy(_up).multiplyScalar(-df);
       this.addForce(_tmp);
     }
@@ -605,26 +611,26 @@ export class Vehicle {
       const ramp = clamp(absV / H.yawAssistFullSpeed, 0, 1);
       // The steering asks for about as much cornering as the front tyres hold, less at high speed.
       // Gas pushes a front-driven car wide; lifting or a touch of brake tucks the nose in.
-      const agile = easy ? Math.max(0.88, 1 + (c.rotation - 1) * 0.5) * (this.slideOkS > 0 ? E.slideYawMul : 1) : c.rotation;
+      const agile = Math.max(E.rotation[0], 1 + (c.rotation - 1) * E.rotation[1]) * (this.slideOkS > 0 ? E.slideYawMul : 1);
       const nose = tune.nose[0] + tune.nose[1] * gas;
       const tuck = nose + 0.08 * Math.min(input.brake, 0.6);
-      this.maxYaw = yawLimit(absV, frontGrip * (1 + tuck), easy) * agile;
-      if (easy && this.slideOkS <= 0) this.maxYaw = Math.min(this.maxYaw, (maxG(absV) * cap * 9.81) / Math.max(absV, 1));
+      this.maxYaw = yawLimit(absV, frontGrip * (1 + tuck), E) * agile;
+      if (this.slideOkS <= 0) this.maxYaw = Math.min(this.maxYaw, (maxG(absV, E) * cap * 9.81) / Math.max(absV, 1));
       // The drivetrain in a bend: what lifting or braking at speed does, and what the gas does.
       this.maxYaw *= turnShape(tune, absV, gas, Math.abs(this.steerIn));
       let targetYaw = -this.steerIn * this.maxYaw * (this.reversing || speed < H.reverseShownMs ? -1 : 1);
-      if (tune.heftS > 0) targetYaw = this.askYaw += (targetYaw - this.askYaw) * Math.min(1, dt / tune.heftS);
+      if (tune.heftS > 0) targetYaw = this.askYaw += (targetYaw - this.askYaw) * Math.min(1, dt / (tune.heftS * E.heft));
       // Turning faster than asked for (the tail is coming round): held back harder.
-      const over = easy && Math.abs(yawRate) > Math.abs(targetYaw) + 0.02 && yawRate * targetYaw >= 0 ? E.overYawMul * tune.settle : 1;
-      if (tune.hang > 0) targetYaw += this.hangOut(easy && !drifting && this.slideOkS <= 0, absV, gas, loose, dt);
-      let tau = (targetYaw - yawRate) * tune.turnIn * H.yawAssistGain * (easy ? E.yawGainMul * over : 1) * this.massKg * ramp;
+      const over = Math.abs(yawRate) > Math.abs(targetYaw) + 0.02 && yawRate * targetYaw >= 0 ? E.overYawMul * tune.settle : 1;
+      if (tune.hang > 0) targetYaw += this.hangOut(!drifting && this.slideOkS <= 0, absV, gas, loose, dt);
+      let tau = (targetYaw - yawRate) * tune.turnIn * H.yawAssistGain * (E.yawGainMul * over) * this.massKg * ramp;
       if (linLen > H.driftLimitMinSpeed) {
         const vf = _lin.dot(_fwd);
         const vr = _lin.dot(_right);
         const beta = Math.atan2(vr, Math.abs(vf)); // + = travelling to the right of the nose
         this.slideAngle = beta;
         const power = tune.powerSlide * E.powerSlideDeg * loose * gas * Math.abs(this.steerIn);
-        const limit = easy ? (this.slideOkS > 0 ? E.driftHandDeg : Math.min(c.driftMaxDeg, E.driftMaxDeg) + power) : c.driftMaxDeg;
+        const limit = this.slideOkS > 0 ? E.driftHandDeg : Math.min(c.driftMaxDeg, E.driftMaxDeg) + power;
         const excess = Math.abs(beta) - (Math.max(limit, this.hang + 4) * Math.PI) / 180;
         if (excess > 0) tau += -Math.sign(beta) * excess * H.driftLimitK * this.massKg;
       }
@@ -632,7 +638,7 @@ export class Vehicle {
       _tmp.copy(_up).multiplyScalar(tau);
       this.addTorque(_tmp);
       // Help: the car goes where it points. Sideways speed is traded for forward speed.
-      if (easy && !drifting && this.slideOkS <= 0) {
+      if (!drifting && this.slideOkS <= 0) {
         const side = _lin.dot(_right);
         const f = side * this.massKg * E.alignPerS * align * (1 - 0.7 * Math.min(1, this.hang / 8)) * ramp * (1 - slid);
         _tmp.copy(_right).multiplyScalar(-f);
@@ -650,7 +656,7 @@ export class Vehicle {
     }
 
     // Help in the air: the car levels itself and stops tumbling, so it lands on its wheels.
-    if (easy && grounded === 0) {
+    if (grounded === 0) {
       const av = body.angvel(_rapVec2);
       // Turn that brings the car's up axis back to vertical (up x worldUp)
       _tmp.set(-_up.z * E.airLevel - av.x * E.airDamp, -av.y * E.airDamp * 0.35, _up.x * E.airLevel - av.z * E.airDamp).multiplyScalar(this.massKg);
@@ -748,13 +754,13 @@ export class Vehicle {
     const W = D.drive[c.drive];
     const into = this.steerIn * this.driftDir;
     const gas = this.boosting ? 1 : input.throttle;
-    const max = driftMaxAngle(this.vel.length(), c, g.angle, gas, input.handbrake) * lerp(D.wideAngle, 1, this.mods.tight);
+    const max = driftMaxAngle(this.vel.length(), c, g.angle, gas, input.handbrake) * lerp(D.wideAngle, 1, this.mods.tight) * this.tuning.slide.angle;
     const steering = into > 0.12;
     const counter = into < -0.1;
     let want = steering ? max * lerp(D.holdMin, 1, Math.min(1, (into - 0.12) / 0.8)) : counter ? -14 : 0;
     if (!input.handbrake) want *= want > 0 ? lerp(W.lift, 1, Math.min(1, gas * 1.5)) : 1;
     else if (!counter) want = Math.max(want, max * 0.8);
-    const quick = 0.5 + 0.5 * c.steer;
+    const quick = (0.5 + 0.5 * c.steer) * this.tuning.slide.rate;
     const up = (input.handbrake ? D.handRate : D.inRate) * W.swing * quick * g.loosen;
     const down = (steering ? D.easeRate : counter ? (D.counterRate[0] + D.counterRate[1] * -into) * W.counter * quick : D.neutralRate) + (gas < 0.15 && !input.handbrake ? D.liftRate : 0);
     this.driftRate = moveToward(this.driftRate, clamp((want - this.driftAngle) * D.follow, -down * Math.sqrt(g.regain), up), D.rateGain * dt);
@@ -792,7 +798,7 @@ export class Vehicle {
   /** Rear-wheel drive on the gas: the tail is carried round to an angle that follows the pedal and the wheel, and comes
    *  back when either is let go. Returns what that adds to the turn (rad/s). */
   private hangOut(on: boolean, absV: number, gas: number, loose: number, dt: number): number {
-    const T = CONFIG.easy.hang;
+    const T = this.tuning.hang;
     const steer = clamp((Math.abs(this.steerIn) - T.steer[0]) / (T.steer[1] - T.steer[0]), 0, 1);
     const want = on ? this.def.tune.hang * gas * steer * clamp((absV - T.from[0]) / (T.from[1] - T.from[0]), 0, 1) * lerp(1, T.fastShare, clamp((absV - T.fast[0]) / (T.fast[1] - T.fast[0]), 0, 1)) * lerp(T.tarmac, 1, loose) : 0;
     this.hang += (want - this.hang) * Math.min(1, dt / (want > this.hang ? T.outS : T.backS));

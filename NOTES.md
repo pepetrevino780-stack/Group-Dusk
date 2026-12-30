@@ -845,7 +845,7 @@ rays use membership CAR / filter WORLD.
 ### Handling, nitro, buying cars, dents (2026-12-23, requested by the owner)
 - **`physics.version` is 2**: ghosts and best runs recorded before this are not comparable.
 - **Easy handling** (`CONFIG.easy`, Settings > HANDLING, default on): more grip, the car lines up with
-  its travel by itself, the handbrake still slides. "Sport" is the old handling. `npm run probe -- easy`
+  its travel by itself, the handbrake still slides. "Sport" was the old handling until 29 Dec (see "Sport handling"). `npm run probe -- easy`
   prints slide and settle times (before: 5 of 8 cars never recovered from full lock at 90 km/h).
 - **Nitro** (`CONFIG.nitro`; E / N / Shift, gamepad B or RB, touch button): refills over time, faster
   while sliding or in a slipstream. It cannot burn during the countdown. Rivals use it too.
@@ -1130,7 +1130,7 @@ Brief: more angle, tighter hairpins, speed kept, no surprise reverse, smooth rec
 - **The corner decides too** (`steerHelp.slideRoom`, only with steering help on): bends wider than about 70 m take 74% of the angle and 80% of the pull, from 28 m on all of it; and the pull never takes the car across the inside edge within 0.7 s, except where a path leaves. Rivals and SPORT are not touched by it.
 - Keyboard stand-in (keys only, 0.18-0.23 s late, `DRIFT=1 npm run probe -- help`), four cars on the ten twistiest stages, 40 runs each way: with slides 11 resets and 53 min 9 s, without 9 resets and 54 min 52 s. Before `slideRoom` it was 28 resets, most of them with the rear-driven cars. The ones left happen while gripping, not in the slide.
 - Physics version 8: older ghosts show as legacy; times, medals and saves stay.
-- Tests A-K of the brief: `tests/slide.test.ts`. SPORT handling still has no held slide; it got the reverse fix.
+- Tests A-K of the brief: `tests/slide.test.ts`. SPORT handling got the held slide on 29 Dec.
 
 ## The slipstream and the catch-up boost you can see (27 Dec; requested by the owner, second version the same evening)
 
@@ -1300,3 +1300,18 @@ Looks, camera and sound only: the tow (`CONFIG.draft`, `mods.draft`) and the boo
 - On the road (`session.watchRivals`, numbers in `CONFIG.talk`): hits are always answered; passes both ways, chasing, their own
   trick, your crashes, the last tenth and small talk only after some quiet. Measured with the autopilot: 4 to 9 lines a race.
 - `line` left the podium acts: `Talk.podium` / `Talk.filler`.
+
+## Sport handling (29 Dec; the owner: "doesnt feel responsive especially the steering")
+- Cause: Sport was still the physics from before the overhaul, on cars that are 35% faster by now. Mean of 13 cars on gravel: a third
+  to half of Easy's turn, 0.41-0.44 s to change direction (Easy 0.19), and up to 0.5 s of turning after letting go.
+- Now both are the same machinery with their own numbers: `CONFIG.easy`, `CONFIG.sport`, read through `Vehicle.tuning`. No more
+  `easy ? a : b` in `vehicle.ts`. Sport: quicker wheel and keys (`keys`, x in `core/input.ts`), firmer yaw, less weight in heavy cars
+  (`heft`), a little less grip and cornering, a looser tail, held slides that open wider and faster. No steering help, as before.
+- Now (gravel, 60-180 km/h): half of the turn after 0.07 s, 0.13 s to change direction, straight 0.10-0.12 s after letting go.
+- Easy and the rivals (always `easy`) are unchanged: `sport.probe` prints the same numbers for Easy, car by car, before and after.
+  So `physics.version` stays.
+- HANDLING takes hold at once, also from the pause menu. Bent steering pulls about half as hard as before (25 degrees in 4 s).
+- `npm run probe -- sport.probe` (answer to the wheel, next to Easy), `sportspin` (rough hands, does it spin), `SPORT=1 .. -- help` (whole
+  stages, keys 0.23 s late, no help: eight stages, 0 finished before, 8 now; all maps once: 79 of 80 finished, loop-lake runs
+  past the probe's 200 s as it does on Easy without help). Guards: `tests/sport.test.ts`.
+- The stand-in in `help.probe` moved its key twice per tick during a slide; older DRIFT=1 numbers in these notes are from before that.
