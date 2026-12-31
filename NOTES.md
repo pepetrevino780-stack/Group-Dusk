@@ -1348,33 +1348,34 @@ Looks, camera and sound only: the tow (`CONFIG.draft`, `mods.draft`) and the boo
 - **Nobody could test**: a real phone, a real graphics card, a 4 GB Chromebook, a gamepad, Safari.
 
 
-## The realistic snow look (30 Dec; requested by the owner, with a reel of a snow rally that goes from low-poly to realistic in 12 steps)
-- **One map first**: `CONFIG.real.stages` = Polar Forest. HIGH quality only, `settings.realSnow` (SETTINGS > GRAPHICS > POLAR FOREST:
-  REALISTIC / LOW-POLY). Everything in `src/real/`; drawing only: road, collider, times, rivals and saves are untouched.
-- Our own cars, track and names; nothing of the reel's car or scene was copied, only the list of techniques:
-  1. noise: one tiling picture (`noise.ts`: hills, lumps, grains, cracks) feeds snow, ice, rock, clouds, spray and caked snow
-  2. normals: height of the road = noise + three wandering pairs of ruts with a pressed tread (`snow.ts`), worked out per pixel
-  3. roughness: packed ruts and icy patches shine, loose snow does not
-  4. ambient occlusion: contact shadows in the picture (`post.ts`) + a map of the shade under every tree (`ground.ts buildShade`)
-  5. sky: evening sky per pixel with lit clouds, mountains with ridges (`sky.ts`), and both baked into the environment light
-  6. soft shadows: 2048 map, 124 m wide, set ahead of the car, moving in whole points; beyond it the shade map carries on
-  7. planar reflection: frozen ponds in the hollows (`CONFIG.real.ponds`); the nearest one in view mirrors sky, mountains, woods
-  8. light through snow: wrapped, warm, strongest against the sun; needles let light through as well
-  9. particles: low powder behind every wheel, round lit clods, soft flakes
-  10. volumetric light: headlight cones and sun rays past the trees
-  11. motion blur from depth, every car with its own movement (up to 9), the same trail at any frame rate, none with REDUCE MOTION
-  12. film colours: full brightness range, ACES curve, warm lights over blue shadows, vignette, grain
-- **Trees**: near = trunk + drooping cards with painted twigs (400-800 triangles), far = a photo of the same tree taken at load, one draw
-  call per square for all kinds. Extra firs between them stand only where no car can go (17 m past the road's edge).
-- **Ponds** must stay 5 m off the road and may not cover the ground within a car's reach by more than 25 cm (`tests/real.test.ts`): the first
-  list had one that ran over the road at 748 m.
-- **Effects that write their colour straight to the screen** go through `render/film.ts`: `uFilm` is 1 only while the scene is drawn for the
-  film, so podium, garage and reveal look as before.
-- **Cost** (software renderer, 960x540): 1.0-1.4 M triangles, 470-870 draw calls (forest-01 low-poly: 1.0 M, 815); a picture takes about 7
-  times as long there, almost all of it per pixel, half of it edge smoothing and contact shadows. AUTO has steps of its own on this map
-  (`realLadder`: pixel ratio 1.5 .. 0.8, the last one without those two); below that the setting flips to LOW-POLY by itself.
-- Found on the way and fixed for all maps: headlight cones had broken pixels along their edge (`pow` of a negative number under edge
-  smoothing): dotted white arcs around rivals in dark weather.
-- TRY IT next to the setting drives the map at once with your own car, also while Snow is locked (a test drive: no rewards, no medals; a
-  LOW picture becomes AUTO from HIGH down).
-- **Not tested**: a real graphics card. Watch the frame rate there first.
+## The realistic look (31 Dec; requested by the owner: tone it down, make it fast, one system, every map)
+- **One system for all 80 maps**, in `src/real/`, drawing only: road, collider, times, rivals and saves are untouched. It began on
+  30 Dec as a snow look for Polar Forest alone (from a reel that goes from low-poly to realistic in 12 steps; only the list of techniques was
+  used: noise, normals, roughness, contact shadows, sky, soft shadows, mirror, light through things, particles, light in the air, motion blur, film colours).
+- **What differs, and where it stands**
+  - map: nothing of its own. `air.ts airOf(params)` works sky, sun, haze, clouds, stars, light and exposure out of what the map already has: its palette
+    (`CONFIG.sky` + `scene.sky`), its `weather` and its `night`. The sun stands ahead of the race and to one side (`look.ts sunAt`), over the sea if there is one.
+  - land: one block in `CONFIG.real.lands` (sun, light, clouds, colour of rock and cover on the horizon, what lies on things, what cakes on cars...).
+  - everywhere the same: the shaders, the leaf picture, the noise picture, the camera (`post.ts`) and all numbers above `lands`.
+- **A new map** gets the look by itself. **A new land** needs a block in `lands` (the type checker asks for it) and, for a new kind of tree, a line in `trees.ts TREES`.
+- Surfaces (`surface.ts`, patches of the standard material): snow has land, road, ice, cleared, rock; the other lands soil, track, tar, stone, which keep the
+  colours the land is painted in. Boards with words are `sign`: always clean and lit. Roads that are not snow take colour from `CONFIG.stageLook.road/roadOf`
+  and shape from `CONFIG.real.tracks` per ground; painted lines stay.
+- Lamps: `bakeLight` writes into an attribute of its own (`aLamp`) for this look: it adds to the light instead of the paint, so pools of light survive the night.
+- Trees: firs and palms are built; every other crown grows leaf cards over the low-poly model, so shape and colours are the known ones. Far away: a photo
+  of the same tree taken at load, one draw call per square whatever the kinds, and the same photo throws the shadows.
+- Horizon (`sky.ts`): one ring of land with a height rule per skyline (range, mesas, peaks, city, volcano with lava and ash, plains, peak).
+- Coloured skies throw paler light (`LIGHT` in sky.ts, sunlight at half its colour): with the full colour a red evening made everything red and the road hard to read.
+- Cars get `CONFIG.real.paint` times the sky's light: they were grey against bright ground.
+- Setting: SETTINGS > GRAPHICS > LOOK: REALISTIC / LOW-POLY (`settings.realLook`, new name on purpose: AUTO may have switched the first, heavy version off). HIGH only;
+  AUTO has steps of its own (`realLadder`) and goes back to LOW-POLY where a device is too slow. TRY IT went: the next race shows it anyway.
+- **Cost** (software renderer, 960x540, same picture size; low-poly -> realistic): forest-01 812 -> 626 draw calls, 969k -> 809k triangles, 769 -> 968 ms; city-02 404 -> 392,
+  557 -> 556 ms; tunnel-01 653 -> 788 ms; coast-01 543 -> 571 ms. The first version on Polar Forest took about 7 times as long as low-poly.
+- **Shaders are kept between maps** (`render/programs.ts`): building them is what takes longest on many computers. They level off at about 85 after all lands. What makes
+  them multiply: numbers written into the text of a shader (car sizes in `caked.ts` did; now uniforms), and hand-written ShaderMaterials (numbered anew by three.js, so those are not kept).
+- Wet roads: `wetMaterial` now adds to whatever patch a material already has; in this look it mirrors the last finished picture.
+- Effects that write their colour straight to the screen go through `render/film.ts`; shaders that multiply colour with opacity themselves call `film()` (slipstream).
+- Ponds (`CONFIG.real.ponds`, Polar Forest) must stay 5 m off the road and may not cover ground within a car's reach by more than 25 cm (`tests/real.test.ts`).
+- The pictures on the map cards (`src/assets/maps`) were taken again in this look.
+- **Not tested**: a real graphics card, a real phone, Safari. Watch the frame rate there first.
+

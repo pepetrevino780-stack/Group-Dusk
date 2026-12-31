@@ -82,7 +82,8 @@ export function airOf(p: StageParams): Air {
     stars: moon ? 1 : Math.max(0, k * 1.6 - 0.6),
     sun: sunC,
     ambient: L.ambient * W.hemi * (1 - N.lightDark * k),
-    exposure: R.exposure * L.exposure * pal.exposure,
+    // Eyes get used to the dark: the road must stay easy to read at night and in a storm
+    exposure: R.exposure * L.exposure * pal.exposure * (1 + 0.22 * k + 0.2 * (1 - W.sun)),
     near: W.fog ? W.fog[0] : R.fog.near,
     far: W.fog ? W.fog[1] : L.farM * W.far,
   };
