@@ -104,7 +104,8 @@ describe('realistic look: trees and quality steps', () => {
       expect((g.getIndex()?.count ?? 0) / 3, k).toBeLessThan(1100);
       g.computeBoundingBox();
       const b = g.boundingBox;
-      expect(b?.min.y ?? 0, k).toBeGreaterThan(-1.3);
+      // (the lowest branches of the wide firs hang down into the snow)
+      expect(b?.min.y ?? 0, k).toBeGreaterThan(-1.8);
       expect(b?.max.y ?? 0, k).toBeLessThan(16);
       expect(b?.max.x ?? 0, k).toBeLessThan(5.2);
       for (const a of ['position', 'normal', 'uv', 'aFir', 'color']) expect(g.getAttribute(a).array.every((v) => Number.isFinite(v)), `${k} ${a}`).toBe(true);

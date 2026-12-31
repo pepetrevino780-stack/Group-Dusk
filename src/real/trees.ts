@@ -363,7 +363,7 @@ function crown(kind: PlantKind, o: Crown, rand: () => number): THREE.BufferGeome
     U.normalize().applyAxisAngle(T, rand() * 6.3);
     const V = T.clone().cross(U);
     M.addScaledVector(N, s * (0.12 + 0.2 * rand()));
-    const shade = 0.5 + 0.5 * ((M.y - lo) / Math.max(0.4, hi - lo)) ** 0.7;
+    const shade = 0.5 + 0.5 * Math.max(0, (M.y - lo) / Math.max(0.4, hi - lo)) ** 0.7;
     const top = o.small ? 0.5 : 0;
     const q = ([[-1, -1], [1, -1], [1, 1], [-1, 1]] as const).map(([x, y]) => G.add([M.x + (U.x * x + V.x * y) * s, M.y + (U.y * x + V.y * y) * s, M.z + (U.z * x + V.z * y) * s], [N.x + U.x * x * 0.3, N.y + 0.35 + U.y * x * 0.3, N.z + U.z * x * 0.3], 1, x * 0.5 + 0.5, top + (y * 0.49 + 0.5) * 0.5, Math.min(1, shade), 1, col)) as [number, number, number, number];
     G.idx.push(q[0], q[1], q[2], q[0], q[2], q[3]);
