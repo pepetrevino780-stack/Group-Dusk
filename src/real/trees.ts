@@ -128,8 +128,8 @@ export function firGeometry(f: Fir, seed: number): THREE.BufferGeometry {
       const w = len * (0.42 + 0.1 * rand()) + 0.08;
       const droop = (0.22 + 0.32 * (1 - t)) * (0.7 + 0.6 * rand());
       const rows: Array<[number, number, number]> = []; // left, middle, right
-      for (let s = 0; s <= 3; s++) {
-        const v = s / 3;
+      for (let s = 0; s <= 2; s++) {
+        const v = s / 2;
         const out = len * (v * (1 - 0.1 * droop * v));
         const up = y + len * (0.16 * v - droop * 1.35 * v * v);
         const wide = w * (0.75 + 0.25 * Math.sin(Math.PI * v));
@@ -143,7 +143,7 @@ export function firGeometry(f: Fir, seed: number): THREE.BufferGeometry {
         }) as [number, number, number];
         rows.push(p);
       }
-      for (let s = 0; s < 3; s++) {
+      for (let s = 0; s < 2; s++) {
         const [A, B] = [rows[s], rows[s + 1]];
         if (!A || !B) continue;
         for (const q of [0, 1] as const) idx.push(A[q], A[q + 1] as number, B[q], A[q + 1] as number, B[q + 1] as number, B[q]);

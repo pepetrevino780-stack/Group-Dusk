@@ -1345,3 +1345,32 @@ Looks, camera and sound only: the tow (`CONFIG.draft`, `mods.draft`) and the boo
   frame. Then `pack -- --full`.
 - **Nobody could test**: a real phone, a real graphics card, a 4 GB Chromebook, a gamepad, Safari.
 
+
+## The realistic snow look (30 Dec; requested by the owner, with a reel of a snow rally that goes from low-poly to realistic in 12 steps)
+- **One map first**: `CONFIG.real.stages` = Polar Forest. HIGH quality only, `settings.realSnow` (SETTINGS > GRAPHICS > POLAR FOREST:
+  REALISTIC / LOW-POLY). Everything in `src/real/`; drawing only: road, collider, times, rivals and saves are untouched.
+- Our own cars, track and names; nothing of the reel's car or scene was copied, only the list of techniques:
+  1. noise: one tiling picture (`noise.ts`: hills, lumps, grains, cracks) feeds snow, ice, rock, clouds, spray and caked snow
+  2. normals: height of the road = noise + three wandering pairs of ruts with a pressed tread (`snow.ts`), worked out per pixel
+  3. roughness: packed ruts and icy patches shine, loose snow does not
+  4. ambient occlusion: contact shadows in the picture (`post.ts`) + a map of the shade under every tree (`ground.ts buildShade`)
+  5. sky: evening sky per pixel with lit clouds, mountains with ridges (`sky.ts`), and both baked into the environment light
+  6. soft shadows: 2048 map, 124 m wide, set ahead of the car, moving in whole points; beyond it the shade map carries on
+  7. planar reflection: frozen ponds in the hollows (`CONFIG.real.ponds`); the nearest one in view mirrors sky, mountains, woods
+  8. light through snow: wrapped, warm, strongest against the sun; needles let light through as well
+  9. particles: low powder behind every wheel, round lit clods, soft flakes
+  10. volumetric light: headlight cones and sun rays past the trees
+  11. motion blur from depth, every car with its own movement (up to 9), the same trail at any frame rate, none with REDUCE MOTION
+  12. film colours: full brightness range, ACES curve, warm lights over blue shadows, vignette, grain
+- **Trees**: near = trunk + drooping cards with painted twigs (400-800 triangles), far = a photo of the same tree taken at load, one draw
+  call per square for all kinds. Extra firs between them stand only where no car can go (17 m past the road's edge).
+- **Ponds** must stay 5 m off the road and may not cover the ground within a car's reach by more than 25 cm (`tests/real.test.ts`): the first
+  list had one that ran over the road at 748 m.
+- **Effects that write their colour straight to the screen** go through `render/film.ts`: `uFilm` is 1 only while the scene is drawn for the
+  film, so podium, garage and reveal look as before.
+- **Cost** (software renderer, 960x540): 1.0-1.4 M triangles, 470-870 draw calls (forest-01 low-poly: 1.0 M, 815); a picture takes about 7
+  times as long there, almost all of it per pixel, half of it edge smoothing and contact shadows. AUTO has steps of its own on this map
+  (`realLadder`: pixel ratio 1.5 .. 0.8, the last one without those two); below that the setting flips to LOW-POLY by itself.
+- Found on the way and fixed for all maps: headlight cones had broken pixels along their edge (`pow` of a negative number under edge
+  smoothing): dotted white arcs around rivals in dark weather.
+- **Not tested**: a real graphics card. Watch the frame rate there first.

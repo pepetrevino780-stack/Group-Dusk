@@ -184,8 +184,10 @@ export class FloraVisual {
       }
       else if (real) {
         const kind = REAL_KIND[k] ?? 'thing';
-        if (kind !== 'thing') smoothNormals(g);
-        m = plantMaterial(this.u, 0, l.reach, 0, kind === 'thing' ? F.sway : 0);
+        smoothNormals(g);
+        const round = plantMaterial(this.u, 0, l.reach, 0, kind === 'thing' ? F.sway : 0);
+        round.flatShading = false;
+        m = round;
         realMaterial(m as THREE.MeshStandardMaterial, real.u, kind);
         this.own.push(m);
       }

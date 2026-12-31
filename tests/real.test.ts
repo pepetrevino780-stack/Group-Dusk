@@ -98,7 +98,7 @@ describe('realistic look: trees and quality steps', () => {
   it('keeps a near fir affordable and inside its size', () => {
     for (const f of Object.values(FIRS)) {
       const g = firGeometry(f, 1);
-      expect((g.getIndex()?.count ?? 0) / 3).toBeLessThan(1500);
+      expect((g.getIndex()?.count ?? 0) / 3).toBeLessThan(900);
       g.computeBoundingBox();
       expect(g.boundingBox?.max.y ?? 0).toBeLessThan(f.h * 1.02);
       expect(g.boundingBox?.max.x ?? 0).toBeLessThan(f.r * 1.3);

@@ -133,7 +133,7 @@ void main() {
   vec2 v = (vUv - 0.5) * vec2(mix(1.0, uAspect, 0.5), 1.0);
   col *= uExposure * (1.0 - ${P.vignette.toFixed(2)} * smoothstep(0.25, 1.0, dot(v, v) * 1.7));
   float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
-  col *= mix(vec3(0.88, 1.0, 1.13), vec3(1.035, 1.015, 0.93), smoothstep(0.04, 0.75, l));
+  col *= mix(vec3(0.88, 1.0, 1.13), vec3(1.02, 1.02, 0.945), smoothstep(0.04, 0.75, l));
   col = aces(col);
   l = dot(col, vec3(0.2126, 0.7152, 0.0722));
   col = mix(vec3(l), col, 1.06);
