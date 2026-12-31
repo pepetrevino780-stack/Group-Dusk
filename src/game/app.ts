@@ -569,6 +569,21 @@ export class App {
     return { mode: 'career', params: p, setup: { ...defaultSetup(carId), look: defaultSetup(carId).look }, ghost: 'none', tutorial: false, challenge: null, testDrive: true, carLocked: true, tyreLocked: false, back: () => void menus.openGarage(this, 'cars'), contracts: [], contractsRerolled: false };
   }
 
+  /** SETTINGS > GRAPHICS > TRY IT: the realistic map with your own car, no rewards, also while it is still locked. */
+  tryRealPlan(): DrivePlan {
+    const s = this.settings;
+    s.realSnow = true;
+    if (s.quality !== 'high') {
+      // It needs the high preset; AUTO takes it back down where that is too much
+      s.quality = 'high';
+      s.autoQuality = true;
+      s.pixels = 0;
+      this.auto = null;
+    }
+    this.applySettings();
+    return { ...this.testDrivePlan(this.save.data.selectedCar), params: getStage(CONFIG.real.stages[0] ?? 'snow-01'), setup: this.setupFor(this.save.data.selectedCar), back: () => this.showMain() };
+  }
+
   /** Main menu "Next race": the first one still to finish, in one click. */
   nextPlan(): DrivePlan {
     const id = this.save.data.lastStage;

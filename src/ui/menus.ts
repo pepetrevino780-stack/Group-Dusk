@@ -412,6 +412,7 @@ export function settings(app: App, onBack: () => void, modal: boolean): Screen {
         st.quality = v === 'auto' ? app.firstQuality : v;
       });
       choice(gfx, 'POLAR FOREST', ['realistic', 'low-poly'] as const, () => (st.realSnow ? 'realistic' : 'low-poly'), (v) => (st.realSnow = v === 'realistic'));
+      if (!app.session) button(gfx, 'TRY IT', () => void app.drive(app.tryRealPlan()), { alt: true, cls: 'small-btn' });
       h('span', 'small', 'Anti-aliasing, tree density and the Polar Forest look change on the next stage load / reload. The realistic look needs HIGH quality.', gfx);
       // Audio
       const aud = section('AUDIO');

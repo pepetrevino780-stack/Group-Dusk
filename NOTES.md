@@ -1375,4 +1375,6 @@ Looks, camera and sound only: the tow (`CONFIG.draft`, `mods.draft`) and the boo
   (`realLadder`: pixel ratio 1.5 .. 0.8, the last one without those two); below that the setting flips to LOW-POLY by itself.
 - Found on the way and fixed for all maps: headlight cones had broken pixels along their edge (`pow` of a negative number under edge
   smoothing): dotted white arcs around rivals in dark weather.
+- TRY IT next to the setting drives the map at once with your own car, also while Snow is locked (a test drive: no rewards, no medals; a
+  LOW picture becomes AUTO from HIGH down).
 - **Not tested**: a real graphics card. Watch the frame rate there first.
