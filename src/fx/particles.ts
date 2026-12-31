@@ -13,7 +13,8 @@ varying vec4 vColor;
 uniform float uScale;
 uniform vec2 uNear; uniform float uFilm;
 varying vec3 vWhat; // which piece of the noise, and 1 = a cloud, 0 = a bit
-varying vec3 vView;
+varying vec3 vSun; varying vec3 vLight; varying vec3 vShine; // film: toward the sun on the screen; light from all sides and from the sun
+uniform vec3 uFilmSun; uniform vec3 uFilmSunC; uniform vec3 uFilmAir;
 #include <fog_pars_vertex>
 void main() {
   vColor = aColor;
@@ -28,15 +29,22 @@ void main() {
     mvPosition.xyz += (fract(id * vec3(0.7548, 0.5698, 0.3247)) - 0.5) * vec3(0.9, 0.5, 0.9);
     size *= 0.35 + 1.1 * fract(id * 0.6180) * fract(id * 0.4142);
   }
-  vView = mvPosition.xyz;
+  if (uFilm > 0.5) {
+    vSun = normalize((viewMatrix * vec4(uFilmSun, 0.0)).xyz);
+    vLight = uFilmAir;
+    // Against the light a cloud glows
+    vShine = uFilmSunC * 0.3 * (vWhat.z < 0.5 ? 0.12 : 0.22 + 0.9 * pow(max(0.0, dot(normalize(mvPosition.xyz), vSun)), 5.0));
+  }
   gl_PointSize = size * uScale / max(0.1, -mvPosition.z);
   gl_Position = projectionMatrix * mvPosition;
+  // What has faded out is not drawn at all: right in front of the lens it would cover the whole screen with nothing
+  if (vColor.a < 0.004) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
   #include <fog_vertex>
 }`;
 
 const frag = /* glsl */ `
-varying vec4 vColor; varying vec3 vWhat; varying vec3 vView;
-uniform float uFilm; uniform vec3 uFilmSun; uniform vec3 uFilmSunC; uniform vec3 uFilmAir; uniform sampler2D uFilmNoise;
+varying vec4 vColor; varying vec3 vWhat; varying vec3 vSun; varying vec3 vLight; varying vec3 vShine;
+uniform float uFilm; uniform vec3 uFilmSunC; uniform sampler2D uFilmNoise;
 #include <fog_pars_fragment>
 void main() {
   vec2 d = gl_PointCoord - 0.5;
@@ -44,23 +52,20 @@ void main() {
   if (r > 1.0) discard;
   if (uFilm > 0.5) {
     // Lit by the low sun: clods of snow are round, clouds torn at the edge and bright against the light
-    vec3 sun = normalize((viewMatrix * vec4(uFilmSun, 0.0)).xyz);
-    vec2 q = vec2(d.x, -d.y) * 2.0;
-    vec3 n = vec3(q, sqrt(1.0 - r));
     float a = vColor.a;
     vec3 c = vColor.rgb;
   #ifndef SPARK
     c = mix(vec3(dot(c, vec3(0.3, 0.55, 0.15))), c, 0.62); // dust in the air is paler than dust on the ground
   #endif
-    float l = max(0.0, dot(n, sun));
+    float l = max(0.0, 2.0 * (d.x * vSun.x - d.y * vSun.y) + sqrt(1.0 - r) * vSun.z);
+    vec3 light = vLight + vShine;
     if (vWhat.z < 0.5) {
       a *= smoothstep(1.0, 0.6, r);
-      l = 0.12 + 0.88 * l;
+      light += uFilmSunC * (0.264 * l);
     } else {
-      vec2 at = gl_PointCoord * 0.3 + vWhat.xy;
-      float t = texture2D(uFilmNoise, at).r * 0.6 + texture2D(uFilmNoise, at * 2.3).g * 0.4;
-      a *= 0.8 * smoothstep(0.05, 0.75, (1.0 - r) * 0.95 + (t - 0.5) * 1.5 - 0.12) * (1.0 - r * r);
-      l = 0.22 + 0.3 * l + 0.9 * pow(max(0.0, dot(normalize(vView), sun)), 5.0);
+      vec2 t = texture2D(uFilmNoise, gl_PointCoord * 0.42 + vWhat.xy).rg;
+      a *= 0.8 * smoothstep(0.05, 0.75, (1.0 - r) * 0.95 + (t.r * 0.6 + t.g * 0.4 - 0.5) * 1.5 - 0.12) * (1.0 - r * r);
+      light += uFilmSunC * (0.09 * l);
     }
   #ifdef SPARK
     // Sparks shine by themselves; white glitter is snow
@@ -69,9 +74,9 @@ void main() {
     #else
       float own = 1.0;
     #endif
-    gl_FragColor = vec4(mix(c * (uFilmAir + uFilmSunC * l * 0.3) * a, c * a * 3.0, own), a * (1.0 - own));
+    gl_FragColor = vec4(mix(c * light * a, c * a * 3.0, own), a * (1.0 - own));
   #else
-    gl_FragColor = vec4(c * (uFilmAir + uFilmSunC * l * 0.3), a);
+    gl_FragColor = vec4(c * light, a);
   #endif
     return;
   }
