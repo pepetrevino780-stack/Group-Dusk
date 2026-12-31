@@ -108,6 +108,7 @@ export class RealLook {
       if (!(o instanceof THREE.Mesh)) return;
       const g = o.geometry as THREE.BufferGeometry;
       const m = o.material as THREE.Material;
+      if (!m.transparent) o.renderOrder = o.name.startsWith('road') ? 2 : o.name.startsWith('terrain_') ? 3 : o.name === 'outer_land' ? 4 : o.renderOrder;
       if (o.name === 'over_snowPines') o.visible = false;
       else if (o.name.startsWith('terrain_')) {
         gridNormals(g, st.terrain);
@@ -128,13 +129,14 @@ export class RealLook {
         sides.add(m);
         delete m.userData['real'];
         realMaterial(m as THREE.MeshStandardMaterial, u, kind);
-      } else if (m instanceof THREE.MeshStandardMaterial && !m.transparent && !m.userData['real']) realMaterial(m, u, 'thing');
+      } else if (m instanceof THREE.MeshStandardMaterial && !m.transparent && !m.userData['real']) realMaterial(m, u, m.emissiveMap ? 'sign' : 'thing');
     });
     const snow = this.keep(new THREE.MeshStandardMaterial());
     realMaterial(snow, u, 'land');
     for (const g of buildBanks(st)) {
       const m = new THREE.Mesh(this.keep(g), snow);
       m.receiveShadow = true;
+      m.renderOrder = 1;
       m.name = 'snow_bank';
       group.add(m);
     }

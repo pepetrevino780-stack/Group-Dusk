@@ -1049,7 +1049,7 @@ export const CONFIG = {
     maxSkipM: 170,
     minIslandM: 9,
     clearOtherM: 34,
-    signScale: 1.45,
+    signScale: 1.8,
     signM: 4.4, // the fork sign stands where the two roads are this far apart
   },
   /** Hidden finds (stage/eggs.ts). */
@@ -1739,24 +1739,26 @@ export const CONFIG = {
   real: {
     stages: ['snow-01'],
     /** QUALITY: AUTO on these maps: pixel ratios to go through; at `litePixels` and below without the dearest effects. After the last one the map is drawn low-poly again. */
-    pixels: [1.5, 1.25, 1, 0.8],
-    litePixels: 0.8,
+    pixels: [1.5, 1.25, 1, 0.9],
+    litePixels: 0.9,
+    startPixels: 1.25, // AUTO begins here until it knows the device
     /** Low evening sun, ahead and to the right of the start: long shadows over the road, light through the snow. */
     sun: { azimuthDeg: 4, elevationDeg: 14, color: 0xffe0be, power: 4.1 },
     sky: { power: 0.62, hemi: 0.12, exposure: 0.98 },
     fog: { near: 60, far: 2600, color: 0xb9b4bd, density: 0.00062 },
     farM: 1900,
     shadow: { map: 2048, halfM: 62, aheadM: 34, radius: 1.6, normalBias: 0.06, bias: -0.0006 },
+    sign: 1.05, // boards with words shine by themselves: the sun stands behind them
     snow: { color: 0xeef2fa, bump: 0.95, glow: 0.2 },
     road: { bump: 1.25 },
     /** Snow pushed aside by the plough: metres from the road's edge, height, one point every so many metres. */
     bank: { fromM: -0.5, widthM: 4.4, highM: 1.25, stepM: 0.8, across: 9 },
     /** Frozen hollows beside the road: metres along, side (1 = right), metres below the road. */
     ponds: { 'snow-01': [[550, 1, 1.1], [725, 1, 1.3], [1125, 1, 1.6], [1375, -1, 2.2], [1950, -1, 1.1]] as ReadonlyArray<readonly [number, number, number]> },
-    mirror: { reachM: 130, scale: 0.5 },
+    mirror: { reachM: 95, scale: 0.5 },
     /** Extra firs that only fill the picture: this many tries round every tree, never nearer to a road than a car can get. */
-    tree: { nearM: 95, more: 2, withinM: [2.6, 6.5], edgeM: 17 },
-    post: { samples: 4, ao: 1.15, aoRadiusM: 1.1, shutter: 0.42, blurMax: 0.045, blurSteps: 9, rays: 0.3, bloom: 0.16, vignette: 0.32, grain: 0.028 },
+    tree: { nearM: 72, more: 2, withinM: [2.6, 6.5], edgeM: 17 },
+    post: { samples: 4, ao: 1.15, aoRadiusM: 1.1, shutter: 0.15, blurMax: 0.014, blurSteps: 5, rush: 0.012, sharpen: 0.35, rays: 0.3, bloom: 0.16, vignette: 0.32, grain: 0.028 },
     beam: 1.1, // headlight beams in the air
     headlight: 1.3, // times brighter on the road
     /** Snow off every wheel: per metre, size, lifetime, up (m/s), opacity. */

@@ -62,7 +62,7 @@ export class CarVisual {
     const def = getCarDef(carId);
     this.wheelBaseY = def.wheels.map((w) => w.pos.y);
     this.wheelRadius = def.wheels.map((w) => w.radius);
-    if (!carHasCoat()) this.hull = [new THREE.Box3().setFromObject(n.body), new THREE.Box3().setFromObject(n.glass)]; // before the parts are merged
+    if (merged || !carHasCoat()) this.hull = [new THREE.Box3().setFromObject(n.body), new THREE.Box3().setFromObject(n.glass)]; // before the parts are merged
     if (merged) mergeStaticCar(this.built);
     this.decor = new CarDecor(carId, n);
     this.glow = new LampGlow(this.built.lamps);

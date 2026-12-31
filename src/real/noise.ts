@@ -73,7 +73,35 @@ function cracks(rand: () => number, cells: number): Float32Array {
   return out;
 }
 
+function tiling(d: Uint8Array): THREE.DataTexture {
+  const t = new THREE.DataTexture(d, N, N, THREE.RGBAFormat);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.minFilter = THREE.LinearMipmapLinearFilter;
+  t.magFilter = THREE.LinearFilter;
+  t.generateMipmaps = true;
+  t.anisotropy = 4;
+  t.needsUpdate = true;
+  return t;
+}
+
+/** Steepness of the hills (RG) and lumps (BA) of the noise, so that a bump costs one look-up instead of three. */
+export const SLOPE_GAIN = 2.4;
+let slopes: THREE.DataTexture | null = null;
 let made: THREE.DataTexture | null = null;
+
+export function realSlopes(): THREE.DataTexture {
+  if (slopes) return slopes;
+  const src = realNoise().image.data as Uint8Array;
+  const d = new Uint8Array(N * N * 4);
+  const at = (x: number, y: number, c: number): number => (src[(((y + N) % N) * N + ((x + N) % N)) * 4 + c] ?? 0) / 255;
+  const put = (v: number): number => Math.max(0, Math.min(255, Math.round(128 + v * SLOPE_GAIN * 127)));
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) for (const c of [0, 1]) {
+    const i = (y * N + x) * 4 + c * 2;
+    d[i] = put(at(x + 2, y, c) - at(x - 2, y, c));
+    d[i + 1] = put(at(x, y + 2, c) - at(x, y - 2, c));
+  }
+  return (slopes = tiling(d));
+}
 
 /** Made once and kept: every stage uses the same one. */
 export function realNoise(): THREE.DataTexture {
@@ -95,12 +123,6 @@ export function realNoise(): THREE.DataTexture {
     d[i * 4 + 2] = Math.floor(rand() * 256);
     d[i * 4 + 3] = Math.round((crack[i] ?? 0) * 255);
   }
-  made = new THREE.DataTexture(d, N, N, THREE.RGBAFormat);
-  made.wrapS = made.wrapT = THREE.RepeatWrapping;
-  made.minFilter = THREE.LinearMipmapLinearFilter;
-  made.magFilter = THREE.LinearFilter;
-  made.generateMipmaps = true;
-  made.anisotropy = 4;
-  made.needsUpdate = true;
+  made = tiling(d);
   return made;
 }

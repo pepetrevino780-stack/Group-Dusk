@@ -376,7 +376,10 @@ export class RaceSession {
       const pose = o.ghost ? st.spawn : (grid[slot++] ?? st.spawn);
       this.opponents.push(new OpponentClass({ pw, stage: st, scene: rc.scene, rival: o.rival, setup: o.setup, gripUse: o.gripUse, ...(o.drift !== undefined ? { drift: o.drift } : {}), tier: o.tier, seed: o.seed, ghost: o.ghost, grid: pose, rubber: o.rubber ?? false, explore: o.explore ?? 0, nitro: opts.nitro, dust: density * 0.3 }));
       const car = this.opponents[this.opponents.length - 1]?.car;
-      if (car) rc.real?.coat(car);
+      if (car && rc.real) {
+        rc.real.coat(car);
+        car.plainShadow();
+      }
       this.passSide.push(0);
       this.mapCars.push({ x: 0, z: 0, u: 0, place: 0, color: o.setup.look.primary });
     }

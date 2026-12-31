@@ -573,6 +573,7 @@ export class App {
   tryRealPlan(): DrivePlan {
     const s = this.settings;
     s.realSnow = true;
+    s.realPixels = 0;
     if (s.quality !== 'high') {
       // It needs the high preset; AUTO takes it back down where that is too much
       s.quality = 'high';
@@ -691,7 +692,7 @@ export class App {
     if (on ? rc.real?.id === p.def.id : !rc.real) return;
     rc.real?.dispose();
     rc.real = on ? new RealLook(rc.renderer, rc.scene, p.def.id, p.def.seed) : null;
-    this.autoReal = on && this.settings.autoQuality ? new AutoQuality('high', window.devicePixelRatio || 1, 0, realLadder(window.devicePixelRatio || 1)) : null;
+    this.autoReal = on && this.settings.autoQuality ? new AutoQuality('high', window.devicePixelRatio || 1, this.settings.realPixels || CONFIG.real.startPixels, realLadder(window.devicePixelRatio || 1)) : null;
     if (on) this.takeRealLevel();
     else rc.setQuality(this.settings.quality, this.settings.pixels);
   }
@@ -702,6 +703,8 @@ export class App {
     if (!rc.real) return;
     const s = this.settings;
     const l = this.autoReal?.level ?? { quality: 'high', pixels: CONFIG.real.pixels[0] };
+    rc.real.post.fine = !this.autoReal && s.quality === 'high';
+    if (this.autoReal && l.quality === 'high') s.realPixels = l.pixels;
     rc.real.post.lite = s.quality === 'low' || l.quality === 'low' || l.pixels <= CONFIG.real.litePixels;
     rc.setQuality(s.quality, s.quality === 'low' ? s.pixels : l.pixels);
     if (l.quality === 'high') return;
@@ -746,8 +749,18 @@ export class App {
     v.setArea(this.homeArea);
     v.update(0);
     // Shaders first, so that it does not appear in pieces
-    await Promise.race([this.rc.renderer.compileAsync(this.rc.scene, this.rc.camera), new Promise((r) => setTimeout(r, 1500))]).catch(() => {});
+    await this.warm();
     if (wanted()) curtain(false);
+  }
+
+  /** Compile the shaders of the scene in the background. The realistic look draws to a picture of its own, which needs its own
+   *  versions of them: compiled for the screen they would all be made again in the first second of the race. */
+  private async warm(): Promise<void> {
+    const { renderer, scene, camera, real } = this.rc;
+    renderer.setRenderTarget(real ? real.post.target(renderer) : null);
+    const done = renderer.compileAsync(scene, camera);
+    renderer.setRenderTarget(null);
+    await Promise.race([done, new Promise((r) => setTimeout(r, real ? 6000 : 1500))]).catch(() => {});
   }
 
   /** Off to a race (or to another map): the menu's car, dust and weather go. */
@@ -767,7 +780,9 @@ export class App {
   /** Start a drive: load the stage (if needed), build the session, show the driving screen. */
   async drive(plan: DrivePlan): Promise<void> {
     if (this.intro) return; // already on the way
-    if (!this.rc.real && this.auto?.climb()) this.takeLevel();
+    if (this.rc.real) {
+      if (this.autoReal?.climb()) this.takeRealLevel();
+    } else if (this.auto?.climb()) this.takeLevel();
     this.disposeSession();
     this.homeRun++; // a map still being built for the menu is not needed any more
     this.homeFor = '';
@@ -916,7 +931,7 @@ export class App {
     intro.step('lights');
     if (!this.podiumCode && opponents.length > 0) void import('../podium/show').then((m) => (this.podiumCode = m)).catch(() => {}); // without it: straight to the results
     // Shaders ready before the first frame, so nothing stutters at the start.
-    await Promise.race([this.rc.renderer.compileAsync(this.rc.scene, this.rc.camera), new Promise((r) => setTimeout(r, 1500))]).catch(() => {});
+    await this.warm();
     if (!this.session) return;
     intro.start(this.session);
     this.loop.resetAccumulator();

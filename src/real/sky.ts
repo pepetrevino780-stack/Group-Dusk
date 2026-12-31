@@ -171,8 +171,9 @@ export class RealSky {
     const uniforms = { uNoise: { value: realNoise() }, uSunW: { value: this.sunDir }, uSunC: { value: this.sunColor }, uTime: { value: 0 }, uDisc: { value: 1 } };
     this.sky = new THREE.Mesh(new THREE.SphereGeometry(600, 48, 24), new THREE.ShaderMaterial({ vertexShader: skyVert, fragmentShader: skyFrag, side: THREE.BackSide, depthWrite: false, fog: false, uniforms }));
     this.hills = new THREE.Mesh(mountainRing(seed), new THREE.ShaderMaterial({ vertexShader: hillVert, fragmentShader: hillFrag, side: THREE.DoubleSide, depthWrite: false, fog: false, uniforms }));
-    this.sky.renderOrder = -3;
-    this.hills.renderOrder = -2;
+    // Last of all solid things: only where nothing stands in front
+    this.sky.renderOrder = 8;
+    this.hills.renderOrder = 9;
     this.sky.frustumCulled = this.hills.frustumCulled = false;
     this.group.name = 'real_sky';
     this.group.add(this.sky, this.hills);

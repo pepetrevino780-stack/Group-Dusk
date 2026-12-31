@@ -108,9 +108,9 @@ describe('realistic look: trees and quality steps', () => {
 
   it('steps down on a slow machine and gives the look up in the end', () => {
     const steps = realLadder(2);
-    expect(steps.map((s) => s.pixels)).toEqual([1.5, 1.25, 1, 0.8, 0.8]);
+    expect(steps.map((s) => s.pixels)).toEqual([1.5, 1.25, 1, 0.9, 0.9]);
     expect(steps[steps.length - 1]?.quality).toBe('low');
-    expect(realLadder(1).map((s) => s.pixels)).toEqual([1, 0.8, 0.8]);
+    expect(realLadder(1).map((s) => s.pixels)).toEqual([1, 0.9, 0.9]);
     const a = new AutoQuality('high', 1, 0, realLadder(1));
     expect(a.level).toEqual({ quality: 'high', pixels: 1 });
     for (let i = 0; i < 20 * 60 && a.level.quality === 'high'; i++) a.note(1 / 12);

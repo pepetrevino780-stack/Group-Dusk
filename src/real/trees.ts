@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { mulberry32 } from '../core/rng';
 import type { PlantKind } from '../stage/flora';
-import { SHADE_HEAD, SHADE_LIGHTS, type RealUniforms } from './snow';
+import { DULL, SHADE_HEAD, SHADE_LIGHTS, type RealUniforms } from './snow';
 
 interface Fir {
   h: number;
@@ -286,10 +286,40 @@ export class RealWoods {
         // Both sides of a card are lit as the outside of the tree
         .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal *= faceDirection;')
         .replace('#include <lights_fragment_begin>', SHADE_LIGHTS)
+        .replace('#include <lights_fragment_maps>', DULL)
         .replace('#include <lights_fragment_end>', THROUGH);
     };
     m.customProgramCacheKey = () => `real-fir-${reach}`;
     return m;
+  }
+
+  /** Shadows of all firs: the same pictures, standing across the light. Two triangles a tree, and only in the shadow pass. */
+  shadows(list: ReadonlyArray<{ kind: PlantKind; x: number; y: number; z: number; scale: number }>, sun: THREE.Vector3): { group: THREE.Group; own: Array<{ dispose(): void }> } {
+    const group = new THREE.Group();
+    group.name = 'fir_shadows';
+    const own: Array<{ dispose(): void }> = [];
+    const m = new THREE.MeshBasicMaterial({ map: this.atlas.texture, alphaTest: 0.5, side: THREE.DoubleSide, colorWrite: false, depthWrite: false });
+    own.push(m);
+    const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.atan2(sun.x, sun.z));
+    const at = new THREE.Matrix4();
+    for (const k of KINDS) {
+      const some = list.filter((e) => e.kind === k);
+      if (!some.length) continue;
+      const g = this.quad.clone();
+      const u = this.which(k) * 0.25;
+      g.setAttribute('uv', new THREE.Float32BufferAttribute([u + 0.001, 0, u + 0.249, 0, u + 0.249, 1, u + 0.001, 1], 2));
+      const im = new THREE.InstancedMesh(g, m, some.length);
+      const [hw, h] = this.farSize(k);
+      some.forEach((e, i) => im.setMatrixAt(i, at.compose(new THREE.Vector3(e.x, e.y, e.z), q, new THREE.Vector3(hw * e.scale, h * e.scale, 1))));
+      im.castShadow = true;
+      im.frustumCulled = false;
+      im.count = 0;
+      im.onBeforeShadow = () => void (im.count = some.length);
+      im.onAfterShadow = () => void (im.count = 0);
+      own.push(g, im);
+      group.add(im);
+    }
+    return { group, own };
   }
 
   /** `from`: metres from the camera where the pictures take over. One material for all kinds (attribute aWhich = `which`). */
@@ -327,6 +357,7 @@ export class RealWoods {
         vec3 normal = normalize((viewMatrix * vec4(outward, 0.0)).xyz);
         vec3 nonPerturbedNormal = normal;`)
         .replace('#include <lights_fragment_begin>', SHADE_LIGHTS)
+        .replace('#include <lights_fragment_maps>', DULL)
         .replace('#include <lights_fragment_end>', THROUGH);
     };
     m.customProgramCacheKey = () => `real-fir-far-${from}`;

@@ -123,6 +123,16 @@ export class FloraVisual {
     });
     this.fill(tall, TALL[this.biome], plantMaterial(this.u, 0, near, 0, F.sway), shadows, () => plantMaterial(this.u, 0, near, 0, 0, 0.9));
     this.far(tall, plantMaterial(this.u, near, Infinity, 0, 0), high ? 1 : 0.62, () => plantMaterial(this.u, near, Infinity, 0, 0, 0.8));
+    if (look) {
+      const all: Array<{ kind: PlantKind; x: number; y: number; z: number; scale: number }> = [];
+      for (let i = 0; i < tall.scale.length; i++) {
+        const kind = TALL[this.biome][tall.kind[i] ?? 0];
+        if (kind && FIRS[kind]) all.push({ kind, x: tall.pos[i * 3] ?? 0, y: tall.pos[i * 3 + 1] ?? 0, z: tall.pos[i * 3 + 2] ?? 0, scale: tall.scale[i] ?? 1 });
+      }
+      const sh = look.woods.shadows(all, look.sky.sunDir);
+      this.own.push(...sh.own);
+      this.group.add(sh.group);
+    }
     const L = st.lowPlants;
     const keep: number[] = [];
     for (let i = 0; i < L.count; i++) if ((L.keep[i] ?? 0) < (high ? 1 : 0.42) && dry(L, i)) keep.push(i);
@@ -194,7 +204,7 @@ export class FloraVisual {
       const im = new THREE.InstancedMesh(g, m, Math.max(1, most[i] ?? 0));
       im.count = 0;
       im.frustumCulled = false; // refilled with what is in view
-      im.castShadow = shadows;
+      im.castShadow = shadows && !(real && own); // (the firs of that look have cheaper ones)
       im.receiveShadow = real !== null;
       im.name = `plants_${k}`;
       im.setColorAt(0, _c.setHex(0xffffff));
@@ -223,7 +233,8 @@ export class FloraVisual {
       const spec = FAR_OF[kinds[l.kind[i] ?? 0] ?? 'pine'];
       if (!spec || ((l.tint[i] ?? 0) * 5.3) % 1 > share) continue;
       const fir = this.real && FIRS[kinds[l.kind[i] ?? 0] ?? 'pine'] ? kinds[l.kind[i] ?? 0] : undefined;
-      const key = `${fir ? 'fir' : spec[0]}|${Math.floor((l.pos[i * 3] ?? 0) / F.chunkM)}|${Math.floor((l.pos[i * 3 + 2] ?? 0) / F.chunkM)}`;
+      const square = this.real && !fir ? F.chunkM * 2.5 : F.chunkM;
+      const key = `${fir ? 'fir' : spec[0]}|${Math.floor((l.pos[i * 3] ?? 0) / square)}|${Math.floor((l.pos[i * 3 + 2] ?? 0) / square)}`;
       const b = buckets.get(key);
       if (b) b.push(i);
       else buckets.set(key, [i]);
