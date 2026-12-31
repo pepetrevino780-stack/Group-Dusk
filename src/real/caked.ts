@@ -21,7 +21,7 @@ export class Caked {
   private readonly half: { hx: number; hy: number };
 
   /** `materials`: by the names of car/carModel.ts; whatever else the car wears (numbers, stripes) counts as paint. */
-  constructor(root: THREE.Object3D, materials: Readonly<Record<string, THREE.Material>>, half: { hx: number; hy: number }, what: readonly [number, number], env: THREE.Texture | null = null) {
+  constructor(root: THREE.Object3D, materials: Readonly<Record<string, THREE.Material>>, half: { hx: number; hy: number }, what: readonly [number, number], env: THREE.Texture | null = null, light = 1) {
     this.color = { value: new THREE.Color(what[0]) };
     this.most = what[1];
     this.amount.value = this.most * C.start;
@@ -34,7 +34,10 @@ export class Caked {
       for (const m of (Array.isArray(o.material) ? o.material : [o.material]) as THREE.Material[]) {
         if (!(m instanceof THREE.MeshStandardMaterial) || done.has(m)) continue;
         done.add(m);
-        if (env && m.envMap) m.envMap = env; // the evening of this map
+        if (env && m.envMap) {
+          m.envMap = env;
+          m.envMapIntensity *= light;
+        } // the evening of this map
         this.patch(m, HOW[names.get(m) ?? 'body'] ?? 0.8);
       }
     });

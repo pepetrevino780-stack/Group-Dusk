@@ -41,7 +41,7 @@ void main() {
   float a = line + glow + fill + arrows + uCheck * band * (0.12 + 0.6 * chk) + uFlash * 0.35;
   a *= smoothstep(-0.2, 0.5, vM.y + 0.2);
   a *= uAmt * smoothstep(${G.nearFade[0].toFixed(1)}, ${G.nearFade[1].toFixed(1)}, vDepth) * (1.0 - smoothstep(${G.farFade[0].toFixed(1)}, ${G.farFade[1].toFixed(1)}, vDepth));
-  gl_FragColor = vec4(mix(uColor, vec3(1.0), line * 0.45), min(1.0, a));
+  gl_FragColor = vec4(mix(uColor, vec3(1.0), line * 0.45), min(1.0, a) * (1.0 - 0.3 * uFilm)); // (mixed as light, half as much covers as much)
 }`;
 
 interface Gate {

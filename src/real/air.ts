@@ -58,24 +58,24 @@ export function airOf(p: StageParams): Air {
   const dark = 1 - N.skyDark * k;
   const lowDark = 1 - N.horizonDark * k;
   const moon = W.stars > 0;
-  const lowSun = c(pal.horizon, 0.7, 1.5 * lowDark);
-  const mid = c(pal.mid, 0.8, 1.5 * dark);
+  const lowSun = c(pal.horizon, 0.84, 1.35 * lowDark);
+  const mid = c(pal.mid, 0.95, 1.6 * dark);
   const tint = new THREE.Color(W.tint).multiplyScalar(1 - 0.62 * k);
   const sunC = c(pal.sunLight, 0.55, 1);
   sunC.multiplyScalar((L.sun.power * W.sun * (1 - N.lightDark * k) * (pal.sunIntensity / CONFIG.sky[b].sunIntensity)) / Math.max(sunC.r, sunC.g, sunC.b));
   const cover = W.haze > 0 ? Math.min(1, 0.12 + W.haze * 1.2) : L.cloud;
   const grey = 0.35 + 0.65 * W.sun;
   return {
-    low: c(pal.mid, 0.6, 0.6 * dark).add(c(pal.horizon, 0.45, 0.6 * lowDark)),
+    low: c(pal.mid, 0.8, 0.75 * dark).add(c(pal.horizon, 0.62, 0.52 * lowDark)),
     lowSun,
     mid,
-    midSun: mid.clone().lerp(lowSun, 0.42),
-    top: c(pal.top, 0.85, 1.5 * dark).add(new THREE.Color(0.006, 0.009, 0.018).multiplyScalar(dark)),
-    glow: moon ? new THREE.Color(0.1, 0.12, 0.2) : c(pal.sunLight, 0.95, 1.1 * W.sun * lowDark),
+    midSun: mid.clone().lerp(lowSun, 0.32),
+    top: c(pal.top, 1, 1.7 * dark).add(new THREE.Color(0.006, 0.009, 0.018).multiplyScalar(dark)),
+    glow: moon ? new THREE.Color(0.1, 0.12, 0.2) : c(pal.sunLight, 0.95, 0.9 * W.sun * lowDark),
     haze: c(pal.fog, 0.8, 1.1).multiplyScalar(1 - N.horizonDark * k).lerp(calm(tint, 0.85).multiplyScalar(1.1), Math.min(1, W.haze * 1.1)),
     hazeK: W.haze,
-    cloudLit: c(pal.horizon, 0.6, 1.15 * lowDark * grey).lerp(tint, W.haze * 0.6),
-    cloudShade: c(pal.mid, 0.5, 0.75 * dark * grey).lerp(tint.clone().multiplyScalar(0.55), W.haze * 0.6),
+    cloudLit: c(pal.horizon, 0.78, 1.15 * lowDark * grey).lerp(tint, W.haze * 0.6),
+    cloudShade: c(pal.mid, 0.72, 0.85 * dark * grey).lerp(tint.clone().multiplyScalar(0.55), W.haze * 0.6),
     cover,
     night: k,
     moon,

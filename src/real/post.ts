@@ -141,7 +141,7 @@ void main() {
   col *= mix(vec3(0.88, 1.0, 1.13), vec3(1.02, 1.02, 0.945), smoothstep(0.04, 0.75, l));
   col = aces(col);
   l = dot(col, vec3(0.2126, 0.7152, 0.0722));
-  col = mix(vec3(l), col, 1.06);
+  col = mix(vec3(l), col, 1.1);
   col = mix(col, col * col * (3.0 - 2.0 * col), 0.12);
   col = mix(col * 12.92, 1.055 * pow(max(col, 0.0), vec3(1.0 / 2.4)) - 0.055, step(0.0031308, col));
   float g = texture2D(uNoise, gl_FragCoord.xy / 512.0 + fract(vec2(uTime * 7.13, uTime * 3.71))).b - 0.5;

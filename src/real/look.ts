@@ -232,7 +232,7 @@ export class RealLook {
   /** What this land leaves on a car of this scene, and its light on the paint. */
   coat(car: CarVisual): void {
     const d = getCarDef(car.carId).cfg.dims;
-    this.coats.push(new Caked(car.root, { ...car.built.materials }, { hx: d.hx, hy: d.hy }, this.land.cake, this.env));
+    this.coats.push(new Caked(car.root, { ...car.built.materials }, { hx: d.hx, hy: d.hy }, this.land.cake, this.env, this.sky.power * R.paint));
   }
 
   /** More trees between the trees: a wood, not a park. Drawn only, and only where no car can go. */

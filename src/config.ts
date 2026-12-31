@@ -1742,7 +1742,7 @@ export const CONFIG = {
     pixels: [1.5, 1.25, 1, 0.9],
     litePixels: 0.9,
     startPixels: 1.25, // AUTO begins here until it knows the device
-    exposure: 0.96,
+    exposure: 1.04,
     hemi: 0.1, // a little plain light, so that nothing is ever black
     fog: { near: 60 },
     farM: 1900,
@@ -1767,6 +1767,7 @@ export const CONFIG = {
     spray: { max: 420, perMetre: 1.1, size: 0.34, grow: 2.6, life: 0.42, up: 2.4, alpha: 0.46, clods: 2.6 },
     fall: { count: 1500, size: 0.05, alpha: 0.85 },
     caked: { fullAfterM: 700, start: 0.5 },
+    paint: 1.35, // cars get this much more of the sky's light than the ground: they are what you look at
     /** How every kind of road looks: depth of the ruts, how dull the driven lines are (1 = dull), loose stones, ripples. */
     tracks: {
       gravel: { rut: 0.36, dull: 0.88, stones: 0.8, ripple: 0 },

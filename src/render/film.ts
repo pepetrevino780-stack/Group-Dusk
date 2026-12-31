@@ -15,9 +15,14 @@ export const FILM = {
 /** A stage in that look is loaded: what is made for it now may be made differently. (`uFilm` is only 1 while it is drawn.) */
 export const filming = { on: false };
 
-/** The same colour as before, whichever way the picture is made. */
-export function filmed<T extends THREE.ShaderMaterial>(m: T): T {
+/** The same colour as before, whichever way the picture is made. `mixed`: the shader has multiplied its colour with its opacity already
+ *  and calls `film(colour)` itself, before that. */
+export function filmed<T extends THREE.ShaderMaterial>(m: T, mixed = false): T {
   m.uniforms['uFilm'] = FILM.uFilm;
-  m.fragmentShader = `uniform float uFilm;\n${m.fragmentShader.replace(/\}\s*$/, '  if (uFilm > 0.5) gl_FragColor.rgb = pow(max(gl_FragColor.rgb, 0.0), vec3(2.2));\n}')}`;
+  if (mixed) {
+    m.fragmentShader = `uniform float uFilm;\nvec3 film(vec3 c) { return uFilm > 0.5 ? pow(max(c, 0.0), vec3(2.2)) * 1.35 : c; }\n${m.fragmentShader}`;
+    return m;
+  }
+  m.fragmentShader = `uniform float uFilm;\n${m.fragmentShader.replace(/\}\s*$/, '  if (uFilm > 0.5) gl_FragColor.rgb = pow(max(gl_FragColor.rgb, 0.0), vec3(2.2)) * 1.35; // (developing takes some of it away again)\n}')}`;
   return m;
 }

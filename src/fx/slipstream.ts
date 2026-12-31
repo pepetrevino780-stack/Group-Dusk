@@ -99,7 +99,7 @@ void main() {
   }
   a *= vA * uSolid;
   vec3 c = mix(mix(uCool, uTeal, vTone), uHot, core * vShape.w);
-  gl_FragColor = vec4(c * a, a * uPaint);
+  gl_FragColor = vec4(film(c) * a, a * uPaint);
 }`;
 
 const _back = new THREE.Vector3();
@@ -207,7 +207,7 @@ export class SlipstreamFx {
       blendSrc: THREE.OneFactor,
       blendDst: THREE.OneMinusSrcAlphaFactor,
       uniforms: { ...this.u, ...this.n, uCool: color(F.cool), uTeal: color(F.teal), uHot: color(F.hot), uSolid: { value: F.solid } },
-    }));
+    }), true);
     this.mesh = new THREE.Mesh(this.geo, this.mat);
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = 19;
