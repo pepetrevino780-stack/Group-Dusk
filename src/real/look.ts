@@ -10,7 +10,7 @@ import { makeRoadHit } from '../stage/roadIndex';
 import { hIndex, terrainHeightAt } from '../stage/terrain';
 import { mulberry32 } from '../core/rng';
 import type { Ground } from '../types';
-import { FILM } from '../render/film';
+import { FILM, filming } from '../render/film';
 import { buildBanks, buildPond, buildShade, gridNormals, roadMetres, smoothNormals, type Crown, type Pond } from './ground';
 import { RealPost, type MovingCar } from './post';
 import { CarSnow } from './carSnow';
@@ -53,12 +53,16 @@ export class RealLook {
   private readonly clip = new THREE.Vector4();
   private readonly q = new THREE.Vector4();
 
-  constructor(renderer: THREE.WebGLRenderer, scene: THREE.Scene, seed: number) {
+  /** The map it was made for. */
+  readonly id: string;
+
+  constructor(renderer: THREE.WebGLRenderer, scene: THREE.Scene, id: string, seed: number) {
+    this.id = id;
     this.renderer = renderer;
     this.sky = new RealSky(seed);
     this.u.uSunW.value.copy(this.sky.sunDir);
     this.u.uSunC.value.copy(this.sky.sunColor);
-    FILM.uFilm.value = 1;
+    filming.on = true;
     FILM.uFilmSun.value.copy(this.sky.sunDir);
     FILM.uFilmSunC.value.copy(this.sky.sunColor);
     FILM.uFilmAir.value.setRGB(0.36, 0.42, 0.56);
@@ -149,7 +153,7 @@ export class RealLook {
     const at = st.scenery.overs.filter((o) => o.kind === 'snowPines');
     if (!g || !at.length) return;
     const still: FloraU = { uEye: { value: new THREE.Vector3() }, uTime: { value: 0 }, uWind: { value: 0 } };
-    const im = this.keep(new THREE.InstancedMesh(g, this.woods.nearMaterial(still, 1e6), at.length * 4));
+    const im = this.keep(new THREE.InstancedMesh(g, this.keep(this.woods.nearMaterial(still, 1e6)), at.length * 4));
     const m = new THREE.Matrix4();
     const q = new THREE.Quaternion();
     const e = new THREE.Euler();
@@ -290,12 +294,15 @@ export class RealLook {
 
   /** One picture. `sunOn`: 0 in a tunnel; `rush`: 0..1. */
   draw(scene: THREE.Scene, camera: THREE.PerspectiveCamera, cars: readonly MovingCar[], dt: number, rush: number, sunOn: number): void {
+    FILM.uFilm.value = 1;
     this.sky.update(dt, camera.position);
     if (this.coats.some((c) => c.gone)) this.coats = this.coats.filter((c) => !c.gone);
     for (const c of this.coats) c.update();
-    if (this.ponds.length) this.reflect(scene, camera);
+    this.u.uMirrorY.value = -9999;
+    if (this.ponds.length && !this.post.lite) this.reflect(scene, camera);
     this.post.cars(cars);
     this.post.render(this.renderer, scene, camera, this.sky.sunDir, sunOn, dt, rush);
+    FILM.uFilm.value = 0;
   }
 
   /** What belonged to the last stage. */
@@ -307,7 +314,7 @@ export class RealLook {
   }
 
   dispose(): void {
-    FILM.uFilm.value = 0;
+    filming.on = false;
     this.undress();
     this.mirror?.dispose();
     this.sky.dispose();

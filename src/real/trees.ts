@@ -188,7 +188,6 @@ export class RealWoods {
   readonly quad: THREE.BufferGeometry;
   private readonly branch: THREE.CanvasTexture;
   private readonly atlas: THREE.WebGLRenderTarget;
-  private readonly mats: THREE.Material[] = [];
   private readonly u: RealUniforms;
 
   constructor(renderer: THREE.WebGLRenderer, u: RealUniforms) {
@@ -245,12 +244,17 @@ export class RealWoods {
     return rt;
   }
 
+  which(k: PlantKind): number {
+    return KINDS.indexOf(k);
+  }
+
   /** Size of the far picture of a kind: half width, height. */
   farSize(k: PlantKind): readonly [number, number] {
     const f = FIRS[k] as Fir;
     return [f.r * 1.3, f.h * 1.02];
   }
 
+  /** Belongs to whoever asked for it. */
   nearMaterial(flora: FloraU, reach: number): THREE.MeshStandardMaterial {
     const m = new THREE.MeshStandardMaterial({ map: this.branch, alphaTest: 0.4, side: THREE.DoubleSide, roughness: 0.85, metalness: 0 });
     m.alphaToCoverage = true;
@@ -285,20 +289,18 @@ export class RealWoods {
         .replace('#include <lights_fragment_end>', THROUGH);
     };
     m.customProgramCacheKey = () => `real-fir-${reach}`;
-    this.mats.push(m);
     return m;
   }
 
-  /** `from`: metres from the camera where the pictures take over. */
-  farMaterial(flora: FloraU, k: PlantKind, from: number): THREE.MeshStandardMaterial {
-    const at = KINDS.indexOf(k);
+  /** `from`: metres from the camera where the pictures take over. One material for all kinds (attribute aWhich = `which`). */
+  farMaterial(flora: FloraU, from: number): THREE.MeshStandardMaterial {
     const m = new THREE.MeshStandardMaterial({ alphaTest: 0.4, roughness: 0.9, metalness: 0 });
     m.alphaToCoverage = true;
     m.userData['real'] = 'fir';
     m.onBeforeCompile = (s) => {
-      Object.assign(s.uniforms, this.u, flora, { tFir: { value: this.atlas.texture }, uAt: { value: at } });
+      Object.assign(s.uniforms, this.u, flora, { tFir: { value: this.atlas.texture } });
       s.vertexShader = s.vertexShader
-        .replace('#include <common>', '#include <common>\nvarying vec2 vFirUv; varying float vFirEdge; varying vec3 vRW; varying vec3 vRight; uniform vec3 uEye;')
+        .replace('#include <common>', '#include <common>\nattribute float aWhich; varying float vWhich; varying vec2 vFirUv; varying float vFirEdge; varying vec3 vRW; varying vec3 vRight; uniform vec3 uEye;')
         .replace('#include <beginnormal_vertex>', `
         vec3 root = instanceMatrix[3].xyz;
         vec2 to = normalize(cameraPosition.xz - root.xz + vec2(0.0001, 0.0));
@@ -307,12 +309,12 @@ export class RealWoods {
         .replace('#include <begin_vertex>', `
         vec3 transformed = (vRight * position.x + vec3(0.0, position.y, 0.0)) * step(${from.toFixed(1)}, distance(root.xz, uEye.xz));
         // Every other tree is the picture turned round
-        vFirUv = vec2(position.x * (fract(root.x * 0.37) < 0.5 ? 0.5 : -0.5) + 0.5, position.y); vFirEdge = 0.85;`)
+        vFirUv = vec2(position.x * (fract(root.x * 0.37) < 0.5 ? 0.5 : -0.5) + 0.5, position.y); vFirEdge = 0.85; vWhich = aWhich;`)
         .replace('#include <project_vertex>', '#include <project_vertex>\nvRW = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;');
       s.fragmentShader = s.fragmentShader
-        .replace('#include <common>', `#include <common>\nvarying vec2 vFirUv; varying float vFirEdge; varying vec3 vRW; varying vec3 vRight; uniform sampler2D tFir; uniform float uAt;\n${SHADE_HEAD}\n${FIR_COLOR}`)
+        .replace('#include <common>', `#include <common>\nvarying vec2 vFirUv; varying float vFirEdge; varying vec3 vRW; varying vec3 vRight; uniform sampler2D tFir; varying float vWhich;\n${SHADE_HEAD}\n${FIR_COLOR}`)
         .replace('#include <map_fragment>', `
-        vec4 tw = texture2D(tFir, vec2((uAt + clamp(vFirUv.x, 0.004, 0.996)) * 0.25, vFirUv.y));
+        vec4 tw = texture2D(tFir, vec2((floor(vWhich + 0.5) + clamp(vFirUv.x, 0.004, 0.996)) * 0.25, vFirUv.y));
         vec2 dx = dFdx(vFirUv) * vec2(256.0, 512.0), dy = dFdy(vFirUv) * vec2(256.0, 512.0);
         float lod = max(0.0, 0.5 * log2(max(dot(dx, dx), dot(dy, dy))));
         tw.rgb /= max(tw.a, 0.02);
@@ -328,7 +330,6 @@ export class RealWoods {
         .replace('#include <lights_fragment_end>', THROUGH);
     };
     m.customProgramCacheKey = () => `real-fir-far-${from}`;
-    this.mats.push(m);
     return m;
   }
 
@@ -338,6 +339,5 @@ export class RealWoods {
     this.branch.dispose();
     this.atlas.depthTexture?.dispose();
     this.atlas.dispose();
-    for (const m of this.mats) m.dispose();
   }
 }

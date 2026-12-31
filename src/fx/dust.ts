@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { CONFIG } from '../config';
 import type { Vehicle } from '../car/vehicle';
 import type { Biome } from '../types';
-import { FILM } from '../render/film';
+import { filming } from '../render/film';
 import { Particles } from './particles';
 
 const P = CONFIG.particles;
@@ -39,9 +39,9 @@ export class DustFx {
     this.sparkle = rival ? 0.4 : 1;
     this.particles = new Particles({ max: Math.max(64, Math.round(P.dustMax * density)), drag: P.dustDrag, gravity: P.dustGravity, near: rival ? [6.5, 15] : [4.5, 9.5] });
     this.bits = new Particles({ max: Math.max(40, Math.round(P.bitsMax * density)), drag: 0.5, gravity: -9.8 });
-    this.glow = new Particles({ max: Math.max(30, Math.round(P.glowMax * density * (FILM.uFilm.value ? 2 : 1))), drag: 1.2, gravity: -5, additive: true });
+    this.glow = new Particles({ max: Math.max(30, Math.round(P.glowMax * density * (filming.on ? 2 : 1))), drag: 1.2, gravity: -5, additive: true, glitter: true });
     scene.add(this.particles.points, this.bits.points, this.glow.points);
-    if (FILM.uFilm.value) {
+    if (filming.on) {
       this.spray = new Particles({ max: Math.round(CONFIG.real.spray.max * (rival ? 0.4 : 1)), drag: 2.6, gravity: -3, near: [1.8, 4.2] });
       scene.add(this.spray.points);
     }

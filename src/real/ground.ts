@@ -103,19 +103,25 @@ export function buildBanks(st: StagePhysics): THREE.BufferGeometry[] {
       pos = [];
       rows = 0;
     };
-    let open = 0; // 0..1: rises and sinks instead of ending in a wall
+    // Nothing where a path leaves, on a bridge, or on another stretch of the road; and it sinks before it gets there
+    const rowsN = Math.ceil(d.count / every);
+    const room = new Float32Array(rowsN);
+    for (let j = 0; j < rowsN; j++) {
+      const k = j * every * 3;
+      const mid = (d.width[j * every] ?? 8) / 2 + B.fromM + B.widthM / 2;
+      const [mx, mz] = [(d.pos[k] ?? 0) + (d.right[k] ?? 0) * side * mid, (d.pos[k + 2] ?? 0) + (d.right[k + 2] ?? 1) * side * mid];
+      const free = !zoneAt(d, d.dist[j * every] ?? 0, 7) && sideEdge(st.sides, mx, mz, 30) > B.widthM && (!st.index.nearest(mx, mz, 40, hit) || hit.dist - hit.width / 2 > B.fromM);
+      room[j] = free ? 1 : 0;
+    }
+    for (let j = 1; j < rowsN; j++) room[j] = Math.min(room[j] ?? 0, (room[j - 1] ?? 0) + 0.12);
+    for (let j = rowsN - 2; j >= 0; j--) room[j] = Math.min(room[j] ?? 0, (room[j + 1] ?? 0) + 0.12);
     for (let i = 0; i < d.count; i += every) {
       const k = i * 3;
       const s = d.dist[i] ?? 0;
       const [px, py, pz] = [d.pos[k] ?? 0, d.pos[k + 1] ?? 0, d.pos[k + 2] ?? 0];
       const [rx, ry, rz] = [d.right[k] ?? 0, d.right[k + 1] ?? 0, d.right[k + 2] ?? 1];
       const half = (d.width[i] ?? 8) / 2;
-      const mid = half + B.fromM + B.widthM / 2;
-      const [mx, mz] = [px + rx * side * mid, pz + rz * side * mid];
-      // Nothing where a path leaves, on a bridge, or on another stretch of the road
-      const free = !zoneAt(d, s, 7) && sideEdge(st.sides, mx, mz, 30) > B.widthM && (!st.index.nearest(mx, mz, 40, hit) || hit.dist - hit.width / 2 > B.fromM);
-      open += Math.max(-0.12, Math.min(0.12, (free ? 1 : 0) - open));
-      if (!free && zoneAt(d, s, 1)) open = 0;
+      const open = room[i / every] ?? 0;
       if (open <= 0.01) {
         flush();
         continue;

@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { CONFIG } from '../config';
 import { mulberry32 } from '../core/rng';
 import { POINT_SCALE } from '../render/pointScale';
-import { FILM } from '../render/film';
+import { FILM, filming } from '../render/film';
 
 const vert = /* glsl */ `
 attribute float aSize;
@@ -61,7 +61,11 @@ void main() {
     }
   #ifdef SPARK
     // Sparks shine by themselves; white glitter is snow
-    float own = smoothstep(0.12, 0.4, c.r - c.b);
+    #ifdef GLITTER
+      float own = smoothstep(0.12, 0.4, c.r - c.b);
+    #else
+      float own = 1.0;
+    #endif
     gl_FragColor = vec4(mix(c * (uFilmAir + uFilmSunC * l * 0.3) * a, c * a * 3.0, own), a * (1.0 - own));
   #else
     gl_FragColor = vec4(c * (uFilmAir + uFilmSunC * l * 0.3), a);
@@ -78,12 +82,17 @@ void main() {
 #else
   gl_FragColor = vec4(vColor.rgb, vColor.a * (1.0 - r));
 #endif
+#ifdef PREMADE
+  gl_FragColor = vec4(gl_FragColor.rgb * gl_FragColor.a, 0.0); // (the blending expects it)
+#endif
   #include <fog_fragment>
 }`;
 
 export interface ParticleOptions {
   max: number;
   additive?: boolean;
+  /** Additive, but white ones are flakes of snow rather than sparks (matters in the realistic look). */
+  glitter?: boolean;
   drag: number;
   gravity: number;
   /** Clouds closer to the camera than this fade out (m: gone .. full). */
@@ -135,7 +144,7 @@ export class Particles {
     this.geo.setAttribute('aColor', this.colAttr);
     this.geo.setAttribute('aSize', this.sizeAttr);
     this.mat = new THREE.ShaderMaterial({
-      defines: { ...(o.cel ? { CEL: 1 } : {}), ...(o.additive ? { SPARK: 1 } : {}) },
+      defines: { ...(o.cel ? { CEL: 1 } : {}), ...(o.additive ? { SPARK: 1 } : {}), ...(o.glitter ? { GLITTER: 1 } : {}), ...(o.additive && filming.on ? { PREMADE: 1 } : {}) },
       vertexShader: vert,
       fragmentShader: frag,
       transparent: true,
@@ -146,7 +155,7 @@ export class Particles {
     });
     this.mat.uniforms['uScale'] = POINT_SCALE; // (merge copies)
     Object.assign(this.mat.uniforms, FILM);
-    if (o.additive && FILM.uFilm.value) {
+    if (o.additive && filming.on) {
       this.mat.blending = THREE.CustomBlending;
       this.mat.blendSrc = THREE.OneFactor;
       this.mat.blendDst = THREE.OneMinusSrcAlphaFactor;

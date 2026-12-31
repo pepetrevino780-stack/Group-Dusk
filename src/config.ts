@@ -1738,18 +1738,21 @@ export const CONFIG = {
   /** The realistic snow look (src/real/): high quality only, on these maps; the others stay low-poly. Drawing only. */
   real: {
     stages: ['snow-01'],
+    /** QUALITY: AUTO on these maps: pixel ratios to go through; at `litePixels` and below without the dearest effects. After the last one the map is drawn low-poly again. */
+    pixels: [1.5, 1.25, 1, 0.8],
+    litePixels: 0.8,
     /** Low evening sun, ahead and to the right of the start: long shadows over the road, light through the snow. */
     sun: { azimuthDeg: 4, elevationDeg: 14, color: 0xffe0be, power: 4.1 },
     sky: { power: 0.62, hemi: 0.12, exposure: 0.98 },
     fog: { near: 60, far: 2600, color: 0xb9b4bd, density: 0.00062 },
     farM: 1900,
-    shadow: { map: 2048, halfM: 62, aheadM: 34, radius: 2.2, normalBias: 0.06, bias: -0.0006 },
+    shadow: { map: 2048, halfM: 62, aheadM: 34, radius: 1.6, normalBias: 0.06, bias: -0.0006 },
     snow: { color: 0xeef2fa, bump: 0.95, glow: 0.2 },
     road: { bump: 1.25 },
     /** Snow pushed aside by the plough: metres from the road's edge, height, one point every so many metres. */
     bank: { fromM: -0.5, widthM: 4.4, highM: 1.25, stepM: 0.8, across: 9 },
     /** Frozen hollows beside the road: metres along, side (1 = right), metres below the road. */
-    ponds: { 'snow-01': [[550, 1, 1.1], [675, 1, 2.6], [725, 1, 1.1], [1125, 1, 1.5], [1150, -1, 1.9], [1375, -1, 2.2], [1950, -1, 1.1]] as ReadonlyArray<readonly [number, number, number]> },
+    ponds: { 'snow-01': [[550, 1, 1.1], [725, 1, 1.3], [1125, 1, 1.6], [1375, -1, 2.2], [1950, -1, 1.1]] as ReadonlyArray<readonly [number, number, number]> },
     mirror: { reachM: 130, scale: 0.5 },
     /** Extra firs that only fill the picture: this many tries round every tree, never nearer to a road than a car can get. */
     tree: { nearM: 95, more: 2, withinM: [2.6, 6.5], edgeM: 17 },

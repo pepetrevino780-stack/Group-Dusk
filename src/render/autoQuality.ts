@@ -23,6 +23,13 @@ export function ladder(from: Level['quality'], screenRatio: number): Level[] {
   });
 }
 
+/** The same for the realistic snow look (src/real/): its own steps, then `low` = that look is too much for this device. */
+export function realLadder(screenRatio: number): Level[] {
+  const ratio = Math.max(1, screenRatio);
+  const px = CONFIG.real.pixels.filter((p, i, all) => Math.min(ratio, all[i + 1] ?? 0) < Math.min(ratio, p));
+  return [...px.map((pixels): Level => ({ quality: 'high', pixels })), { quality: 'low', pixels: px[px.length - 1] ?? 1 }];
+}
+
 export class AutoQuality {
   readonly levels: readonly Level[];
   private at: number;
@@ -39,8 +46,8 @@ export class AutoQuality {
   private second = 0;
   private smooth = 0;
 
-  constructor(from: Level['quality'], screenRatio: number, saved: number) {
-    this.levels = ladder(from, screenRatio);
+  constructor(from: Level['quality'], screenRatio: number, saved: number, steps: readonly Level[] = ladder(from, screenRatio)) {
+    this.levels = steps;
     const want = saved > 0 ? saved : from === 'high' ? Infinity : A.lowStart;
     const i = this.levels.findIndex((l) => l.pixels <= want);
     this.at = this.start = i < 0 ? this.levels.length - 1 : i;

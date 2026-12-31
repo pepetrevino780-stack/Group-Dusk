@@ -178,7 +178,10 @@ export class FloraVisual {
       const own = real?.woods.near.get(k);
       const g = own ? own.clone() : plantModel(k);
       let m = SHINES.has(k) ? shine() : mat;
-      if (real && own) m = fir ??= real.woods.nearMaterial(this.u, l.reach - F.hystM);
+      if (real && own) {
+        if (!fir) this.own.push((fir = real.woods.nearMaterial(this.u, l.reach - F.hystM)));
+        m = fir;
+      }
       else if (real) {
         const kind = REAL_KIND[k] ?? 'thing';
         if (kind !== 'thing') smoothNormals(g);
@@ -218,26 +221,30 @@ export class FloraVisual {
       const spec = FAR_OF[kinds[l.kind[i] ?? 0] ?? 'pine'];
       if (!spec || ((l.tint[i] ?? 0) * 5.3) % 1 > share) continue;
       const fir = this.real && FIRS[kinds[l.kind[i] ?? 0] ?? 'pine'] ? kinds[l.kind[i] ?? 0] : undefined;
-      const key = `${fir ?? spec[0]}|${Math.floor((l.pos[i * 3] ?? 0) / F.chunkM)}|${Math.floor((l.pos[i * 3 + 2] ?? 0) / F.chunkM)}`;
+      const key = `${fir ? 'fir' : spec[0]}|${Math.floor((l.pos[i * 3] ?? 0) / F.chunkM)}|${Math.floor((l.pos[i * 3 + 2] ?? 0) / F.chunkM)}`;
       const b = buckets.get(key);
       if (b) b.push(i);
       else buckets.set(key, [i]);
     }
-    const firs = new Map<PlantKind, THREE.Material>();
+    let firs: THREE.Material | null = null;
     for (const [key, list] of buckets) {
       const real = this.real;
-      const fir = key.split('|')[0] as PlantKind;
-      if (real && FIRS[fir]) {
-        let m = firs.get(fir);
-        if (!m) firs.set(fir, (m = real.woods.farMaterial(this.u, fir, CONFIG.real.tree.nearM)));
-        const [hw, h] = real.woods.farSize(fir);
-        const im = new THREE.InstancedMesh(real.woods.quad.clone(), m, list.length);
+      if (real && key.startsWith('fir|')) {
+        // Every fir of a square in one go, whatever its kind
+        if (!firs) this.own.push((firs = real.woods.farMaterial(this.u, CONFIG.real.tree.nearM)));
+        const g = real.woods.quad.clone();
+        const which = new Float32Array(list.length);
+        const im = new THREE.InstancedMesh(g, firs, list.length);
         list.forEach((i, j) => {
+          const k = kinds[l.kind[i] ?? 0] ?? 'snowPine';
+          const [hw, h] = real.woods.farSize(k);
           const s = l.scale[i] ?? 1;
+          which[j] = real.woods.which(k);
           _p.set(l.pos[i * 3] ?? 0, l.pos[i * 3 + 1] ?? 0, l.pos[i * 3 + 2] ?? 0);
           im.setMatrixAt(j, _m.compose(_p, _q.identity(), _s.set(hw * s, h * s, hw * s)));
           im.setColorAt(j, this.tint(l.tint[i] ?? 0));
         });
+        g.setAttribute('aWhich', new THREE.InstancedBufferAttribute(which, 1));
         im.computeBoundingSphere();
         im.name = `woods_${key}`;
         this.own.push(im, im.geometry);

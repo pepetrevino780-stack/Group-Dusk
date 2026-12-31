@@ -114,21 +114,25 @@ const SURFACE: Readonly<Record<SnowKind, string>> = {
     // (the pattern lies flat: on steep land it would be drawn out into stripes)
     g *= mix(0.35, 1.0, 1.0 - smoothstep(60.0, 260.0, rDist)) * smoothstep(0.35, 0.85, rBase.y);
     rN = normalize(rBase - vec3(g.x, 0.0, g.y) * ${R.snow.bump.toFixed(2)});
+    diffuseColor.rgb = uSnowTint * (0.9 + 0.12 * texture2D(uNoise, p * 0.009).r);
+    roughnessFactor = 0.86;
     // Bare rock only where it is too steep for snow: layers, clefts, snow on the ledges
-    vec3 w = abs(rBase); w /= w.x + w.y + w.z;
-    vec4 r1 = texture2D(uNoise, vRW.zy * vec2(0.06, 0.13)) * w.x + texture2D(uNoise, p * 0.08) * w.y + texture2D(uNoise, vRW.xy * vec2(0.06, 0.13)) * w.z;
-    vec4 r2 = texture2D(uNoise, vRW.zy * vec2(0.27, 0.43)) * w.x + texture2D(uNoise, p * 0.31) * w.y + texture2D(uNoise, vRW.xy * vec2(0.27, 0.43)) * w.z;
-    float rough = r1.g * 0.6 + r2.g * 0.4;
-    float steep = 1.0 - smoothstep(0.5, 0.62, rBase.y + (rough - 0.5) * 0.75);
-    vec3 snow = uSnowTint * (0.9 + 0.12 * texture2D(uNoise, p * 0.009).r);
-    vec3 rock = mix(vec3(0.05, 0.047, 0.05), vec3(0.27, 0.245, 0.23), rough * rough * 1.4) * mix(0.45, 1.0, smoothstep(0.0, 0.25, r1.a));
-    vec3 ka = dFdx(vRW), kb = dFdy(vRW), k1 = cross(kb, rN), k2 = cross(rN, ka);
-    float kd = dot(ka, k1);
-    rN = normalize(mix(rN, normalize(abs(kd) * rN - sign(kd) * (dFdx(rough) * k1 + dFdy(rough) * k2) * 1.6), steep * (1.0 - smoothstep(60.0, 200.0, rDist))));
-    diffuseColor.rgb = mix(snow, rock, steep);
+    if (rBase.y < 0.86) {
+      vec3 w = abs(rBase); w /= w.x + w.y + w.z;
+      float l1 = max(0.0, log2(rDist * 0.066)), l2 = max(0.0, log2(rDist * 0.22));
+      vec4 r1 = textureLod(uNoise, vRW.zy * vec2(0.06, 0.13), l1) * w.x + textureLod(uNoise, p * 0.08, l1) * w.y + textureLod(uNoise, vRW.xy * vec2(0.06, 0.13), l1) * w.z;
+      vec4 r2 = textureLod(uNoise, vRW.zy * vec2(0.27, 0.43), l2) * w.x + textureLod(uNoise, p * 0.31, l2) * w.y + textureLod(uNoise, vRW.xy * vec2(0.27, 0.43), l2) * w.z;
+      float rough = mix(r1.g * 0.6 + r2.g * 0.4, 0.62, 0.4 * smoothstep(120.0, 380.0, rDist));
+      float steep = (1.0 - smoothstep(0.5, 0.62, rBase.y + (rough - 0.5) * 0.75)) * smoothstep(0.86, 0.83, rBase.y);
+      vec3 rock = mix(vec3(0.05, 0.047, 0.05), vec3(0.27, 0.245, 0.23), rough * rough * 1.4) * mix(0.45, 1.0, smoothstep(0.0, 0.25, r1.a));
+      vec3 ka = dFdx(vRW), kb = dFdy(vRW), k1 = cross(kb, rN), k2 = cross(rN, ka);
+      float kd = dot(ka, k1);
+      rN = normalize(mix(rN, normalize(abs(kd) * rN - sign(kd) * (dFdx(rough) * k1 + dFdy(rough) * k2) * 1.6), steep * (1.0 - smoothstep(60.0, 200.0, rDist))));
+      diffuseColor.rgb = mix(diffuseColor.rgb, rock, steep);
+      roughnessFactor = mix(0.86, 0.95, steep);
+    }
     // Hollows hold the blue shade
     diffuseColor.rgb *= mix(1.0, mix(0.82, 1.0, smoothstep(0.35, 0.95, h)), smoothstep(0.5, 0.85, rBase.y));
-    roughnessFactor = mix(0.86, 0.95, steep);
   }`,
   road: /* glsl */ `
   {
@@ -207,7 +211,7 @@ const SURFACE: Readonly<Record<SnowKind, string>> = {
     float n = texture2D(uNoise, vRW.xz * 0.6 + vRW.y * 0.37).g;
     float lie = smoothstep(0.45, 0.75, rBase.y + (n - 0.5) * 0.7);
     // Low-poly snow and ice are painted in blue: here the sky does that
-    float blue = smoothstep(0.02, 0.2, diffuseColor.b - diffuseColor.r) * smoothstep(0.3, 0.6, diffuseColor.b);
+    float blue = smoothstep(0.02, 0.2, diffuseColor.b - diffuseColor.r) * smoothstep(0.12, 0.4, diffuseColor.b);
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.3, 0.5, 0.2))) * vec3(0.96, 1.0, 1.06), blue * 0.8);
     diffuseColor.rgb *= 0.78 + 0.34 * texture2D(uNoise, vRW.xy * 0.45 + vRW.zy * 0.33).r;
     diffuseColor.rgb = mix(diffuseColor.rgb, uSnowTint * 0.97, lie);

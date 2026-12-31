@@ -91,7 +91,7 @@ void main() {
 const filmFrag = /* glsl */ `
 varying vec2 vUv;
 uniform sampler2D tFrame; uniform sampler2D tAo; uniform sampler2D tBloom; uniform sampler2D tRays; uniform sampler2D uNoise;
-uniform mat4 uInvView; uniform mat4 uPrevViewProj; uniform mat4 uViewProj; uniform float uBlur; uniform float uRays; uniform float uTime; uniform float uAspect; uniform float uExposure; uniform float uRush;
+uniform mat4 uInvView; uniform mat4 uPrevViewProj; uniform mat4 uViewProj; uniform float uBlur; uniform float uRays; uniform float uTime; uniform float uAspect; uniform float uExposure; uniform float uRush; uniform float uPlain;
 uniform vec4 uCar[${REAL_CARS}]; uniform vec3 uCarWent[${REAL_CARS}]; uniform vec3 uCarSize;
 ${DEPTH}
 vec3 aces(vec3 v) {
@@ -101,7 +101,7 @@ vec3 aces(vec3 v) {
   vec3 n = v * (v + 0.0245786) - 0.000090537; vec3 d = v * (0.983729 * v + 0.4329510) + 0.238081;
   return clamp(b * (n / d), 0.0, 1.0);
 }
-vec3 lit(vec2 uv) { return clamp(texture2D(tFrame, uv).rgb, 0.0, 30.0) * mix(vec3(0.32, 0.36, 0.46), vec3(1.0), texture2D(tAo, uv).r); }
+vec3 lit(vec2 uv) { return clamp(texture2D(tFrame, uv).rgb, 0.0, 30.0) * mix(vec3(0.32, 0.36, 0.46), vec3(1.0), max(texture2D(tAo, uv).r, uPlain)); }
 void main() {
   vec3 col;
   vec2 went = vec2(0.0);
@@ -185,6 +185,8 @@ export class RealPost {
   private readonly car: THREE.Vector4[] = Array.from({ length: REAL_CARS }, () => new THREE.Vector4(0, -999, 0, 0));
   private readonly went: THREE.Vector3[] = Array.from({ length: REAL_CARS }, () => new THREE.Vector3());
   private fresh = true;
+  /** For machines that need it: no contact shadows, no smoothing of edges. */
+  lite = false;
   /** Motion blur 0..1 (0 with "reduce motion"). */
   blur = 1;
   exposure: number = CONFIG.real.sky.exposure;
@@ -206,7 +208,7 @@ export class RealPost {
     this.rays = mat(rayFrag, { tFrame: { value: null }, tDepth: this.depth.tDepth, uSunAt: { value: new THREE.Vector2() }, uAspect: { value: 1 } });
     this.film = mat(filmFrag, {
       ...this.depth, tFrame: { value: null }, tAo: { value: null }, tBloom: { value: null }, tRays: { value: null }, uNoise: { value: realNoise() },
-      uInvView: { value: new THREE.Matrix4() }, uPrevViewProj: { value: this.prev }, uViewProj: { value: this.viewProj }, uBlur: { value: 0 }, uRays: { value: 0 }, uTime: { value: 0 }, uAspect: { value: 1 }, uExposure: { value: 1 }, uRush: { value: 0 },
+      uInvView: { value: new THREE.Matrix4() }, uPrevViewProj: { value: this.prev }, uViewProj: { value: this.viewProj }, uBlur: { value: 0 }, uRays: { value: 0 }, uTime: { value: 0 }, uAspect: { value: 1 }, uExposure: { value: 1 }, uRush: { value: 0 }, uPlain: { value: 0 },
       uCar: { value: this.car }, uCarWent: { value: this.went }, uCarSize: { value: new THREE.Vector3(2.5, 0.88, 1.2) },
     });
     this.quad = new THREE.Mesh(this.geo, this.film);
@@ -215,10 +217,10 @@ export class RealPost {
   }
 
   private fit(w: number, h: number): void {
-    if (this.main && this.main.width === w && this.main.height === h) return;
+    if (this.main && this.main.width === w && this.main.height === h && this.main.samples === (this.lite ? 0 : P.samples)) return;
     this.free();
     const hdr = { type: THREE.HalfFloatType, depthBuffer: false } as const;
-    this.main = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples: P.samples, depthTexture: new THREE.DepthTexture(w, h, THREE.UnsignedIntType) });
+    this.main = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples: this.lite ? 0 : P.samples, depthTexture: new THREE.DepthTexture(w, h, THREE.UnsignedIntType) });
     this.depth.tDepth.value = this.main.depthTexture;
     const [hw, hh] = [Math.max(4, w >> 1), Math.max(4, h >> 1)];
     this.aoA = new THREE.WebGLRenderTarget(hw, hh, { depthBuffer: false });
@@ -281,10 +283,13 @@ export class RealPost {
     const [hw, hh] = [a.width, a.height];
     (this.ao.uniforms['uTexel']?.value as THREE.Vector2).set(1 / hw, 1 / hh);
     set(this.ao, 'uScale', (hh / 2) * (camera.projectionMatrix.elements[5] ?? 1));
-    this.pass(r, this.ao, a);
     const step = this.aoBlur.uniforms['uStep']?.value as THREE.Vector2;
-    this.pass(r, this.aoBlur, b, (step.set(1 / hw, 0), a.texture));
-    this.pass(r, this.aoBlur, a, (step.set(0, 1 / hh), b.texture));
+    set(this.film, 'uPlain', this.lite ? 1 : 0);
+    if (!this.lite) {
+      this.pass(r, this.ao, a);
+      this.pass(r, this.aoBlur, b, (step.set(1 / hw, 0), a.texture));
+      this.pass(r, this.aoBlur, a, (step.set(0, 1 / hh), b.texture));
+    }
     // Glow: five sizes down, and added up again
     let from: THREE.Texture = main.texture;
     this.downs.forEach((t, i) => {

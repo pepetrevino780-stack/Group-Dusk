@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import type { LineSource } from '../stage/raceLine';
 import { Bloom } from '../render/post';
 import { HeatHaze } from '../render/heatHaze';
-import { AutoQuality } from '../render/autoQuality';
+import { AutoQuality, realLadder } from '../render/autoQuality';
 import { SpeedBlur } from '../render/speedBlur';
 import { CONFIG } from '../config';
 import type { FixedLoop } from '../core/loop';
@@ -173,6 +173,8 @@ export class App {
   private loading: Promise<unknown> | null = null;
   private autodrive: AutoDriver | null = null;
   private auto: AutoQuality | null = null;
+  /** The same for maps in the realistic look. */
+  private autoReal: AutoQuality | null = null;
   private readonly autoInput = { steer: 0, throttle: 0, brake: 0, handbrake: false, resetPressed: false, cameraPressed: false };
   private readonly kin = { x: 0, z: 0, fx: 1, fz: 0, speed: 0, slip: 0 };
   private readonly walletEls = new Set<HTMLElement>();
@@ -270,7 +272,8 @@ export class App {
     root.classList.toggle('cb', s.colorBlind);
     root.style.setProperty('--ui-scale', String(s.textSize / 100));
     this.tuneQuality();
-    this.rc.setQuality(s.quality, s.pixels);
+    if (this.rc.real) this.takeRealLevel();
+    else this.rc.setQuality(s.quality, s.pixels);
   }
 
   /** The preset this device starts on. */
@@ -304,9 +307,13 @@ export class App {
   /** Every picture: is the race smooth enough? Only what the player drives counts. */
   private watchQuality(dt: number): void {
     const s = this.session;
-    if (!this.auto) return;
-    if (!s || !s.race.running || s.finished || this.loop.paused || this.intro || this.podium || this.replay || this.photoOrbit) this.auto.rest();
-    else if (this.auto.note(dt)) this.takeLevel();
+    const auto = this.rc.real ? this.autoReal : this.auto;
+    if (!auto) return;
+    if (!s || !s.race.running || s.finished || this.loop.paused || this.intro || this.podium || this.replay || this.photoOrbit) auto.rest();
+    else if (auto.note(dt)) {
+      if (this.rc.real) this.takeRealLevel();
+      else this.takeLevel();
+    }
   }
 
   /** Auto-accelerate: the setting, and always during the tutorial on mobile (section 20). */
@@ -617,7 +624,7 @@ export class App {
   private async loadStage(p: StageParams, wanted: () => boolean = () => true): Promise<LoadedStage | null> {
     while (this.loading) await this.loading;
     if (!wanted()) return null;
-    if (this.stage && this.stage.params.def.id === p.def.id) return this.stage;
+    if (this.stage && this.stage.params.def.id === p.def.id && this.isReal(p) === (this.rc.real !== null)) return this.stage;
     const job = this.buildStage(p, wanted);
     this.loading = job.catch(() => null);
     try {
@@ -657,13 +664,35 @@ export class App {
     return this.stage;
   }
 
+  /** Is this map to be drawn in the realistic look now? */
+  private isReal(p: StageParams): boolean {
+    return this.settings.quality === 'high' && this.settings.realSnow && (CONFIG.real.stages as readonly string[]).includes(p.def.id);
+  }
+
   /** The realistic look comes and goes with the maps that have it. */
   private wearReal(p: StageParams): void {
     const rc = this.rc;
-    const on = this.settings.quality === 'high' && this.settings.realSnow && (CONFIG.real.stages as readonly string[]).includes(p.def.id);
-    if (on === (rc.real !== null)) return;
+    const on = this.isReal(p);
+    if (on ? rc.real?.id === p.def.id : !rc.real) return;
     rc.real?.dispose();
-    rc.real = on ? new RealLook(rc.renderer, rc.scene, p.def.seed) : null;
+    rc.real = on ? new RealLook(rc.renderer, rc.scene, p.def.id, p.def.seed) : null;
+    this.autoReal = on && this.settings.autoQuality ? new AutoQuality('high', window.devicePixelRatio || 1, 0, realLadder(window.devicePixelRatio || 1)) : null;
+    if (on) this.takeRealLevel();
+    else rc.setQuality(this.settings.quality, this.settings.pixels);
+  }
+
+  /** This look costs more than the others and has steps of its own; the level of the low-poly maps stays what it was. */
+  private takeRealLevel(): void {
+    const rc = this.rc;
+    if (!rc.real) return;
+    const s = this.settings;
+    const l = this.autoReal?.level ?? { quality: 'high', pixels: CONFIG.real.pixels[0] };
+    rc.real.post.lite = s.quality === 'low' || l.quality === 'low' || l.pixels <= CONFIG.real.litePixels;
+    rc.setQuality(s.quality, s.quality === 'low' ? s.pixels : l.pixels);
+    if (l.quality === 'high') return;
+    // Too much for this device: low-poly from the next race on (the setting shows it)
+    s.realSnow = false;
+    this.save.save();
   }
 
   // ---------------------------------------------------------------- the picture behind the menus
@@ -723,12 +752,12 @@ export class App {
   /** Start a drive: load the stage (if needed), build the session, show the driving screen. */
   async drive(plan: DrivePlan): Promise<void> {
     if (this.intro) return; // already on the way
-    if (this.auto?.climb()) this.takeLevel();
+    if (!this.rc.real && this.auto?.climb()) this.takeLevel();
     this.disposeSession();
     this.homeRun++; // a map still being built for the menu is not needed any more
     this.homeFor = '';
     // From the menu the next race's road is already there, with your car on it: it stays while the race is put together
-    const live = !plan.tutorial && this.home !== null && this.loading === null && this.stage?.params.def.id === plan.params.def.id;
+    const live = !plan.tutorial && this.home !== null && this.loading === null && this.stage?.params.def.id === plan.params.def.id && this.isReal(plan.params) === (this.rc.real !== null);
     if (!live) this.closeHome();
     curtain(false);
     this.hideGarageView();
@@ -1376,7 +1405,7 @@ export class App {
     this.stage?.visual.update(dt, rc.camera);
     this.worldDt = 0;
     const weather = s?.weather ?? this.home?.weather;
-    if (rc.real && fine && weather) {
+    if (rc.real && weather) {
       const still = this.settings.reduceMotion || this.photoOrbit !== null;
       rc.real.post.blur = still ? 0 : 1;
       const rush = s && !this.replay && !still ? Math.max(s.speedFeel, this.intro?.rush ?? 0) : 0;
