@@ -8,10 +8,9 @@ import { treeVisible } from './decoration';
 import { LOW, SHINES, TALL, type PlantKind } from './flora';
 import { FAR_OF, farModel, plantModel, type FarShape } from './plantModels';
 import type { StagePhysics } from './stagePhysics';
-import type { RealLook } from '../real/look';
+import { plantKind, type RealLook } from '../real/look';
 import { smoothNormals } from '../real/ground';
-import { realMaterial, type SnowKind } from '../real/snow';
-import { FIRS } from '../real/trees';
+import { realMaterial, type Surface } from '../real/surface';
 
 const F = CONFIG.flora;
 
@@ -48,9 +47,6 @@ function plantMaterial(u: Uniforms, near: number, far: number, fade: number, swa
   m.customProgramCacheKey = () => `plant${near}_${far}_${fade}_${sway}_${shine}`;
   return m;
 }
-
-/** What a plant is made of in the realistic look. */
-const REAL_KIND: Readonly<Partial<Record<PlantKind, SnowKind>>> = { snowStone: 'rock', snowCrag: 'rock', drift: 'land' };
 
 interface Cell {
   x: number;
@@ -127,7 +123,7 @@ export class FloraVisual {
       const all: Array<{ kind: PlantKind; x: number; y: number; z: number; scale: number }> = [];
       for (let i = 0; i < tall.scale.length; i++) {
         const kind = TALL[this.biome][tall.kind[i] ?? 0];
-        if (kind && FIRS[kind]) all.push({ kind, x: tall.pos[i * 3] ?? 0, y: tall.pos[i * 3 + 1] ?? 0, z: tall.pos[i * 3 + 2] ?? 0, scale: tall.scale[i] ?? 1 });
+        if (look.woods.has(kind)) all.push({ kind, x: tall.pos[i * 3] ?? 0, y: tall.pos[i * 3 + 1] ?? 0, z: tall.pos[i * 3 + 2] ?? 0, scale: tall.scale[i] ?? 1 });
       }
       const sh = look.woods.shadows(all, look.sky.sunDir);
       this.own.push(...sh.own);
@@ -183,23 +179,30 @@ export class FloraVisual {
       n.forEach((v, k) => (most[k] = Math.max(most[k] ?? 0, v)));
     }
     const real = this.real;
-    let fir: THREE.Material | null = null;
+    let leaves: THREE.Material | null = null;
+    const made = new Map<Surface, THREE.Material>();
     kinds.forEach((k, i) => {
       const own = real?.woods.near.get(k);
       const g = own ? own.clone() : plantModel(k);
       let m = SHINES.has(k) ? shine() : mat;
       if (real && own) {
-        if (!fir) this.own.push((fir = real.woods.nearMaterial(this.u, l.reach - F.hystM)));
-        m = fir;
-      }
-      else if (real) {
-        const kind = REAL_KIND[k] ?? 'thing';
+        if (!leaves) this.own.push((leaves = real.woods.nearMaterial(this.u, l.reach - (kinds === LOW[this.biome] ? 0 : F.hystM), kinds === LOW[this.biome] ? 0.02 : undefined)));
+        m = leaves;
+      } else if (real) {
+        // One material per kind of surface, whatever the plant
+        const kind = plantKind(k);
         smoothNormals(g);
-        const round = plantMaterial(this.u, 0, l.reach, 0, kind === 'thing' ? F.sway : 0);
-        round.flatShading = false;
-        m = round;
-        realMaterial(m as THREE.MeshStandardMaterial, real.u, kind);
-        this.own.push(m);
+        const have = SHINES.has(k) ? undefined : made.get(kind);
+        if (have) m = have;
+        else {
+          const low = kinds === LOW[this.biome];
+          const round = plantMaterial(this.u, 0, l.reach, low ? 18 : 0, kind === 'thing' && !SHINES.has(k) ? (low ? F.sway * 5 : F.sway) : 0, SHINES.has(k) ? 0.9 : 0);
+          round.flatShading = false;
+          m = round;
+          realMaterial(round, real.u, kind);
+          this.own.push(m);
+          if (!SHINES.has(k)) made.set(kind, m);
+        }
       }
       const im = new THREE.InstancedMesh(g, m, Math.max(1, most[i] ?? 0));
       im.count = 0;
@@ -232,22 +235,22 @@ export class FloraVisual {
     for (let i = 0; i < l.scale.length; i++) {
       const spec = FAR_OF[kinds[l.kind[i] ?? 0] ?? 'pine'];
       if (!spec || ((l.tint[i] ?? 0) * 5.3) % 1 > share) continue;
-      const fir = this.real && FIRS[kinds[l.kind[i] ?? 0] ?? 'pine'] ? kinds[l.kind[i] ?? 0] : undefined;
-      const square = this.real && !fir ? F.chunkM * 2.5 : F.chunkM;
-      const key = `${fir ? 'fir' : spec[0]}|${Math.floor((l.pos[i * 3] ?? 0) / square)}|${Math.floor((l.pos[i * 3 + 2] ?? 0) / square)}`;
+      const photo = this.real?.woods.has(kinds[l.kind[i] ?? 0]) === true;
+      const square = this.real && !photo ? F.chunkM * 2.5 : F.chunkM;
+      const key = `${photo ? 'photo' : spec[0]}|${Math.floor((l.pos[i * 3] ?? 0) / square)}|${Math.floor((l.pos[i * 3 + 2] ?? 0) / square)}`;
       const b = buckets.get(key);
       if (b) b.push(i);
       else buckets.set(key, [i]);
     }
-    let firs: THREE.Material | null = null;
+    let photos: THREE.Material | null = null;
     for (const [key, list] of buckets) {
       const real = this.real;
-      if (real && key.startsWith('fir|')) {
-        // Every fir of a square in one go, whatever its kind
-        if (!firs) this.own.push((firs = real.woods.farMaterial(this.u, CONFIG.real.tree.nearM)));
+      if (real && key.startsWith('photo|')) {
+        // Every tree of a square in one go, whatever its kind
+        if (!photos) this.own.push((photos = real.woods.farMaterial(this.u, CONFIG.real.tree.nearM)));
         const g = real.woods.quad.clone();
         const which = new Float32Array(list.length);
-        const im = new THREE.InstancedMesh(g, firs, list.length);
+        const im = new THREE.InstancedMesh(g, photos, list.length);
         list.forEach((i, j) => {
           const k = kinds[l.kind[i] ?? 0] ?? 'snowPine';
           const [hw, h] = real.woods.farSize(k);

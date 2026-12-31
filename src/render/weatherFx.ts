@@ -174,7 +174,7 @@ export class WeatherFx {
     this.lampSlots = rc.quality === 'low' ? 3 : MIRROR_LAMPS;
     const W: Look = CONFIG.weather[weather];
     // The realistic look has a sky and flakes of its own
-    const L: Look = rc.real ? { ...W, clouds: 0, stars: 0, aurora: 0, fall: W.fall && { ...W.fall, ...CONFIG.real.fall } } : W;
+    const L: Look = rc.real ? { ...W, clouds: 0, stars: 0, fall: W.fall && (W.fall.kind === 'snow' && weather !== 'ashfall' ? { ...W.fall, count: Math.min(W.fall.count, CONFIG.real.fall.count * (weather === 'blizzard' ? 2 : 1)), size: CONFIG.real.fall.size * (weather === 'blizzard' ? 1.4 : 1), alpha: CONFIG.real.fall.alpha } : W.fall) } : W;
     this.look = L;
     this.wet = L.wet;
     this.group.name = 'weather';
@@ -490,6 +490,10 @@ export class WeatherFx {
         to.value.r += 0.5 * f;
         to.value.g += 0.52 * f;
         to.value.b += 0.72 * f;
+      }
+      if (rc.real) {
+        rc.real.sky.mirrored(u.uSkyTop.value, u.uSkyMid.value, u.uSkyLow.value, this.rc.camera.getWorldDirection(_v));
+        for (const c of [u.uSkyTop.value, u.uSkyMid.value, u.uSkyLow.value]) c.multiplyScalar(dim);
       }
       u.uSpecks.value = F?.kind === 'rain' ? 1 - this.tunnel : 0;
       this.mirrorLamps(u);

@@ -130,13 +130,13 @@ export function createRenderContext(container: HTMLElement, quality: QualityPres
   });
   pmrem.dispose();
 
-  /** Low sun, sky light from the look's own evening; back to the biome's dusk without it. */
-  const realLight = (exposure: number): void => {
+  /** Low sun and sky light from the look's own air (src/real/air.ts); back to the biome's dusk without it. */
+  const realLight = (): void => {
     const real = ctx.real;
     const Q = CONFIG.real;
     sky.mesh.visible = backdrop.mesh.visible = !real;
     scene.environment = real?.env ?? null;
-    scene.environmentIntensity = real ? Q.sky.power : 1;
+    scene.environmentIntensity = real ? real.sky.power : 1;
     const half = real ? Q.shadow.halfM : CONFIG.render.shadowFrustum;
     sc.left = sc.bottom = -half;
     sc.right = sc.top = half;
@@ -151,18 +151,14 @@ export function createRenderContext(container: HTMLElement, quality: QualityPres
       sun.shadow.map = null;
     }
     if (!real) return;
-    sun.color.copy(real.sky.sunColor).multiplyScalar(1 / Q.sun.power);
-    base.sun = sun.intensity = Q.sun.power;
-    hemi.color.setHex(0xa8c0ff);
-    hemi.groundColor.setHex(0x8a90b0);
-    base.hemi = hemi.intensity = Q.sky.hemi;
-    base.fog.setHex(Q.fog.color);
-    base.near = Q.fog.near;
-    base.far = Q.fog.far;
-    base.haze = 0;
-    base.sunOn = 1;
-    base.moon = 0;
-    renderer.toneMappingExposure = Q.sky.exposure * exposure;
+    const A = real.air;
+    base.sun = sun.intensity = Math.max(A.sun.r, A.sun.g, A.sun.b);
+    sun.color.copy(A.sun).multiplyScalar(1 / base.sun);
+    hemi.color.setHex(0xffffff);
+    hemi.groundColor.setHex(0xc0b8c8);
+    base.hemi = hemi.intensity = Q.hemi;
+    base.near = A.near;
+    base.far = A.far;
   };
 
   const ctx: RenderContext = {
@@ -225,12 +221,12 @@ export function createRenderContext(container: HTMLElement, quality: QualityPres
       base.near = W.fog ? W.fog[0] : CONFIG.sky.fogNear;
       base.far = Math.min(W.fog ? W.fog[1] : Infinity, CONFIG.quality[ctx.quality].fogFarM * W.far);
       if (!(scene.fog instanceof THREE.Fog)) scene.fog = new THREE.Fog(0, 1, 100);
-      realLight(p.exposure);
+      realLight();
       ctx.dust(0, 0);
       sky.setFlash(0);
       if (head) head.intensity = 0;
       // Nothing is drawn far beyond where the fog closes
-      camera.far = ctx.real ? CONFIG.real.farM : Math.min(CONFIG.quality[ctx.quality].farM, W.fog ? Math.max(360, base.far * 1.15) : Infinity);
+      camera.far = ctx.real && !W.fog ? CONFIG.real.farM : Math.min(CONFIG.quality[ctx.quality].farM, W.fog ? Math.max(360, base.far * 1.15) : Infinity);
       camera.updateProjectionMatrix();
       renderer.setClearColor(dark(p.top, N.skyDark));
     },
@@ -238,6 +234,10 @@ export function createRenderContext(container: HTMLElement, quality: QualityPres
       sun.intensity = base.sun * light;
       hemi.intensity = base.hemi * light + flash;
       sky.setFlash(flash * 0.5);
+      if (ctx.real) {
+        scene.environmentIntensity = ctx.real.sky.power * (0.45 + 0.55 * light);
+        ctx.real.sky.flash = flash * 0.5;
+      }
     },
     daylight() {
       const c = new THREE.Color().copy(hemi.color).multiplyScalar(base.hemi * 0.5).add(_c.copy(sun.color).multiplyScalar(base.sun * 0.21));
@@ -247,8 +247,11 @@ export function createRenderContext(container: HTMLElement, quality: QualityPres
     dust(k: number, color: number) {
       const f = scene.fog as THREE.Fog;
       const D = CONFIG.weatherFx.dustFog;
+      // Air has the colour of the sky behind it: warm toward the sun, cool away from it
+      if (ctx.real) ctx.real.sky.toward(base.fog, camera.getWorldDirection(_t));
+      const thick = ctx.real?.sky.blow(k);
       f.color.copy(base.fog);
-      if (k > 0) f.color.lerp(_c.setHex(color), k);
+      if (k > 0) f.color.lerp(thick ?? _c.setHex(color), k);
       f.near = base.near + (Math.min(base.near, D[0]) - base.near) * k;
       f.far = base.far + (Math.min(base.far, D[1]) - base.far) * k;
       backdrop.haze(f.color, base.haze + (1 - base.haze) * k);

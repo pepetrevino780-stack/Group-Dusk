@@ -49,6 +49,9 @@ void main() {
     vec3 n = vec3(q, sqrt(1.0 - r));
     float a = vColor.a;
     vec3 c = vColor.rgb;
+  #ifndef SPARK
+    c = mix(vec3(dot(c, vec3(0.3, 0.55, 0.15))), c, 0.62); // dust in the air is paler than dust on the ground
+  #endif
     float l = max(0.0, dot(n, sun));
     if (vWhat.z < 0.5) {
       a *= smoothstep(1.0, 0.6, r);

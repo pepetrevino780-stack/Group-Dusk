@@ -1735,36 +1735,103 @@ export const CONFIG = {
   device: {
     lowEndMemoryGB: 4, // navigator.deviceMemory at or below this: first-run quality default is low
   },
-  /** The realistic snow look (src/real/): high quality only, on these maps; the others stay low-poly. Drawing only. */
+  /** The realistic look (src/real/): one system for every map. What is above `lands` is the same everywhere; a land only says
+   *  what is different there, and most of that follows from its palette (CONFIG.sky), its weather and its night. */
   real: {
-    stages: ['snow-01'],
-    /** QUALITY: AUTO on these maps: pixel ratios to go through; at `litePixels` and below without the dearest effects. After the last one the map is drawn low-poly again. */
+    /** QUALITY: AUTO: pixel ratios to go through; at `litePixels` and below without the dearest effects. After the last one the maps are drawn low-poly again. */
     pixels: [1.5, 1.25, 1, 0.9],
     litePixels: 0.9,
     startPixels: 1.25, // AUTO begins here until it knows the device
-    /** Low evening sun, ahead and to the right of the start: long shadows over the road, light through the snow. */
-    sun: { azimuthDeg: 4, elevationDeg: 14, color: 0xffe0be, power: 4.1 },
-    sky: { power: 0.62, hemi: 0.12, exposure: 0.98 },
-    fog: { near: 60, far: 2600, color: 0xb9b4bd, density: 0.00062 },
+    exposure: 0.96,
+    hemi: 0.1, // a little plain light, so that nothing is ever black
+    fog: { near: 60 },
     farM: 1900,
     shadow: { map: 2048, halfM: 62, aheadM: 34, radius: 1.6, normalBias: 0.06, bias: -0.0006 },
-    sign: 1.05, // boards with words shine by themselves: the sun stands behind them
-    snow: { color: 0xeef2fa, bump: 0.95, glow: 0.2 },
-    road: { bump: 1.25 },
+    sign: 1.05, // boards with words shine by themselves: the sun may stand behind them
+    lamp: [1.05, 1.9], // things that shine: times brighter by day, by night
+    pool: 1.5, // light of lamps on the ground
+    snow: { color: 0xe9eefb, bump: 0.85, glow: 0.15, spark: 1.8 },
+    road: { bump: 1.1 },
+    ground: { bump: 0.9, detail: 0.85 },
     /** Snow pushed aside by the plough: metres from the road's edge, height, one point every so many metres. */
     bank: { fromM: -0.5, widthM: 4.4, highM: 1.25, stepM: 0.8, across: 9 },
     /** Frozen hollows beside the road: metres along, side (1 = right), metres below the road. */
-    ponds: { 'snow-01': [[550, 1, 1.1], [725, 1, 1.3], [1125, 1, 1.6], [1375, -1, 2.2], [1950, -1, 1.1]] as ReadonlyArray<readonly [number, number, number]> },
+    ponds: { 'snow-01': [[550, 1, 1.1], [725, 1, 1.3], [1125, 1, 1.6], [1375, -1, 2.2], [1950, -1, 1.1]] } as Readonly<Record<string, ReadonlyArray<readonly [number, number, number]>>>,
     mirror: { reachM: 95, scale: 0.5 },
-    /** Extra firs that only fill the picture: this many tries round every tree, never nearer to a road than a car can get. */
-    tree: { nearM: 72, more: 2, withinM: [2.6, 6.5], edgeM: 17 },
-    post: { samples: 4, ao: 1.15, aoRadiusM: 1.1, shutter: 0.15, blurMax: 0.014, blurSteps: 5, rush: 0.012, sharpen: 0.35, rays: 0.3, bloom: 0.16, vignette: 0.32, grain: 0.028 },
-    beam: 1.1, // headlight beams in the air
+    /** Trees that only fill the picture: never nearer to a road than a car can get. */
+    tree: { nearM: 72, withinM: [2.6, 6.5], edgeM: 17 },
+    post: { samples: 4, ao: 1.0, aoRadiusM: 1.1, shutter: 0.15, blurMax: 0.014, blurSteps: 5, rush: 0.012, sharpen: 0.35, rays: 0.22, bloom: 0.13, vignette: 0.24, grain: 0.018 },
+    beam: 0.55, // headlight beams in the air
     headlight: 1.3, // times brighter on the road
     /** Snow off every wheel: per metre, size, lifetime, up (m/s), opacity. */
-    spray: { max: 420, perMetre: 1.1, size: 0.34, grow: 2.6, life: 0.42, up: 2.4, alpha: 0.5, clods: 2.6 },
+    spray: { max: 420, perMetre: 1.1, size: 0.34, grow: 2.6, life: 0.42, up: 2.4, alpha: 0.46, clods: 2.6 },
     fall: { count: 1500, size: 0.05, alpha: 0.85 },
-    car: { fullAfterM: 700, start: 0.5 },
+    caked: { fullAfterM: 700, start: 0.5 },
+    /** How every kind of road looks: depth of the ruts, how dull the driven lines are (1 = dull), loose stones, ripples. */
+    tracks: {
+      gravel: { rut: 0.36, dull: 0.88, stones: 0.8, ripple: 0 },
+      dirt: { rut: 0.46, dull: 0.84, stones: 0.35, ripple: 0 },
+      loose: { rut: 0.5, dull: 0.94, stones: 1, ripple: 0 },
+      sand: { rut: 0.6, dull: 0.96, stones: 0.05, ripple: 1 },
+      mud: { rut: 0.9, dull: 0.36, stones: 0.12, ripple: 0 },
+      tarmac: { rut: 0.2, dull: 0.7, stones: 0, ripple: 0 },
+      snow: { rut: 1, dull: 0.8, stones: 0, ripple: 0 },
+      ice: { rut: 0.3, dull: 0.1, stones: 0, ripple: 0 },
+    },
+    /** colour: how much of its palette a land keeps. sky: its palette in this look (maps with colours of their own keep those). sun: metres-long shadows from this
+     *  side (degrees right of the way the race goes) and height. ambient: light from all sides. cloud: 0 none .. 1 closed. bounce: colour of the ground
+     *  seen from far. lie: what lies on roofs and stones. cake: what sticks to the cars. rough: how uneven bare ground is; road: how light unpaved roads are (times). more: extra trees round every tree. hills: rock (dark,
+     *  light), what covers the gentle slopes, from which steepness, height (times), snow from this height (m). */
+    lands: {
+      forest: {
+        colour: 0.95, sky: { top: 0x35306e, mid: 0x8a5a78, horizon: 0xffa050, fog: 0xc08a80, sunLight: 0xffc890 },
+        sun: { sideDeg: 28, highDeg: 17, power: 4.0 }, ambient: 0.3, exposure: 1.02, cloud: 0.5, farM: 2100, bounce: 0x5c6a3a,
+        lie: [0x7a7a48, 0.12], cake: [0x6a4c34, 0.5], rough: 1, road: 1, more: 1.1,
+        hills: { rock: [0x4a4452, 0x857888], cover: 0x3c5c3a, flat: [0.3, 0.5], high: 0.62, snowM: 620, bands: 0 },
+      },
+      desert: {
+        colour: 0.92, sky: { top: 0x4a2a5a, mid: 0xb4506a, horizon: 0xffb088, fog: 0xd49088, sunLight: 0xffc49c },
+        sun: { sideDeg: 32, highDeg: 19, power: 4.3 }, ambient: 0.27, exposure: 0.98, cloud: 0.34, farM: 2500, bounce: 0xc08a62,
+        lie: [0xd8a478, 0.3], cake: [0xc89468, 0.55], rough: 0.9, road: 1, more: 0,
+        hills: { rock: [0x8a4030, 0xd88a5c], cover: 0xcc8a5e, flat: [0.62, 0.78], high: 0.55, snowM: 0, bands: 1 },
+      },
+      snow: {
+        colour: 0.9, sky: { top: 0x2c4a90, mid: 0x7c86bc, horizon: 0xf2bca4, fog: 0xb4b0cc, sunLight: 0xffdcb8 },
+        sun: { sideDeg: 24, highDeg: 14, power: 3.9 }, ambient: 0.31, exposure: 1, cloud: 0.55, farM: 2600, bounce: 0xacaec0,
+        lie: [0xe9eefb, 1], cake: [0xe4e9f5, 1], rough: 1, road: 1, more: 2,
+        hills: { rock: [0x6c5e5c, 0xa29084], cover: 0xeaeffa, flat: [0.42, 0.62], high: 1, snowM: 0, bands: 0 },
+      },
+      city: {
+        colour: 0.9, sky: { top: 0x2a2668, mid: 0x6a4a96, horizon: 0xff9a9a, fog: 0x8c6c9c, sunLight: 0xffb8b0 },
+        sun: { sideDeg: 34, highDeg: 16, power: 3.2 }, ambient: 0.31, exposure: 1.04, cloud: 0.55, farM: 1700, bounce: 0x5a586a,
+        lie: [0x8a889c, 0.1], cake: [0x4a4650, 0.2], rough: 0.4, road: 1, more: 0,
+        hills: { rock: [0x3a3850, 0x5e5678], cover: 0x3e4a50, flat: [0.3, 0.5], high: 0.26, snowM: 0, bands: 0 },
+      },
+      tunnel: {
+        colour: 0.85, sky: {},
+        sun: { sideDeg: 40, highDeg: 62, power: 0.75 }, ambient: 0.4, exposure: 1.1, cloud: 0, farM: 900, bounce: 0x4a4050,
+        lie: [0x8a7e90, 0.1], cake: [0x5a5058, 0.35], rough: 0.85, road: 1, more: 0,
+        hills: { rock: [0x2a2434, 0x3e3448], cover: 0x2a2434, flat: [0.3, 0.5], high: 0.2, snowM: 0, bands: 0 },
+      },
+      coast: {
+        colour: 0.92, sky: {},
+        sun: { sideDeg: 30, highDeg: 27, power: 4.6 }, ambient: 0.32, exposure: 0.94, cloud: 0.42, farM: 3000, bounce: 0x7a8a62,
+        lie: [0xd8c8a0, 0.14], cake: [0xa08a68, 0.28], rough: 0.9, road: 1, more: 0.5,
+        hills: { rock: [0x7c7268, 0xb8a890], cover: 0x4c7448, flat: [0.34, 0.54], high: 0.4, snowM: 0, bands: 0 },
+      },
+      volcano: {
+        colour: 0.9, sky: { top: 0x2c1824, mid: 0x7a3a38, horizon: 0xff8a4c, fog: 0x8c5a50, sunLight: 0xffae80 },
+        sun: { sideDeg: 30, highDeg: 17, power: 3.3 }, ambient: 0.27, exposure: 1.08, cloud: 0.62, farM: 1800, bounce: 0x4a4048,
+        lie: [0x8a7e80, 0.42], cake: [0x5c5254, 0.6], rough: 1, road: 0.72, more: 0,
+        hills: { rock: [0x2c262c, 0x5c4c50], cover: 0x4e444a, flat: [0.4, 0.62], high: 0.5, snowM: 0, bands: 0 },
+      },
+      savanna: {
+        colour: 0.94, sky: { top: 0x3a5498, mid: 0xc48a58, horizon: 0xffdc94, fog: 0xdcae78, sunLight: 0xffd8a0 },
+        sun: { sideDeg: 30, highDeg: 19, power: 4.3 }, ambient: 0.29, exposure: 0.98, cloud: 0.4, farM: 2700, bounce: 0xb08848,
+        lie: [0xc88a5c, 0.22], cake: [0xb06a44, 0.55], rough: 1, road: 0.95, more: 0,
+        hills: { rock: [0x8a5438, 0xb88258], cover: 0xa88a48, flat: [0.3, 0.46], high: 0.2, snowM: 0, bands: 0 },
+      },
+    },
   },
   quality: {
     // farM / fogFarM: view distance (fog fully covers the cut); treeShadows: trees in the shadow pass.

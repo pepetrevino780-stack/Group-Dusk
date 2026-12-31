@@ -111,11 +111,15 @@ export function wetMaterial(m: THREE.MeshStandardMaterial, u: WetUniforms, lamps
   if (m.userData['wet']) return;
   m.userData['wet'] = u;
   m.defines = { ...m.defines, WET_LAMPS: MIRROR_TAILS + lamps };
-  m.onBeforeCompile = (sh) => {
+  // On top of what the realistic look made of it
+  const before = m.onBeforeCompile;
+  const key = Object.prototype.hasOwnProperty.call(m, 'customProgramCacheKey') ? m.customProgramCacheKey() : '';
+  m.onBeforeCompile = (sh, r) => {
+    before.call(m, sh, r);
     Object.assign(sh.uniforms, u);
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWetPos;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvWetPos = (modelMatrix * vec4(position, 1.0)).xyz;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\n${HEAD}`).replace('#include <tonemapping_fragment>', BODY);
   };
-  m.customProgramCacheKey = () => `wet-road-${lamps}`;
+  m.customProgramCacheKey = () => `wet-road-${lamps}${key}`;
   m.needsUpdate = true;
 }

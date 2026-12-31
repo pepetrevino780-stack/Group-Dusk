@@ -1,12 +1,16 @@
-// Snow, ice and cleared road of the real look: patches for the standard material. Height comes from noise and from the
-// ruts of the cars before you; normals, roughness and colour all follow from that one height.
+// Surfaces of the realistic look: patches for the standard material, the same few for every land. Height comes from noise and
+// from the ruts of the cars before you; normals, roughness and colour all follow from that one height. Snow, ice and cleared
+// asphalt bring colours of their own; soil, tracks, asphalt, stone and things keep the colours the land was painted in.
 import * as THREE from 'three';
 import { CONFIG } from '../config';
+import type { Ground } from '../types';
+import type { Air, Land } from './air';
 import { realNoise, realSlopes, SLOPE_GAIN } from './noise';
 
 const R = CONFIG.real;
 
-export type SnowKind = 'land' | 'road' | 'ice' | 'cleared' | 'rock' | 'sign' | 'thing';
+/** Snow: land, road, ice, cleared, rock. Everywhere else: soil, track, tar, stone. Both: sign, thing. */
+export type Surface = 'land' | 'road' | 'ice' | 'cleared' | 'rock' | 'soil' | 'track' | 'tar' | 'stone' | 'sign' | 'thing';
 
 export interface RealUniforms {
   uNoise: { value: THREE.Texture };
@@ -15,29 +19,42 @@ export interface RealUniforms {
   uSunW: { value: THREE.Vector3 };
   uSunC: { value: THREE.Color };
   uSnowTint: { value: THREE.Color };
+  /** What lies on level things (dust, ash, snow), and how much of it; 1 = it is snow. */
+  uLieC: { value: THREE.Color };
+  uLie: { value: THREE.Vector2 };
+  /** Light of lamps: on the ground, and of the things that shine themselves. */
+  uLampK: { value: THREE.Vector2 };
+  /** Bare ground: how much the paint varies, how rough it is. */
+  uGround: { value: THREE.Vector2 };
   /** Shade of the trees (ground.ts), the square it covers (x, z, 1 / size), and where the sharp shadows end (x, z, metres). */
   uShade: { value: THREE.Texture | null };
   uShadeAt: { value: THREE.Vector3 };
   uSharp: { value: THREE.Vector3 };
   /** Mirror picture of the pond that is in view, how to look things up in it, and its height. */
-  uMirror: { value: THREE.Texture | null };
-  uMirrorVP: { value: THREE.Matrix4 };
-  uMirrorY: { value: number };
+  uPond: { value: THREE.Texture | null };
+  uPondVP: { value: THREE.Matrix4 };
+  uPondY: { value: number };
 }
 
-export function realUniforms(): RealUniforms {
+export function realUniforms(land: Land, air: Air, sun: THREE.Vector3): RealUniforms {
+  const snowy = land.lie[1] === 1;
+  const night = Math.max(air.night, air.moon ? 0.7 : 0);
   return {
     uNoise: { value: realNoise() },
     uSlope: { value: realSlopes() },
-    uSunW: { value: new THREE.Vector3(0, 1, 0) },
-    uSunC: { value: new THREE.Color(R.sun.color) },
+    uSunW: { value: sun },
+    uSunC: { value: air.sun },
     uSnowTint: { value: new THREE.Color(R.snow.color) },
+    uLieC: { value: new THREE.Color(land.lie[0]) },
+    uLie: { value: new THREE.Vector2(land.lie[1], snowy ? 1 : 0) },
+    uGround: { value: new THREE.Vector2(R.ground.detail * land.rough, R.ground.bump * land.rough) },
+    uLampK: { value: new THREE.Vector2(R.pool, R.lamp[0] + (R.lamp[1] - R.lamp[0]) * night) },
     uShade: { value: null },
     uShadeAt: { value: new THREE.Vector3(0, 0, 0) },
     uSharp: { value: new THREE.Vector3(0, 0, 0) },
-    uMirror: { value: null },
-    uMirrorVP: { value: new THREE.Matrix4() },
-    uMirrorY: { value: -9999 },
+    uPond: { value: null },
+    uPondVP: { value: new THREE.Matrix4() },
+    uPondY: { value: -9999 },
   };
 }
 
@@ -63,7 +80,8 @@ vec2 hills(vec2 uv, vec2 f, float amp) { return (texture2D(uSlope, uv).rg - 0.50
 vec2 lumps(vec2 uv, vec2 f, float amp, float blur) { return (texture2D(uSlope, uv, blur).ba - 0.502) * f * (amp * ${((2 / SLOPE_GAIN) * 128).toFixed(2)}); }`;
 
 const HEAD = /* glsl */ `
-varying vec3 vRW; uniform sampler2D uMirror; uniform mat4 uMirrorVP; uniform float uMirrorY;
+varying vec3 vRW; varying vec3 vLamp; uniform sampler2D uPond; uniform mat4 uPondVP; uniform float uPondY;
+uniform vec3 uLieC; uniform vec2 uLie; uniform vec2 uLampK; uniform vec2 uGround;
 ${SHADE_HEAD}
 vec3 rN; // world normal with all detail
 float rGrain; float rIce; float rNear;
@@ -71,7 +89,7 @@ float rGrain; float rIce; float rNear;
 
 /** Two ruts per car, three lines of cars that wander; between them loose snow pushed aside. r: metres across, metres along. */
 const ROAD_H = /* glsl */ `
-varying vec2 vRoad; varying vec3 vAcross; varying vec3 rutAt; // rutAt: middle of each line at this place
+varying vec2 vRoad; varying vec4 vAcross; varying vec3 rutAt; // rutAt: middle of each line at this place
 float rutPair(float x, float c, float w) {
   float d = abs(abs(x - c) - 0.76);
   return exp(-d * d / (w * w));
@@ -101,7 +119,7 @@ const COMMON_N = /* glsl */ `
 `;
 
 /** What the surface looks like, per kind: sets rN, diffuseColor and roughnessFactor. */
-const SURFACE: Readonly<Record<SnowKind, string>> = {
+const SURFACE: Readonly<Record<Surface, string>> = {
   land: /* glsl */ `
   {
     vec2 p = vRW.xz;
@@ -142,7 +160,7 @@ const SURFACE: Readonly<Record<SnowKind, string>> = {
     vec2 loose = lumps(r * vec2(0.21, 0.13), vec2(0.21, 0.13), 0.075, 0.6);
     if (rDist < 55.0) loose += lumps(r * vec2(0.9, 0.5) + 0.3, vec2(0.9, 0.5), 0.03 * rNear, 2.6);
     g += loose * (1.0 - 0.85 * k);
-    vec3 across = normalize(vAcross);
+    vec3 across = normalize(vAcross.xyz);
     vec3 along = normalize(cross(across, rBase));
     g *= 1.0 - smoothstep(70.0, 240.0, rDist) * 0.75;
     rN = normalize(rBase - (across * g.x - along * g.y) * ${R.road.bump.toFixed(2)});
@@ -201,13 +219,117 @@ const SURFACE: Readonly<Record<SnowKind, string>> = {
     diffuseColor.rgb = mix(stone, uSnowTint * 0.97, lie);
     roughnessFactor = mix(0.75, 0.88, lie);
   }`,
+  soil: /* glsl */ `
+  {
+    vec2 p = vRW.xz;
+    float h = texture2D(uNoise, p * 0.017).r;
+    float m = texture2D(uNoise, p * 0.083 + 0.37).g;
+    vec2 g = hills(p * 0.017, vec2(0.017), 0.7);
+    float fine = 0.5;
+    if (rDist < 150.0) g += lumps(p * 0.083 + 0.37, vec2(0.083), 0.26, 0.4) * (1.0 - smoothstep(110.0, 150.0, rDist));
+    if (rDist < 70.0) {
+      g += lumps(p * 0.41 + 0.11, vec2(0.41), 0.09 * rNear, 1.4);
+      fine = mix(0.5, texture2D(uNoise, p * 0.63 + 0.21).r * 0.55 + rGrain * 0.45, 1.0 - smoothstep(35.0, 70.0, rDist));
+    }
+    float level = smoothstep(0.35, 0.85, rBase.y);
+    g *= mix(0.35, 1.0, 1.0 - smoothstep(60.0, 260.0, rDist)) * level;
+    rN = normalize(rBase - vec3(g.x, 0.0, g.y) * uGround.y);
+    vec3 paint = diffuseColor.rgb;
+    paint = mix(vec3(dot(paint, vec3(0.25, 0.6, 0.15))), paint, 0.86);
+    // Lighter and darker, drier and fresher: patches of three sizes
+    float v = (h - 0.5) * 0.5 + (m - 0.5) * 0.7 + (fine - 0.5) * 1.35;
+    paint *= 1.0 + v * uGround.x * level;
+    paint *= mix(vec3(1.06, 0.99, 0.9), vec3(0.94, 1.02, 0.96), smoothstep(0.35, 0.65, h + (m - 0.5) * 0.5));
+    diffuseColor.rgb = paint;
+    roughnessFactor = 0.94;
+    // Steep places and roofs of caves are rock: layers and clefts, in the colours that are there
+    if (rBase.y < 0.88) {
+      vec3 w = abs(rBase); w /= w.x + w.y + w.z;
+      float l1 = max(0.0, log2(rDist * 0.066)), l2 = max(0.0, log2(rDist * 0.22));
+      vec4 r1 = textureLod(uNoise, vRW.zy * vec2(0.06, 0.13), l1) * w.x + textureLod(uNoise, p * 0.08, l1) * w.y + textureLod(uNoise, vRW.xy * vec2(0.06, 0.13), l1) * w.z;
+      vec4 r2 = textureLod(uNoise, vRW.zy * vec2(0.27, 0.43), l2) * w.x + textureLod(uNoise, p * 0.31, l2) * w.y + textureLod(uNoise, vRW.xy * vec2(0.27, 0.43), l2) * w.z;
+      float rough = r1.g * 0.35 + r1.r * 0.25 + r2.r * 0.4;
+      float steep = 1.0 - smoothstep(0.66, 0.86, rBase.y + (rough - 0.5) * 0.4);
+      vec3 rock = paint * (0.42 + 1.05 * rough) * mix(0.5, 1.0, smoothstep(0.0, 0.22, r1.a)) * mix(0.72, 1.0, smoothstep(0.0, 0.14, r2.a));
+      vec3 ka = dFdx(vRW), kb = dFdy(vRW), k1 = cross(kb, rN), k2 = cross(rN, ka);
+      float kd = dot(ka, k1);
+      rN = normalize(mix(rN, normalize(abs(kd) * rN - sign(kd) * (dFdx(rough) * k1 + dFdy(rough) * k2) * 1.5), steep * (1.0 - smoothstep(60.0, 200.0, rDist))));
+      diffuseColor.rgb = mix(diffuseColor.rgb, rock, steep);
+    }
+  }`,
+  track: /* glsl */ `
+  {
+    vec2 r = vRoad;
+    vec4 n0 = texture2D(uNoise, vRW.xz * 0.23);
+    // The road frays out into the land beside it
+    if (vAcross.w > 0.3 + n0.g * 0.85) discard;
+    float e = mix(0.16, 0.035, rNear);
+    float k = ruts(r.x);
+    float h = pressed(r, k);
+    vec2 g = vec2(pressed(r + vec2(e, 0.0), ruts(r.x + e)) - h, rNear > 0.02 ? pressed(r + vec2(0.0, e), k) - h : 0.0) / e * uTrackK.x;
+    vec2 loose = lumps(r * vec2(0.21, 0.13), vec2(0.21, 0.13), 0.06, 0.6);
+    vec4 fine = texture2D(uNoise, vRW.xz * 0.9 + 0.3);
+    float grit = fine.r * 0.45 + rGrain * 0.55;
+    if (rDist < 55.0) loose += lumps(vRW.xz * 0.9 + 0.3, vec2(0.9), (0.01 + 0.02 * uTrackK.z) * rNear, 1.8);
+    g += loose * (1.0 - 0.6 * k);
+    if (uTrackK.w > 0.0) g.y += cos(r.y * 5.6 + n0.r * 9.0 + r.x * 0.7) * 0.16 * uTrackK.w * (1.0 - k) * (1.0 - smoothstep(20.0, 60.0, rDist));
+    vec3 across = normalize(vAcross.xyz);
+    vec3 along = normalize(cross(across, rBase));
+    g *= 1.0 - smoothstep(70.0, 240.0, rDist) * 0.75;
+    rN = normalize(rBase - (across * g.x - along * g.y) * ${R.road.bump.toFixed(2)});
+    vec4 n1 = texture2D(uNoise, r * vec2(0.16, 0.06));
+    float big = texture2D(uNoise, vRW.xz * 0.021 + 0.2).r;
+    float worn = smoothstep(0.25, 0.8, k + (n1.r - 0.5) * 0.65);
+    vec3 c = mix(uTrackA * (0.8 + 0.38 * n1.g), uTrackB * (0.82 + 0.34 * n1.g), worn * 0.88);
+    c *= mix(0.84, 1.12, big);
+    c *= 1.0 + (grit - 0.5) * 0.8 * rNear;
+    float peb = smoothstep(0.58, 0.74, grit) * uTrackK.z * (0.25 + 0.75 * rNear) * (1.0 - 0.65 * worn);
+    c = mix(c, uTrackC * (0.75 + 0.5 * rGrain), peb * 0.6);
+    c *= 0.9 + 0.14 * smoothstep(-0.06, 0.05, h);
+    diffuseColor.rgb = c * diffuseColor.rgb;
+    float damp = worn * smoothstep(0.42, 0.62, big);
+    roughnessFactor = mix(0.95, uTrackK.y, uTrackK.y < 0.5 ? max(worn, damp) : worn);
+    rIce = uTrackK.y < 0.5 ? worn * 0.7 : 0.0;
+  }`,
+  tar: /* glsl */ `
+  {
+    vec2 r = vRoad;
+    float grit = texture2D(uNoise, vRW.xz * 1.3).g;
+    float wear = texture2D(uNoise, vRW.xz * 0.05).r;
+    float crack = texture2D(uNoise, vRW.xz * 0.11 + 0.3).a;
+    vec2 g = lumps(vRW.xz * 0.8, vec2(0.8), 0.016 * rNear, 1.5);
+    rN = normalize(rBase - vec3(g.x, 0.0, g.y));
+    float k = ruts(r.x);
+    vec3 c = diffuseColor.rgb;
+    c *= mix(0.84, 1.1, wear) * (1.0 + (grit - 0.5) * 0.55 * (0.35 + 0.65 * rNear));
+    c *= 1.0 - 0.17 * k;
+    c *= mix(1.0, mix(0.6, 1.0, smoothstep(0.0, 0.05, crack)), (1.0 - smoothstep(25.0, 80.0, rDist)) * smoothstep(0.45, 0.6, wear));
+    diffuseColor.rgb = c;
+    roughnessFactor = mix(0.86, 0.62, k * 0.6 + smoothstep(0.55, 0.75, wear) * 0.4);
+  }`,
+  stone: /* glsl */ `
+  {
+    vec3 q = vRW * 0.42;
+    vec3 w = abs(rBase); w /= w.x + w.y + w.z;
+    vec4 s1 = texture2D(uNoise, q.zy) * w.x + texture2D(uNoise, q.xz) * w.y + texture2D(uNoise, q.xy) * w.z;
+    vec3 a = dFdx(vRW), b = dFdy(vRW);
+    vec3 r1 = cross(b, rBase), r2 = cross(rBase, a);
+    float det = dot(a, r1);
+    vec3 g = (r1 * dFdx(s1.g) + r2 * dFdy(s1.g)) * sign(det);
+    rN = normalize(abs(det) * rBase - g * 0.42 * rNear);
+    float big = texture2D(uNoise, q.xy * 0.31 + q.zy * 0.23).r;
+    diffuseColor.rgb = mix(vec3(dot(diffuseColor.rgb, vec3(0.25, 0.6, 0.15))), diffuseColor.rgb, 0.88);
+    diffuseColor.rgb *= (0.5 + 0.95 * s1.g) * mix(0.62, 1.0, smoothstep(0.0, 0.16, s1.a)) * (0.8 + 0.4 * big);
+    diffuseColor.rgb = mix(diffuseColor.rgb, uLieC * (0.8 + 0.4 * s1.r), smoothstep(0.5, 0.85, rBase.y + (s1.g - 0.5) * 0.9) * uLie.x);
+    roughnessFactor = max(0.72, roughnessFactor);
+  }`,
   // Boards with words: clean, whatever the weather
   sign: /* glsl */ `
   {
     rN = rBase;
     roughnessFactor = 0.7;
   }`,
-  // Banners, huts: their own colour, a little uneven, with snow where it can lie
+  // Banners, huts: their own colour, a little uneven, with snow or dust where it can lie
   thing: /* glsl */ `
   {
     rN = rBase;
@@ -215,9 +337,12 @@ const SURFACE: Readonly<Record<SnowKind, string>> = {
     float lie = smoothstep(0.45, 0.75, rBase.y + (n - 0.5) * 0.7);
     // Low-poly snow and ice are painted in blue: here the sky does that
     float blue = smoothstep(0.02, 0.2, diffuseColor.b - diffuseColor.r) * smoothstep(0.12, 0.4, diffuseColor.b);
-    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.3, 0.5, 0.2))) * vec3(0.96, 1.0, 1.06), blue * 0.8);
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.3, 0.5, 0.2))) * vec3(0.96, 1.0, 1.06), blue * 0.8 * uLie.y);
+    diffuseColor.rgb = mix(vec3(dot(diffuseColor.rgb, vec3(0.3, 0.55, 0.15))), diffuseColor.rgb, 0.86);
     diffuseColor.rgb *= 0.78 + 0.34 * texture2D(uNoise, vRW.xy * 0.45 + vRW.zy * 0.33).r;
-    diffuseColor.rgb = mix(diffuseColor.rgb, uSnowTint * 0.97, lie);
+    diffuseColor.rgb *= 1.0 + 0.34 * rNear * (texture2D(uNoise, vRW.xy * 1.3 + vRW.zy * 0.9).r - 0.5);
+    lie *= uLie.x;
+    diffuseColor.rgb = mix(diffuseColor.rgb, uLieC * 0.97, lie);
     roughnessFactor = mix(max(0.55, roughnessFactor), 0.88, lie);
   }`,
 };
@@ -228,27 +353,27 @@ export const SHADE_LIGHTS = THREE.ShaderChunk.lights_fragment_begin.replace(
 );
 
 /** Light that enters the snow and comes out again: the shaded side of a lump against the sun is not dark. */
-const GLOW = (kind: SnowKind): string => /* glsl */ `
+const GLOW = (kind: Surface): string => /* glsl */ `
 #include <lights_fragment_end>
 {
   vec3 V = normalize(cameraPosition - vRW);
   float nl = dot(rN, uSunW);
   float into = smoothstep(-0.55, 0.45, nl) - max(0.0, nl) * 0.55;
   float against = pow(clamp(dot(-V, uSunW) * 0.5 + 0.5, 0.0, 1.0), 5.0);
-  float white = ${kind === 'sign' ? '0.0' : kind === 'thing' || kind === 'rock' ? 'smoothstep(0.55, 0.8, min(diffuseColor.r, min(diffuseColor.g, diffuseColor.b)))' : '(1.0 - rIce)'};
+  float white = ${kind === 'sign' || kind === 'soil' || kind === 'track' || kind === 'tar' || kind === 'stone' ? '0.0' : kind === 'thing' || kind === 'rock' ? 'uLie.y * smoothstep(0.55, 0.8, min(diffuseColor.r, min(diffuseColor.g, diffuseColor.b)))' : '(1.0 - rIce)'};
   reflectedLight.indirectDiffuse *= 1.0 - 0.62 * rTree.x;
   reflectedLight.directDiffuse += uSunC * vec3(1.0, 0.72, 0.52) * into * (0.25 + 1.1 * against) * white * (0.18 + 0.82 * rSun) * ${R.snow.glow.toFixed(2)};
   // Single crystals that catch the sun
-  ${kind === 'ice' ? `if (abs(vRW.y - uMirrorY) < 0.05) {
-    vec4 mp = uMirrorVP * vec4(vRW, 1.0);
+  ${kind === 'ice' ? `if (abs(vRW.y - uPondY) < 0.05) {
+    vec4 mp = uPondVP * vec4(vRW, 1.0);
     vec2 at = mp.xy / mp.w * 0.5 + 0.5 + rN.xz * 0.045;
     float f = mix(0.3, 0.96, pow(1.0 - clamp(V.y, 0.0, 1.0), 4.0)) * rIce;
-    vec3 seen = texture2D(uMirror, clamp(at, 0.002, 0.998)).rgb;
+    vec3 seen = texture2D(uPond, clamp(at, 0.002, 0.998)).rgb;
     reflectedLight.indirectSpecular = mix(reflectedLight.indirectSpecular, seen * f, rIce);
     reflectedLight.indirectDiffuse *= 1.0 - 0.7 * f; reflectedLight.directDiffuse *= 1.0 - 0.7 * f;
   }` : ''}
   ${kind === 'land' || kind === 'road' ? `float spark = step(0.986, rGrain) * rNear * rNear * rSun * white;
-  if (spark > 0.0) reflectedLight.directSpecular += uSunC * spark * pow(max(0.0, dot(normalize(uSunW + V), normalize(rN + (textureLod(uNoise, vRW.xz * 0.93, 0.0).rgb - 0.5) * 1.6))), 24.0) * 3.0;` : ''}
+  if (spark > 0.0) reflectedLight.directSpecular += uSunC * spark * pow(max(0.0, dot(normalize(uSunW + V), normalize(rN + (textureLod(uNoise, vRW.xz * 0.93, 0.0).rgb - 0.5) * 1.6))), 24.0) * ${R.snow.spark.toFixed(2)};` : ''}
 }`;
 
 /** Where the cars before you drove: it changes slowly, so once per point of the road will do. */
@@ -262,14 +387,30 @@ export const DULL = /* glsl */ `
 
 const PATCH = 'real';
 
+/** Colours and shape of a road that is not snow. */
+export interface Track {
+  base: number;
+  track: number;
+  speck: number;
+  ground: Ground;
+  /** Times as light. */
+  light: number;
+}
+
 /** Turns a standard material into one of the real look. `u` is shared by everything in the scene. */
-export function realMaterial(m: THREE.MeshStandardMaterial, u: RealUniforms, kind: SnowKind): void {
+export function realMaterial(m: THREE.MeshStandardMaterial, u: RealUniforms, kind: Surface, track?: Track): void {
   if (m.userData[PATCH]) return;
   m.userData[PATCH] = kind;
-  const road = kind === 'road' || kind === 'cleared';
-  if (kind === 'rock') m.flatShading = false;
+  if (track) m.userData['track'] = track;
+  const road = kind === 'road' || kind === 'cleared' || kind === 'track' || kind === 'tar';
+  const T = track && kind === 'track' ? R.tracks[track.ground] : null;
+  const own: Record<string, THREE.IUniform> = track && T
+    ? { uTrackA: { value: new THREE.Color(track.base).multiplyScalar(track.light) }, uTrackB: { value: new THREE.Color(track.track).multiplyScalar(track.light) }, uTrackC: { value: new THREE.Color(track.speck).multiplyScalar(track.light) }, uTrackK: { value: new THREE.Vector4(T.rut, T.dull, T.stones, T.ripple) } }
+    : {};
+  if (kind === 'rock' || kind === 'stone' || kind === 'soil') m.flatShading = false;
+  if (kind === 'track') m.map = null;
   if (kind === 'sign') m.emissiveIntensity = Math.max(R.sign, m.emissiveIntensity);
-  else if (kind !== 'thing' && kind !== 'rock') {
+  else if (kind === 'land' || kind === 'road' || kind === 'ice' || kind === 'cleared') {
     m.map = null;
     m.vertexColors = false;
     m.flatShading = false;
@@ -280,20 +421,21 @@ export function realMaterial(m: THREE.MeshStandardMaterial, u: RealUniforms, kin
   const key = Object.prototype.hasOwnProperty.call(m, 'customProgramCacheKey') ? m.customProgramCacheKey() : '';
   m.onBeforeCompile = (s, r) => {
     before.call(m, s, r);
-    Object.assign(s.uniforms, u);
+    Object.assign(s.uniforms, u, own);
     s.vertexShader = s.vertexShader
-      .replace('#include <common>', `#include <common>\nvarying vec3 vRW;${road ? '\nattribute vec2 aRoad; attribute vec3 aAcross; varying vec2 vRoad; varying vec3 vAcross; varying vec3 rutAt; uniform sampler2D uNoise;' : ''}`)
+      .replace('#include <common>', `#include <common>\nvarying vec3 vRW; varying vec3 vLamp; attribute vec3 aLamp;${road ? '\nattribute vec2 aRoad; attribute vec4 aAcross; varying vec2 vRoad; varying vec4 vAcross; varying vec3 rutAt; uniform sampler2D uNoise;' : ''}`)
       .replace('#include <project_vertex>', `#include <project_vertex>
       vec4 rw = vec4(transformed, 1.0);
       #ifdef USE_INSTANCING
         rw = instanceMatrix * rw;
       #endif
-      vRW = (modelMatrix * rw).xyz;${road ? `\nvRoad = aRoad; vAcross = aAcross;\n${kind === 'road' ? LINES : 'rutAt = vec3((textureLod(uNoise, vec2(aRoad.y * 0.0021, 0.13), 0.0).r - 0.5) * 4.0, 3.4, -3.4);'}` : ''}`);
+      vRW = (modelMatrix * rw).xyz; vLamp = aLamp;${road ? `\nvRoad = aRoad; vAcross = aAcross;\n${kind === 'road' || kind === 'track' ? LINES : 'rutAt = vec3((textureLod(uNoise, vec2(aRoad.y * 0.0021, 0.13), 0.0).r - 0.5) * 4.0, 3.4, -3.4);'}` : ''}`);
     s.fragmentShader = s.fragmentShader
-      .replace('#include <common>', `#include <common>\n${HEAD}\n${SLOPE}\n${road ? ROAD_H : ''}`)
+      .replace('#include <common>', `#include <common>\n${HEAD}\n${SLOPE}\n${road ? ROAD_H : ''}${kind === 'track' ? '\nuniform vec3 uTrackA; uniform vec3 uTrackB; uniform vec3 uTrackC; uniform vec4 uTrackK;' : ''}`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${COMMON_N}\n${SURFACE[kind]}\nnormal = normalize((viewMatrix * vec4(rN, 0.0)).xyz);`)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n${kind === 'thing' || kind === 'stone' ? 'totalEmissiveRadiance *= uLampK.y;' : ''}\ntotalEmissiveRadiance += diffuseColor.rgb * vLamp * uLampK.x;`)
       .replace('#include <lights_fragment_begin>', SHADE_LIGHTS)
-      .replace('#include <lights_fragment_maps>', kind === 'land' || kind === 'rock' || kind === 'thing' || kind === 'sign' ? DULL : '#include <lights_fragment_maps>')
+      .replace('#include <lights_fragment_maps>', kind === 'land' || kind === 'rock' || kind === 'thing' || kind === 'sign' || kind === 'soil' || kind === 'stone' ? DULL : '#include <lights_fragment_maps>')
       .replace('#include <lights_fragment_end>', GLOW(kind));
   };
   m.customProgramCacheKey = () => `real-${kind}-${key}`;

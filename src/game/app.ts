@@ -6,6 +6,7 @@ import type { LineSource } from '../stage/raceLine';
 import { Bloom } from '../render/post';
 import { HeatHaze } from '../render/heatHaze';
 import { AutoQuality, realLadder } from '../render/autoQuality';
+import { keepPrograms } from '../render/programs';
 import { SpeedBlur } from '../render/speedBlur';
 import { CONFIG } from '../config';
 import type { FixedLoop } from '../core/loop';
@@ -569,7 +570,7 @@ export class App {
     return { mode: 'career', params: p, setup: { ...defaultSetup(carId), look: defaultSetup(carId).look }, ghost: 'none', tutorial: false, challenge: null, testDrive: true, carLocked: true, tyreLocked: false, back: () => void menus.openGarage(this, 'cars'), contracts: [], contractsRerolled: false };
   }
 
-  /** SETTINGS > GRAPHICS > TRY IT: the realistic map with your own car, no rewards, also while it is still locked. */
+  /** SETTINGS > GRAPHICS > TRY IT: the last map in the realistic look with your own car, no rewards. */
   tryRealPlan(): DrivePlan {
     const s = this.settings;
     s.realSnow = true;
@@ -582,7 +583,7 @@ export class App {
       this.auto = null;
     }
     this.applySettings();
-    return { ...this.testDrivePlan(this.save.data.selectedCar), params: getStage(CONFIG.real.stages[0] ?? 'snow-01'), setup: this.setupFor(this.save.data.selectedCar), back: () => this.showMain() };
+    return { ...this.testDrivePlan(this.save.data.selectedCar), setup: this.setupFor(this.save.data.selectedCar), back: () => this.showMain() };
   }
 
   /** Main menu "Next race": the first one still to finish, in one click. */
@@ -640,7 +641,7 @@ export class App {
   private async loadStage(p: StageParams, wanted: () => boolean = () => true): Promise<LoadedStage | null> {
     while (this.loading) await this.loading;
     if (!wanted()) return null;
-    if (this.stage && this.stage.params.def.id === p.def.id && this.isReal(p) === (this.rc.real !== null)) return this.stage;
+    if (this.stage && this.stage.params.def.id === p.def.id && this.isReal === (this.rc.real !== null)) return this.stage;
     const job = this.buildStage(p, wanted);
     this.loading = job.catch(() => null);
     try {
@@ -681,17 +682,18 @@ export class App {
   }
 
   /** Is this map to be drawn in the realistic look now? */
-  private isReal(p: StageParams): boolean {
-    return this.settings.quality === 'high' && this.settings.realSnow && (CONFIG.real.stages as readonly string[]).includes(p.def.id);
+  private get isReal(): boolean {
+    return this.settings.quality === 'high' && this.settings.realSnow;
   }
 
-  /** The realistic look comes and goes with the maps that have it. */
+  /** The realistic look is made anew for every map: its air, light and trees are the map's own. */
   private wearReal(p: StageParams): void {
     const rc = this.rc;
-    const on = this.isReal(p);
-    if (on ? rc.real?.id === p.def.id : !rc.real) return;
-    rc.real?.dispose();
-    rc.real = on ? new RealLook(rc.renderer, rc.scene, p.def.id, p.def.seed) : null;
+    const on = this.isReal;
+    if (!on && !rc.real) return;
+    const post = rc.real?.post;
+    rc.real?.dispose(!on);
+    rc.real = on ? new RealLook(rc.renderer, rc.scene, p, post) : null;
     this.autoReal = on && this.settings.autoQuality ? new AutoQuality('high', window.devicePixelRatio || 1, this.settings.realPixels || CONFIG.real.startPixels, realLadder(window.devicePixelRatio || 1)) : null;
     if (on) this.takeRealLevel();
     else rc.setQuality(this.settings.quality, this.settings.pixels);
@@ -761,6 +763,7 @@ export class App {
     const done = renderer.compileAsync(scene, camera);
     renderer.setRenderTarget(null);
     await Promise.race([done, new Promise((r) => setTimeout(r, real ? 6000 : 1500))]).catch(() => {});
+    keepPrograms(renderer);
   }
 
   /** Off to a race (or to another map): the menu's car, dust and weather go. */
@@ -787,7 +790,7 @@ export class App {
     this.homeRun++; // a map still being built for the menu is not needed any more
     this.homeFor = '';
     // From the menu the next race's road is already there, with your car on it: it stays while the race is put together
-    const live = !plan.tutorial && this.home !== null && this.loading === null && this.stage?.params.def.id === plan.params.def.id && this.isReal(plan.params) === (this.rc.real !== null);
+    const live = !plan.tutorial && this.home !== null && this.loading === null && this.stage?.params.def.id === plan.params.def.id && this.isReal === (this.rc.real !== null);
     if (!live) this.closeHome();
     curtain(false);
     this.hideGarageView();
@@ -1436,6 +1439,7 @@ export class App {
     this.worldDt = 0;
     const weather = s?.weather ?? this.home?.weather;
     if (rc.real && weather) {
+      weather.mirror(rc.real.post.picture);
       const still = this.settings.reduceMotion || this.photoOrbit !== null;
       rc.real.post.blur = still ? 0 : 1;
       const rush = s && !this.replay && !still ? Math.max(s.speedFeel, this.intro?.rush ?? 0) : 0;

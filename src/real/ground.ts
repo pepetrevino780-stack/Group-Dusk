@@ -28,35 +28,38 @@ export function gridNormals(g: THREE.BufferGeometry, t: TerrainData): void {
   g.setAttribute('normal', new THREE.BufferAttribute(n, 3));
 }
 
-/** Same place, same normal: rounds off a mesh that was made of single facets. */
-export function smoothNormals(g: THREE.BufferGeometry, step = 0.01): void {
+/** Same place, same normal (and colour, if asked for): rounds off a mesh that was made of single facets. */
+export function smoothNormals(g: THREE.BufferGeometry, step = 0.01, colours = false): void {
   const p = g.getAttribute('position') as THREE.BufferAttribute;
   g.computeVertexNormals();
   const n = g.getAttribute('normal') as THREE.BufferAttribute;
-  const sum = new Map<string, [number, number, number]>();
-  const key = (i: number): string => `${Math.round(p.getX(i) / step)}|${Math.round(p.getY(i) / step)}|${Math.round(p.getZ(i) / step)}`;
+  const c = colours ? (g.getAttribute('color') as THREE.BufferAttribute | undefined) : undefined;
+  const sum = new Map<string, number[]>();
+  const at: number[][] = [];
   for (let i = 0; i < p.count; i++) {
-    const k = key(i);
-    const s = sum.get(k);
-    if (s) {
-      s[0] += n.getX(i);
-      s[1] += n.getY(i);
-      s[2] += n.getZ(i);
-    } else sum.set(k, [n.getX(i), n.getY(i), n.getZ(i)]);
+    const key = `${Math.round(p.getX(i) / step)}|${Math.round(p.getY(i) / step)}|${Math.round(p.getZ(i) / step)}`;
+    let s = sum.get(key);
+    if (!s) sum.set(key, (s = [0, 0, 0, 0, 0, 0, 0]));
+    const q = [n.getX(i), n.getY(i), n.getZ(i), c?.getX(i) ?? 0, c?.getY(i) ?? 0, c?.getZ(i) ?? 0, 1];
+    for (let k = 0; k < 7; k++) s[k] = (s[k] ?? 0) + (q[k] ?? 0);
+    at.push(s);
   }
-  for (let i = 0; i < p.count; i++) {
-    const s = sum.get(key(i)) ?? [0, 1, 0];
-    const l = Math.hypot(...s) || 1;
-    n.setXYZ(i, s[0] / l, s[1] / l, s[2] / l);
-  }
+  at.forEach((s, i) => {
+    const [x = 0, y = 1, z = 0, r = 0, gr = 0, b = 0, m = 1] = s;
+    // Blades of grass have two sides that cancel out: they are lit like the ground they stand on
+    const l = Math.hypot(x, y, z);
+    if (l < m * 0.2) n.setXYZ(i, 0, 1, 0);
+    else n.setXYZ(i, x / l, y / l, z / l);
+    c?.setXYZ(i, r / m, gr / m, b / m);
+  });
 }
 
-/** aRoad = metres right of the middle, metres along; aAcross = to the right. Rows of four points (stage/road.ts). */
+/** aRoad = metres right of the middle, metres along; aAcross = to the right, and 1 at the outer edge of the shoulder. Rows of four points (stage/road.ts). */
 export function roadMetres(g: THREE.BufferGeometry): void {
   const p = g.getAttribute('position') as THREE.BufferAttribute;
   const uv = g.getAttribute('uv') as THREE.BufferAttribute;
   const at = new Float32Array(p.count * 2);
-  const ac = new Float32Array(p.count * 3);
+  const ac = new Float32Array(p.count * 4);
   const a = new THREE.Vector3();
   const b = new THREE.Vector3();
   for (let r = 0; r + 3 < p.count; r += 4) {
@@ -67,11 +70,11 @@ export function roadMetres(g: THREE.BufferGeometry): void {
     for (let k = 0; k < 4; k++) {
       at[(r + k) * 2] = [-w / 2 - CONFIG.stage.shoulderM, -w / 2, w / 2, w / 2 + CONFIG.stage.shoulderM][k] ?? 0;
       at[(r + k) * 2 + 1] = uv.getY(r + k) * 10;
-      ac.set([b.x, b.y, b.z], (r + k) * 3);
+      ac.set([b.x, b.y, b.z, k % 3 ? 0 : 1], (r + k) * 4);
     }
   }
   g.setAttribute('aRoad', new THREE.BufferAttribute(at, 2));
-  g.setAttribute('aAcross', new THREE.BufferAttribute(ac, 3));
+  g.setAttribute('aAcross', new THREE.BufferAttribute(ac, 4));
 }
 
 /** Snow banks along both edges, broken where a path branches off, on bridges and in tunnels. */

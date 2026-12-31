@@ -23,7 +23,7 @@ import { bakeLight } from './lightBake';
 import { TowersVisual } from './towersVisual';
 import { roadKind, type RealLook } from '../real/look';
 import { roadMetres } from '../real/ground';
-import { realMaterial } from '../real/snow';
+import { realMaterial } from '../real/surface';
 
 const L = CONFIG.stageLook;
 
@@ -132,7 +132,7 @@ export function buildStageVisual(scene: THREE.Scene, st: StagePhysics, treeDensi
     let m = roadMats.get(s);
     if (!m) {
       m = own.mat(new THREE.MeshStandardMaterial({ map: own.tex(roadTexture(s, biome, d.params.def.seed, s === 'tarmac' && (biome === 'city' || biome === 'coast' || biome === 'tunnel') ? L.street[biome] : undefined)), vertexColors: true, roughness: s === 'mud' ? 0.42 : 1, metalness: 0 }));
-      if (look) realMaterial(m, look.u, roadKind(s));
+      if (look) realMaterial(m, look.u, roadKind(biome, s), { ...(L.roadOf[biome]?.[s] ?? L.road[s]), ground: s, light: look.land.road });
       roadMats.set(s, m);
     }
     return m;
@@ -199,9 +199,9 @@ export function buildStageVisual(scene: THREE.Scene, st: StagePhysics, treeDensi
   const extras = new ExtrasVisual(group, st, roadMat);
   const features = new FeaturesVisual(group, st, treeShadows);
   features.glows.push(...scenery.glows, ...cave.glows, ...events.glows);
-  if (st.scenery.scene.cave) bakeLight(group, features.glows, ['terrain_', 'cave_roof', 'road_'], 0.85);
-  else if (st.scenery.scene.fluid === 'lava' || biome === 'volcano') bakeLight(group, [...features.glows, ...lavaLight(st)], ['terrain_', 'road_'], 0.5);
-  else if ((d.params.night ?? 0) >= 0.3) bakeLight(group, features.glows, ['terrain_', 'road_'], 0.4);
+  if (st.scenery.scene.cave) bakeLight(group, features.glows, ['terrain_', 'cave_roof', 'road_'], 0.85, look !== null);
+  else if (st.scenery.scene.fluid === 'lava' || biome === 'volcano') bakeLight(group, [...features.glows, ...lavaLight(st)], ['terrain_', 'road_'], 0.5, look !== null);
+  else if ((d.params.night ?? 0) >= 0.3) bakeLight(group, features.glows, ['terrain_', 'road_'], 0.4, look !== null);
   const boundary = new BoundaryVisual(group, buildBoundary(st));
   look?.dress(group, st);
   scene.add(group);

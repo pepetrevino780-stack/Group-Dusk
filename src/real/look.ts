@@ -1,24 +1,28 @@
-// The realistic snow look as a whole: owns its sky, light, trees and camera, dresses a stage that was built low-poly, and
-// draws the picture. High quality only, on the maps in CONFIG.real.stages; physics never knows about it.
+// The realistic look as a whole, the same for every map: owns its air, sky, light, trees and camera, dresses a stage that was
+// built low-poly, and draws the picture. What differs from land to land stands in CONFIG.real.lands; what differs from map
+// to map comes from the map's own palette, weather and night. High quality only; physics never knows about it.
 import * as THREE from 'three';
 import { CONFIG } from '../config';
-import type { PlantKind } from '../stage/flora';
-import { TALL } from '../stage/flora';
+import { LOW, TALL, type PlantKind } from '../stage/flora';
+import { skylineOf } from '../stage/scenery';
 import type { StagePhysics } from '../stage/stagePhysics';
 import type { TreeSet } from '../stage/decoration';
 import { makeRoadHit } from '../stage/roadIndex';
 import { hIndex, terrainHeightAt } from '../stage/terrain';
 import { mulberry32 } from '../core/rng';
-import type { Ground } from '../types';
+import type { StageParams } from '../stage/stages';
+import type { Biome, Ground } from '../types';
 import { FILM, filming } from '../render/film';
+import { airOf, airUniforms, landOf, type Air, type Land } from './air';
 import { buildBanks, buildPond, buildShade, gridNormals, roadMetres, smoothNormals, type Crown, type Pond } from './ground';
 import { RealPost, type MovingCar } from './post';
-import { CarSnow } from './carSnow';
+import { Caked } from './caked';
 import { getCarDef } from '../car/carDefs';
 import type { CarVisual } from '../car/carVisual';
 import { RealSky } from './sky';
-import { realMaterial, realUniforms, type RealUniforms, type SnowKind } from './snow';
-import { FIRS, RealWoods, type FloraU } from './trees';
+import { realMaterial, realUniforms, type RealUniforms, type Surface, type Track } from './surface';
+import { RealWoods, type FloraU } from './trees';
+import { realWater } from './water';
 
 const R = CONFIG.real;
 
@@ -32,18 +36,31 @@ export interface Fill {
   kind: number;
 }
 
-export const roadKind = (g: Ground): SnowKind => (g === 'tarmac' ? 'cleared' : 'road');
+/** Snow and ice on the road look the same in every land; in the snow so does everything else but asphalt. */
+export const roadKind = (b: Biome, g: Ground): Surface => (b === 'snow' ? (g === 'tarmac' ? 'cleared' : 'road') : g === 'snow' || g === 'ice' ? 'road' : g === 'tarmac' ? 'tar' : 'track');
+
+/** Low plants and stones that are not leaves. */
+const STONES: ReadonlySet<PlantKind> = new Set<PlantKind>(['stone', 'mossStone', 'crag', 'sandstone', 'slab', 'mesaRock', 'spire', 'stalagmite', 'caveRock', 'caveStone', 'cliffRock', 'shellStone', 'obsidian', 'basalt', 'blackStone', 'termite', 'kopje', 'redStone', 'saguaro', 'saguaroTall', 'cactusRound', 'pear']);
+export const plantKind = (k: PlantKind): Surface => (k === 'snowStone' || k === 'snowCrag' ? 'rock' : k === 'drift' ? 'land' : STONES.has(k) ? 'stone' : 'thing');
 
 export class RealLook {
-  readonly u: RealUniforms = realUniforms();
+  readonly u: RealUniforms;
   readonly sky: RealSky;
+  readonly air: Air;
   readonly woods: RealWoods;
-  readonly post = new RealPost();
-  readonly env: THREE.Texture;
+  readonly post: RealPost;
+  /** The map's light from all sides; there after `prepare`. */
+  env: THREE.Texture | null = null;
+  /** The map it was made for. */
+  readonly id: string;
+  private readonly params: StageParams;
+  readonly land: Land;
+  private readonly snowy: boolean;
   private readonly renderer: THREE.WebGLRenderer;
+  private readonly scene: THREE.Scene;
   private readonly own: Array<{ dispose(): void }> = [];
   private ponds: Pond[] = [];
-  private coats: CarSnow[] = [];
+  private coats: Caked[] = [];
   private fill: Fill[] = [];
   private mirror: THREE.WebGLRenderTarget | null = null;
   private readonly eye = new THREE.PerspectiveCamera();
@@ -53,24 +70,21 @@ export class RealLook {
   private readonly clip = new THREE.Vector4();
   private readonly q = new THREE.Vector4();
 
-  /** The map it was made for. */
-  readonly id: string;
-
-  constructor(renderer: THREE.WebGLRenderer, scene: THREE.Scene, id: string, seed: number) {
-    this.id = id;
+  /** `post`: the camera of the look the last map had; it is the same for all of them. */
+  constructor(renderer: THREE.WebGLRenderer, scene: THREE.Scene, p: StageParams, post = new RealPost()) {
+    this.post = post;
+    this.id = p.def.id;
+    this.params = p;
     this.renderer = renderer;
-    this.sky = new RealSky(seed);
-    this.u.uSunW.value.copy(this.sky.sunDir);
-    this.u.uSunC.value.copy(this.sky.sunColor);
+    this.scene = scene;
+    this.land = landOf(p.def.biome);
+    this.snowy = p.def.biome === 'snow';
+    this.air = airOf(p);
+    this.sky = new RealSky(this.land, this.air);
+    this.u = realUniforms(this.land, this.air, this.sky.sunDir);
+    this.woods = new RealWoods(renderer, this.u, TALL[p.def.biome], LOW[p.def.biome]);
+    this.post.exposure = this.air.exposure;
     filming.on = true;
-    FILM.uFilmSun.value.copy(this.sky.sunDir);
-    FILM.uFilmSunC.value.copy(this.sky.sunColor);
-    FILM.uFilmAir.value.setRGB(0.36, 0.42, 0.56);
-    FILM.uFilmNoise.value = this.u.uNoise.value;
-    this.woods = new RealWoods(renderer, this.u);
-    this.env = this.sky.light(renderer);
-    scene.add(this.sky.group);
-    this.sky.group.traverse((o) => o.layers.enable(MIRRORED));
     this.eye.layers.set(MIRRORED);
   }
 
@@ -79,10 +93,37 @@ export class RealLook {
     return x;
   }
 
-  /** First of all: where the ponds are, so that no tree is drawn in the middle of one. */
+  /** Where the sun stands (radians): ahead of the race and to one side, over the water where there is some. */
+  private sunAt(st: StagePhysics): number {
+    const d = st.data;
+    const i = Math.min(d.count - 1, Math.round(d.count * 0.3)) * 3;
+    const chord = [(d.pos[i] ?? 0) - (d.pos[0] ?? 0), (d.pos[i + 2] ?? 0) - (d.pos[2] ?? 0)] as const;
+    const l = Math.hypot(...chord) || 1;
+    // (right of the road = (-z, x) of the way it goes)
+    let x = (d.right[2] ?? 1) + (chord[0] / l) * 1.4;
+    let z = -(d.right[0] ?? 0) + (chord[1] / l) * 1.4;
+    const a = (this.land.sun.sideDeg * Math.PI) / 180;
+    [x, z] = [x * Math.cos(a) - z * Math.sin(a), x * Math.sin(a) + z * Math.cos(a)];
+    const sea = st.scenery.sea;
+    if (sea?.dir !== undefined) [x, z] = [x + sea.dx * 1.6, z + sea.dz * 1.6];
+    return Math.atan2(z, x);
+  }
+
+  /** First of all: sun, sky and light, and where the ponds are, so that no tree is drawn in the middle of one. */
   prepare(st: StagePhysics): void {
+    const sea = st.scenery.sea;
+    this.sky.build(this.sunAt(st), this.params.def.seed, {
+      kind: skylineOf(this.id, this.params.def.biome), sea: sea?.dir !== undefined ? Math.atan2(sea.dz, sea.dx) : null, island: sea?.round === true, peakAt: ((st.scenery.scene.peakAt ?? 0) * Math.PI) / 180, high: this.land.hills.high,
+    });
+    this.env = this.sky.light(this.renderer);
+    this.scene.add(this.sky.group);
+    this.sky.group.traverse((o) => o.layers.enable(MIRRORED));
+    FILM.uFilmSun.value.copy(this.sky.sunDir);
+    FILM.uFilmSunC.value.copy(this.air.sun);
+    FILM.uFilmAir.value.copy(this.sky.around).multiplyScalar(1.35);
+    FILM.uFilmNoise.value = this.u.uNoise.value;
     this.ponds = [];
-    for (const [s, side, drop] of R.ponds[st.data.params.def.id as keyof typeof R.ponds] ?? []) {
+    for (const [s, side, drop] of R.ponds[this.id] ?? []) {
       const p = buildPond(st, s, side, drop);
       if (!p) continue;
       this.keep(p.geometry);
@@ -103,6 +144,9 @@ export class RealLook {
     const ice = this.keep(new THREE.MeshStandardMaterial());
     realMaterial(ice, u, 'ice');
     this.lean(group, st);
+    const ground: Surface = this.snowy ? 'land' : 'soil';
+    const air = airUniforms(this.air);
+    const lamp = u.uLampK.value.y;
     const sides = new Set<THREE.Material>();
     group.traverse((o) => {
       if (!(o instanceof THREE.Mesh)) return;
@@ -112,33 +156,44 @@ export class RealLook {
       if (o.name === 'over_snowPines') o.visible = false;
       else if (o.name.startsWith('terrain_')) {
         gridNormals(g, st.terrain);
-        realMaterial(m as THREE.MeshStandardMaterial, u, 'land');
+        realMaterial(m as THREE.MeshStandardMaterial, u, ground);
       } else if (o.name === 'outer_land') {
-        smoothNormals(g, 0.5);
-        realMaterial(m as THREE.MeshStandardMaterial, u, 'land');
+        smoothNormals(g, 0.5, !this.snowy);
+        realMaterial(m as THREE.MeshStandardMaterial, u, ground);
         o.layers.enable(MIRRORED);
+      } else if (o.name === 'cave_roof') {
+        smoothNormals(g, 0.5, true);
+        realMaterial(m as THREE.MeshStandardMaterial, u, 'soil');
       } else if (o.name.startsWith('woods_')) o.layers.enable(MIRRORED);
-      else if (o.name === 'open_water') {
+      else if (o.name === 'open_water' && this.snowy && m instanceof THREE.ShaderMaterial && (m.uniforms['uHot']?.value ?? 0) === 0) {
         g.computeVertexNormals();
         o.material = ice;
-      } else if (o.name === 'side_road') {
+      } else if (m instanceof THREE.ShaderMaterial && m.uniforms['uHot'] && m.uniforms['uFlow']) realWater(m, u, air, 0.6 + lamp * 0.6);
+      else if (o.name === 'side_road') {
         // (a clone keeps the note but not the patch)
-        const kind = (m.userData['real'] as SnowKind | undefined) ?? 'road';
+        const kind = (m.userData['real'] as Surface | undefined) ?? roadKind(this.params.def.biome, 'gravel');
         roadMetres(g);
         if (sides.has(m)) return;
         sides.add(m);
         delete m.userData['real'];
-        realMaterial(m as THREE.MeshStandardMaterial, u, kind);
+        realMaterial(m as THREE.MeshStandardMaterial, u, kind, m.userData['track'] as Track | undefined);
       } else if (m instanceof THREE.MeshStandardMaterial && !m.transparent && !m.userData['real']) realMaterial(m, u, m.emissiveMap ? 'sign' : 'thing');
+      else if (m instanceof THREE.MeshBasicMaterial && m.vertexColors && !m.userData['real']) {
+        // Lamps, windows, their beams: things that only shine
+        m.userData['real'] = 'lamp';
+        m.color.multiplyScalar(m.transparent ? 1 : lamp);
+      }
     });
-    const snow = this.keep(new THREE.MeshStandardMaterial());
-    realMaterial(snow, u, 'land');
-    for (const g of buildBanks(st)) {
-      const m = new THREE.Mesh(this.keep(g), snow);
-      m.receiveShadow = true;
-      m.renderOrder = 1;
-      m.name = 'snow_bank';
-      group.add(m);
+    if (this.snowy) {
+      const snow = this.keep(new THREE.MeshStandardMaterial());
+      realMaterial(snow, u, 'land');
+      for (const g of buildBanks(st)) {
+        const m = new THREE.Mesh(this.keep(g), snow);
+        m.receiveShadow = true;
+        m.renderOrder = 1;
+        m.name = 'snow_bank';
+        group.add(m);
+      }
     }
     for (const p of this.ponds) {
       const m = new THREE.Mesh(p.geometry, ice);
@@ -152,7 +207,7 @@ export class RealLook {
   /** Real firs where low-poly ones lean in over the road. */
   private lean(group: THREE.Group, st: StagePhysics): void {
     const g = this.woods.near.get('snowPineTall');
-    const at = st.scenery.overs.filter((o) => o.kind === 'snowPines');
+    const at = this.snowy ? st.scenery.overs.filter((o) => o.kind === 'snowPines') : [];
     if (!g || !at.length) return;
     const still: FloraU = { uEye: { value: new THREE.Vector3() }, uTime: { value: 0 }, uWind: { value: 0 } };
     const im = this.keep(new THREE.InstancedMesh(g, this.keep(this.woods.nearMaterial(still, 1e6)), at.length * 4));
@@ -174,22 +229,27 @@ export class RealLook {
     group.add(im);
   }
 
-  /** Snow on a car of this scene. */
+  /** What this land leaves on a car of this scene, and its light on the paint. */
   coat(car: CarVisual): void {
     const d = getCarDef(car.carId).cfg.dims;
-    this.coats.push(new CarSnow(car.root, { ...car.built.materials }, { hx: d.hx, hy: d.hy }, this.env));
+    this.coats.push(new Caked(car.root, { ...car.built.materials }, { hx: d.hx, hy: d.hy }, this.land.cake, this.env));
   }
 
   /** More trees between the trees: a wood, not a park. Drawn only, and only where no car can go. */
   thicket(st: StagePhysics, kinds: readonly PlantKind[], trees: ReadonlyArray<readonly [Pick<TreeSet, 'pos' | 'scale' | 'kind'>, number]>): Fill[] {
     const T = R.tree;
+    const more = this.land.more;
+    if (!more) return (this.fill = []);
+    const woods = this.woods;
+    const fillers = this.snowy ? (['snowPineTall', 'snowPine'] as const) : null;
     const t = st.terrain;
     const rand = mulberry32(st.data.params.def.seed ^ 0x3157);
     const hit = makeRoadHit();
     const out: Fill[] = [];
     for (const [S, i] of trees) {
-      if (!FIRS[kinds[S.kind[i] ?? 0] as PlantKind]) continue;
-      for (let k = 0; k < T.more; k++) {
+      if (!woods.has(kinds[S.kind[i] ?? 0])) continue;
+      for (let k = 0; k < more; k++) {
+        if (k + 1 > more && rand() > more - k) continue;
         const a = rand() * Math.PI * 2;
         const d = T.withinM[0] + rand() * (T.withinM[1] - T.withinM[0]);
         const [x, z] = [(S.pos[i * 3] ?? 0) + Math.cos(a) * d, (S.pos[i * 3 + 2] ?? 0) + Math.sin(a) * d];
@@ -203,7 +263,7 @@ export class RealLook {
         if (st.scenery.marks.some((m) => Math.hypot(m.x - x, m.z - z) < m.r + 3)) continue;
         const y = inside ? terrainHeightAt(t, x, z) : (S.pos[i * 3 + 1] ?? 0) - 0.3;
         if (Math.abs(y - (S.pos[i * 3 + 1] ?? 0)) > 6) continue;
-        const kind = pick < 0.5 ? (S.kind[i] ?? 0) : Math.max(0, kinds.findIndex((q) => q === (pick < 0.75 ? 'snowPineTall' : 'snowPine')));
+        const kind = pick < 0.5 || !fillers ? (S.kind[i] ?? 0) : Math.max(0, kinds.findIndex((q) => q === fillers[pick < 0.75 ? 0 : 1]));
         out.push({ x, y, z, yaw, scale: size, kind });
       }
     }
@@ -213,16 +273,16 @@ export class RealLook {
 
   private shade(st: StagePhysics): void {
     const crowns: Crown[] = [];
-    for (const e of this.fill) {
-      const f = FIRS[TALL[st.data.params.def.biome][e.kind] as PlantKind];
-      if (f) crowns.push([e.x, e.z, f.r * e.scale, f.h * e.scale]);
-    }
     const kinds = TALL[st.data.params.def.biome];
-    for (const T of [st.trees, st.farPlants]) for (let i = 0; i < T.count; i++) {
-      const f = FIRS[kinds[T.kind[i] ?? 0] as PlantKind];
-      const s = T.scale[i] ?? 1;
-      if (f && !this.onIce(st, T.pos[i * 3] ?? 0, T.pos[i * 3 + 2] ?? 0)) crowns.push([T.pos[i * 3] ?? 0, T.pos[i * 3 + 2] ?? 0, f.r * s, f.h * s]);
-    }
+    const add = (kind: number, x: number, z: number, s: number): void => {
+      const k = kinds[kind];
+      if (!this.woods.has(k)) return;
+      const [r, h] = this.woods.size(k);
+      crowns.push([x, z, r * s, h * s]);
+    };
+    for (const e of this.fill) add(e.kind, e.x, e.z, e.scale);
+    for (const T of [st.trees, st.farPlants]) for (let i = 0; i < T.count; i++) if (!this.onIce(st, T.pos[i * 3] ?? 0, T.pos[i * 3 + 2] ?? 0)) add(T.kind[i] ?? 0, T.pos[i * 3] ?? 0, T.pos[i * 3 + 2] ?? 0, T.scale[i] ?? 1);
+    if (!crowns.length) return;
     const map = buildShade(st.terrain, crowns, this.sky.sunDir);
     const t = this.keep(new THREE.DataTexture(map.data, map.size, map.size, THREE.RGFormat));
     t.minFilter = THREE.LinearMipmapLinearFilter;
@@ -237,7 +297,7 @@ export class RealLook {
   /** The nearest pond in view is a mirror: sky, mountains and woods, seen from below. */
   private reflect(scene: THREE.Scene, camera: THREE.PerspectiveCamera): void {
     const u = this.u;
-    u.uMirrorY.value = -9999;
+    u.uPondY.value = -9999;
     const p0 = this.at.setFromMatrixPosition(camera.matrixWorld);
     camera.getWorldDirection(this.look);
     let best: Pond | null = null;
@@ -280,7 +340,7 @@ export class RealLook {
     e.projectionMatrixInverse.copy(e.projectionMatrix).invert();
     const auto = this.renderer.shadowMap.autoUpdate;
     this.renderer.shadowMap.autoUpdate = false;
-    u.uMirror.value = null;
+    u.uPond.value = null;
     this.sky.group.position.copy(e.position);
     this.sky.group.updateMatrixWorld(true);
     this.renderer.setRenderTarget(this.mirror);
@@ -289,9 +349,9 @@ export class RealLook {
     this.renderer.shadowMap.autoUpdate = auto;
     this.sky.group.position.copy(p0);
     this.sky.group.updateMatrixWorld(true);
-    u.uMirror.value = this.mirror.texture;
-    u.uMirrorY.value = y;
-    u.uMirrorVP.value.multiplyMatrices(e.projectionMatrix, e.matrixWorldInverse);
+    u.uPond.value = this.mirror.texture;
+    u.uPondY.value = y;
+    u.uPondVP.value.multiplyMatrices(e.projectionMatrix, e.matrixWorldInverse);
   }
 
   /** One picture. `sunOn`: 0 in a tunnel; `rush`: 0..1. */
@@ -300,7 +360,7 @@ export class RealLook {
     this.sky.update(dt, camera.position);
     if (this.coats.some((c) => c.gone)) this.coats = this.coats.filter((c) => !c.gone);
     for (const c of this.coats) c.update();
-    this.u.uMirrorY.value = -9999;
+    this.u.uPondY.value = -9999;
     if (this.ponds.length && !this.post.lite) this.reflect(scene, camera);
     this.post.cars(cars);
     this.post.render(this.renderer, scene, camera, this.sky.sunDir, sunOn, dt, rush);
@@ -315,13 +375,14 @@ export class RealLook {
     this.u.uShade.value = null;
   }
 
-  dispose(): void {
+  /** `all`: the camera too (no other map in this look follows). */
+  dispose(all = true): void {
     filming.on = false;
     this.undress();
     this.mirror?.dispose();
     this.sky.dispose();
     this.woods.dispose();
-    this.post.dispose();
+    if (all) this.post.dispose();
   }
 }
 

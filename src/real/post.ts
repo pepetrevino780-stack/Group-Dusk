@@ -142,7 +142,7 @@ void main() {
   col = aces(col);
   l = dot(col, vec3(0.2126, 0.7152, 0.0722));
   col = mix(vec3(l), col, 1.06);
-  col = mix(col, col * col * (3.0 - 2.0 * col), 0.22);
+  col = mix(col, col * col * (3.0 - 2.0 * col), 0.12);
   col = mix(col * 12.92, 1.055 * pow(max(col, 0.0), vec3(1.0 / 2.4)) - 0.055, step(0.0031308, col));
   float g = texture2D(uNoise, gl_FragCoord.xy / 512.0 + fract(vec2(uTime * 7.13, uTime * 3.71))).b - 0.5;
   col += g * ${P.grain.toFixed(3)} * (1.0 - 0.6 * l);
@@ -224,7 +224,7 @@ export class RealPost {
   fine = false;
   /** Motion blur 0..1 (0 with "reduce motion"). */
   blur = 1;
-  exposure: number = CONFIG.real.sky.exposure;
+  exposure: number = CONFIG.real.exposure;
 
   constructor() {
     this.geo.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3));
@@ -307,6 +307,11 @@ export class RealPost {
       if (c?.visible) this.was[i]?.set(c.x, c.y, c.z);
       else this.was[i]?.set(0, -999, 0);
     }
+  }
+
+  /** The last picture, for wet roads to mirror. */
+  get picture(): THREE.Texture | null {
+    return this.ldr?.texture ?? null;
   }
 
   /** Where the scene is drawn to (for getting its shaders ready). */
