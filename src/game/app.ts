@@ -570,22 +570,6 @@ export class App {
     return { mode: 'career', params: p, setup: { ...defaultSetup(carId), look: defaultSetup(carId).look }, ghost: 'none', tutorial: false, challenge: null, testDrive: true, carLocked: true, tyreLocked: false, back: () => void menus.openGarage(this, 'cars'), contracts: [], contractsRerolled: false };
   }
 
-  /** SETTINGS > GRAPHICS > TRY IT: the last map in the realistic look with your own car, no rewards. */
-  tryRealPlan(): DrivePlan {
-    const s = this.settings;
-    s.realSnow = true;
-    s.realPixels = 0;
-    if (s.quality !== 'high') {
-      // It needs the high preset; AUTO takes it back down where that is too much
-      s.quality = 'high';
-      s.autoQuality = true;
-      s.pixels = 0;
-      this.auto = null;
-    }
-    this.applySettings();
-    return { ...this.testDrivePlan(this.save.data.selectedCar), setup: this.setupFor(this.save.data.selectedCar), back: () => this.showMain() };
-  }
-
   /** Main menu "Next race": the first one still to finish, in one click. */
   nextPlan(): DrivePlan {
     const id = this.save.data.lastStage;
@@ -683,7 +667,7 @@ export class App {
 
   /** Is this map to be drawn in the realistic look now? */
   private get isReal(): boolean {
-    return this.settings.quality === 'high' && this.settings.realSnow;
+    return this.settings.quality === 'high' && this.settings.realLook;
   }
 
   /** The realistic look is made anew for every map: its air, light and trees are the map's own. */
@@ -694,7 +678,7 @@ export class App {
     const post = rc.real?.post;
     rc.real?.dispose(!on);
     rc.real = on ? new RealLook(rc.renderer, rc.scene, p, post) : null;
-    this.autoReal = on && this.settings.autoQuality ? new AutoQuality('high', window.devicePixelRatio || 1, this.settings.realPixels || CONFIG.real.startPixels, realLadder(window.devicePixelRatio || 1)) : null;
+    this.autoReal = on && this.settings.autoQuality ? new AutoQuality('high', window.devicePixelRatio || 1, this.settings.lookPixels || CONFIG.real.startPixels, realLadder(window.devicePixelRatio || 1)) : null;
     if (on) this.takeRealLevel();
     else rc.setQuality(this.settings.quality, this.settings.pixels);
   }
@@ -706,12 +690,12 @@ export class App {
     const s = this.settings;
     const l = this.autoReal?.level ?? { quality: 'high', pixels: CONFIG.real.pixels[0] };
     rc.real.post.fine = !this.autoReal && s.quality === 'high';
-    if (this.autoReal && l.quality === 'high') s.realPixels = l.pixels;
+    if (this.autoReal && l.quality === 'high') s.lookPixels = l.pixels;
     rc.real.post.lite = s.quality === 'low' || l.quality === 'low' || l.pixels <= CONFIG.real.litePixels;
     rc.setQuality(s.quality, s.quality === 'low' ? s.pixels : l.pixels);
     if (l.quality === 'high') return;
     // Too much for this device: low-poly from the next race on (the setting shows it)
-    s.realSnow = false;
+    s.realLook = false;
     this.save.save();
   }
 
@@ -719,7 +703,7 @@ export class App {
 
   /** The map behind the menus is the one raced next. */
   private get homeKey(): string {
-    return `${this.nextPlan().params.def.id} ${this.settings.quality} ${this.settings.reduceMotion} ${this.settings.realSnow}`;
+    return `${this.nextPlan().params.def.id} ${this.settings.quality} ${this.settings.reduceMotion} ${this.settings.realLook}`;
   }
 
   /** Before the first screen: the menu's picture, ready to be drawn. */

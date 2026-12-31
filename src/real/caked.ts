@@ -48,17 +48,20 @@ export class Caked {
   private patch(m: THREE.MeshStandardMaterial, share: number): void {
     const own = m.onBeforeCompile;
     const key = m.customProgramCacheKey();
+    // (as numbers, not as text in the shader: all cars share the same few shaders)
+    const at = { value: new THREE.Vector3(this.half.hx, this.half.hy, share) };
     m.onBeforeCompile = (s, r) => {
       own.call(m, s, r);
       s.uniforms['uCarInv'] = this.inv;
       s.uniforms['uCaked'] = this.amount;
       s.uniforms['uCakeC'] = this.color;
+      s.uniforms['uCakeAt'] = at;
       s.uniforms['uFilmNoise'] = FILM.uFilmNoise;
       s.vertexShader = s.vertexShader
         .replace('#include <common>', '#include <common>\nuniform mat4 uCarInv; varying vec3 vCar; varying vec3 vCarN;')
         .replace('#include <project_vertex>', '#include <project_vertex>\nvCar = (uCarInv * modelMatrix * vec4(transformed, 1.0)).xyz; vCarN = mat3(uCarInv) * mat3(modelMatrix) * objectNormal;');
       s.fragmentShader = s.fragmentShader
-        .replace('#include <common>', '#include <common>\nuniform float uCaked; uniform vec3 uCakeC; uniform sampler2D uFilmNoise; varying vec3 vCar; varying vec3 vCarN; float caked = 0.0;')
+        .replace('#include <common>', '#include <common>\nuniform float uCaked; uniform vec3 uCakeC; uniform vec3 uCakeAt; uniform sampler2D uFilmNoise; varying vec3 vCar; varying vec3 vCarN; float caked = 0.0;')
         .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         {
           vec3 cn = normalize(vCarN);
@@ -68,9 +71,9 @@ export class Caked {
           vec3 q2 = q * 2.9;
           float n2 = texture2D(uFilmNoise, q2.zy).g * w.x + texture2D(uFilmNoise, q2.xz).g * w.y + texture2D(uFilmNoise, q2.xy).g * w.z;
           float n = n1.r * 0.62 + n2 * 0.38;
-          float low = 1.0 - smoothstep(${(-this.half.hy * 1.05).toFixed(3)}, ${(this.half.hy * 1.05).toFixed(3)}, vCar.y);
-          float tail = smoothstep(0.35, 0.9, -cn.x) * smoothstep(${(-this.half.hx * 0.2).toFixed(3)}, ${(-this.half.hx * 0.95).toFixed(3)}, vCar.x);
-          float cover = (low * (0.78 + 0.5 * tail) + 0.24 * tail + 0.22 * smoothstep(0.75, 1.0, cn.y)) * uCaked * ${share.toFixed(2)};
+          float low = 1.0 - smoothstep(-uCakeAt.y * 1.05, uCakeAt.y * 1.05, vCar.y);
+          float tail = smoothstep(0.35, 0.9, -cn.x) * smoothstep(-uCakeAt.x * 0.2, -uCakeAt.x * 0.95, vCar.x);
+          float cover = (low * (0.78 + 0.5 * tail) + 0.24 * tail + 0.22 * smoothstep(0.75, 1.0, cn.y)) * uCaked * uCakeAt.z;
           caked = smoothstep(0.0, 0.1, cover - n * 0.72 + 0.02);
           // Thick enough to catch the light at its edge
           vec3 dpx = dFdx(-vViewPosition), dpy = dFdy(-vViewPosition);
@@ -88,7 +91,7 @@ export class Caked {
           material.clearcoat *= 1.0 - caked;
         #endif`);
     };
-    m.customProgramCacheKey = () => `${key}|caked${share}|${this.half.hx}|${this.half.hy}`;
+    m.customProgramCacheKey = () => `${key}|caked`;
     m.needsUpdate = true;
   }
 

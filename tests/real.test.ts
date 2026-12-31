@@ -5,7 +5,12 @@ import { CONFIG } from '../src/config';
 import { createPhysicsWorld, initRapier } from '../src/core/physics';
 import { migrate } from '../src/core/save';
 import { buildBanks, buildPond, buildShade, roadMetres } from '../src/real/ground';
-import { firGeometry, FIRS } from '../src/real/trees';
+import { airColor, airOf, meanLight } from '../src/real/air';
+import { roadKind } from '../src/real/look';
+import { greatPeak, horizonRing, townRing } from '../src/real/sky';
+import { BUSHES, treeGeometry, TREES } from '../src/real/trees';
+import { ALL_BIOMES } from '../src/stage/biomes';
+import type { PlantKind } from '../src/stage/flora';
 import { AutoQuality, realLadder } from '../src/render/autoQuality';
 import { makeRoadHit } from '../src/stage/roadIndex';
 import { sideEdge } from '../src/stage/sideRoads';
@@ -20,11 +25,8 @@ beforeAll(async () => {
 });
 
 describe('realistic look: the ground', () => {
-  it('only names maps that exist, all of them snow', () => {
-    for (const id of CONFIG.real.stages) {
-      expect(STAGES.some((q) => q.def.id === id)).toBe(true);
-      expect(getStage(id).def.biome).toBe('snow');
-    }
+  it('only names ponds on maps that exist, all of them snow', () => {
+    for (const id of Object.keys(CONFIG.real.ponds)) expect(getStage(id).def.biome).toBe('snow');
   });
 
   it('keeps the snow banks off the driving line, the side roads and the bridge', () => {
@@ -49,7 +51,8 @@ describe('realistic look: the ground', () => {
 
   it('fills hollows with level ice that never covers the road', () => {
     const hit = makeRoadHit();
-    const list = CONFIG.real.ponds['snow-01' as keyof typeof CONFIG.real.ponds];
+    const list = CONFIG.real.ponds['snow-01'] ?? [];
+    expect(list.length).toBeGreaterThan(3);
     for (const [s, side, drop] of list) {
       const p = buildPond(st, s, side, drop);
       expect(p, `${s}`).not.toBeNull();
@@ -95,13 +98,16 @@ describe('realistic look: the ground', () => {
 });
 
 describe('realistic look: trees and quality steps', () => {
-  it('keeps a near fir affordable and inside its size', () => {
-    for (const f of Object.values(FIRS)) {
-      const g = firGeometry(f, 1);
-      expect((g.getIndex()?.count ?? 0) / 3).toBeLessThan(900);
+  it('keeps every near tree affordable, on the ground and about as big as the low-poly one', () => {
+    for (const k of [...Object.keys(TREES), ...Object.keys(BUSHES)] as PlantKind[]) {
+      const g = treeGeometry(k);
+      expect((g.getIndex()?.count ?? 0) / 3, k).toBeLessThan(1100);
       g.computeBoundingBox();
-      expect(g.boundingBox?.max.y ?? 0).toBeLessThan(f.h * 1.02);
-      expect(g.boundingBox?.max.x ?? 0).toBeLessThan(f.r * 1.3);
+      const b = g.boundingBox;
+      expect(b?.min.y ?? 0, k).toBeGreaterThan(-1.3);
+      expect(b?.max.y ?? 0, k).toBeLessThan(16);
+      expect(b?.max.x ?? 0, k).toBeLessThan(5.2);
+      for (const a of ['position', 'normal', 'uv', 'aFir', 'color']) expect(g.getAttribute(a).array.every((v) => Number.isFinite(v)), `${k} ${a}`).toBe(true);
       g.dispose();
     }
   });
@@ -121,7 +127,81 @@ describe('realistic look: trees and quality steps', () => {
   });
 
   it('gives old saves the realistic look and remembers when it is switched off', () => {
-    expect(migrate({ v: 2 }).settings.realSnow).toBe(true);
-    expect(migrate({ v: 2, settings: { realSnow: false } }).settings.realSnow).toBe(false);
+    expect(migrate({ v: 2 }).settings.realLook).toBe(true);
+    expect(migrate({ v: 2, settings: { realLook: false } }).settings.realLook).toBe(false);
+  });
+});
+
+describe('realistic look: one system for all lands', () => {
+  const lum = (c: THREE.Color): number => c.r * 0.2126 + c.g * 0.7152 + c.b * 0.0722;
+
+  it('has a block of settings for every land', () => {
+    for (const b of ALL_BIOMES) {
+      const L = CONFIG.real.lands[b];
+      expect(L, b).toBeDefined();
+      expect(L.ambient).toBeGreaterThan(0.1);
+      expect(L.hills.rock).toHaveLength(2);
+    }
+  });
+
+  it('gives every map light to drive by, from what the map already has', () => {
+    const c = new THREE.Color();
+    const sun = new THREE.Vector3(0.9, 0.3, 0.1).normalize();
+    for (const { def } of STAGES) {
+      const p = getStage(def.id);
+      const A = airOf(p);
+      for (const q of [A.low, A.lowSun, A.mid, A.midSun, A.top, A.glow, A.haze, A.cloudLit, A.cloudShade, A.sun]) for (const v of [q.r, q.g, q.b]) {
+        expect(Number.isFinite(v), def.id).toBe(true);
+        expect(v, def.id).toBeGreaterThanOrEqual(-0.12);
+      }
+      // Never darker than this, never a searchlight
+      expect(A.ambient, def.id).toBeGreaterThan(0.14);
+      expect(lum(A.sun), def.id).toBeGreaterThan(0.12);
+      expect(lum(A.sun), def.id).toBeLessThan(5.5);
+      expect(A.far, def.id).toBeGreaterThan(150);
+      const mean = meanLight(A, sun, new THREE.Color(0x404040));
+      expect(mean, def.id).toBeGreaterThan(0.004);
+      expect(lum(airColor(c, A, { x: 1, y: 0.03, z: 0 }, sun)), def.id).toBeLessThan(3);
+    }
+  });
+
+  it('gets darker into the night and greyer in bad weather', () => {
+    const p = getStage('forest-01');
+    const [day, late, rain] = [airOf(p), airOf({ ...p, night: 0.9 }), airOf({ ...p, weather: 'storm' })];
+    expect(lum(late.sun)).toBeLessThan(lum(day.sun));
+    expect(late.stars).toBeGreaterThan(0.5);
+    expect(day.stars).toBe(0);
+    expect(lum(rain.sun)).toBeLessThan(lum(day.sun) * 0.4);
+    expect(rain.cover).toBeGreaterThan(day.cover);
+    expect(rain.far).toBeLessThan(day.far);
+  });
+
+  it('knows a surface for every kind of road in every land', () => {
+    expect(roadKind('snow', 'tarmac')).toBe('cleared');
+    expect(roadKind('snow', 'gravel')).toBe('road');
+    expect(roadKind('city', 'tarmac')).toBe('tar');
+    expect(roadKind('desert', 'sand')).toBe('track');
+    expect(roadKind('tunnel', 'ice')).toBe('road');
+  });
+
+  it('builds every kind of horizon, lower toward the sea and tallest at the great mountain', () => {
+    const base = { sea: null, island: false, peakAt: 1, high: 0.6 };
+    for (const kind of ['range', 'mesas', 'peaks', 'city', 'volcano', 'plains', 'peak'] as const) {
+      const g = horizonRing(7, { ...base, kind });
+      const p = g.getAttribute('position');
+      let [best, at] = [-Infinity, 0];
+      for (let i = 0; i < p.count; i++) if (p.getY(i) > best) [best, at] = [p.getY(i), Math.atan2(p.getZ(i), p.getX(i))];
+      expect(best, kind).toBeGreaterThan(60);
+      expect(best, kind).toBeLessThan(1900);
+      if (greatPeak({ ...base, kind })) expect(Math.abs(at - 1), kind).toBeLessThan(0.15);
+      g.dispose();
+    }
+    const g = horizonRing(7, { ...base, kind: 'range', sea: 0 });
+    const p = g.getAttribute('position');
+    for (let i = 0; i < p.count; i++) if (Math.abs(Math.atan2(p.getZ(i), p.getX(i))) < 0.9) expect(p.getY(i)).toBeLessThan(0);
+    g.dispose();
+    const t = townRing(3);
+    expect(t.getAttribute('position').count).toBeLessThan(190 * 12 + 1);
+    t.dispose();
   });
 });
