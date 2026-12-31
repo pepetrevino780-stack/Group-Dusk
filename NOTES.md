@@ -1334,6 +1334,8 @@ Looks, camera and sound only: the tow (`CONFIG.draft`, `mods.draft`) and the boo
   difference. A shorter view was tried and saves little (0-20%): the weight is near the camera, mostly the cars.
 - **Point sprites follow the height of the picture** (`render/pointScale.ts`, one shared uniform; tuned at 720 pixels). They had a fixed
   size in pixels: dust and snow clouds covered the road on phones and small windows, and grew when AUTO took pixels away.
+- Headlight cones had broken pixels along their edge (`pow` of a negative number under edge smoothing): dotted white arcs around
+  rivals in dark weather. Fixed for all maps.
 - iOS: sound comes back after a call (`interrupted`, not only `suspended`). Prefixed `user-select: none` on the body. A clear message
   without WebGL. `window.__gd` only in development or with `?gd`.
 - Tutorial: words for the device (phones: no keys), under the car instead of over it.
