@@ -173,7 +173,7 @@ export function buildStageVisual(scene: THREE.Scene, st: StagePhysics, treeDensi
   const scenery = buildSceneryVisual(group, st, treeShadows);
   const towers = new TowersVisual(group, st.scenery.towers, Math.max(st.data.params.night ?? 0, 0.25), treeShadows, look !== null);
   const signs = new TownSigns(group, st.scenery.towers, st.scenery.scene.town?.signs ?? 0, d.params.night ?? 0);
-  const cave = new CaveVisual(group, st);
+  const cave = new CaveVisual(group, st, treeShadows);
   const air = new AirVisual(group, st);
   const events = new EventsVisual(group, st.events, biome, d.params.def.seed, treeShadows);
   const crowd = new CrowdVisual(group, st.events.groups, treeShadows, treeDensity > 0.6, look !== null);
@@ -210,7 +210,7 @@ export function buildStageVisual(scene: THREE.Scene, st: StagePhysics, treeDensi
   const extras = new ExtrasVisual(group, st, roadMat);
   const features = new FeaturesVisual(group, st, treeShadows);
   features.glows.push(...scenery.glows, ...cave.glows, ...events.glows);
-  const lit = [...features.glows, ...streets.glows, ...signs.glows];
+  const lit = [...features.glows, ...streets.glows, ...signs.glows, ...cave.daylight];
   // Light of lamps, crystals and lava on what is near them
   const cavern = st.scenery.scene.cave !== undefined;
   const hot = !cavern && (st.scenery.scene.fluid === 'lava' || biome === 'volcano');

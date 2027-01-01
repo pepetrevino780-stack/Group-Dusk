@@ -12,7 +12,7 @@ import { realNoise, realSlopes, SLOPE_GAIN } from './noise';
 const R = CONFIG.real;
 
 /** Snow: land, road, ice, cleared, rock. Everywhere else: soil, track, tar, stone. Both: sign, thing. */
-export type Surface = 'land' | 'road' | 'ice' | 'cleared' | 'rock' | 'soil' | 'track' | 'tar' | 'stone' | 'sign' | 'thing' | 'cloth' | 'paved' | 'pavedWet' | 'facade' | 'paint';
+export type Surface = 'land' | 'road' | 'ice' | 'cleared' | 'rock' | 'soil' | 'track' | 'tar' | 'stone' | 'sign' | 'thing' | 'cloth' | 'paved' | 'pavedWet' | 'facade' | 'paint' | 'lining';
 
 export interface RealUniforms extends LightUniforms {
   uNoise: { value: THREE.Texture };
@@ -45,6 +45,8 @@ export interface RealUniforms extends LightUniforms {
   uPave: { value: THREE.Vector4 };
   uPaveC: { value: THREE.Color };
   uPaveL: { value: THREE.Color };
+  /** What a gallery is lined with: 1 brick, 2 concrete, 3 panels, 4 bunker. */
+  uLining: { value: number };
   /** Mirror picture of the pond that is in view, how to look things up in it, and its height. */
   uPond: { value: THREE.Texture | null };
   uPondVP: { value: THREE.Matrix4 };
@@ -78,6 +80,7 @@ export function realUniforms(land: Land, air: Air, sun: THREE.Vector3): RealUnif
     uPave: { value: new THREE.Vector4(0.9, 0, 0.3, 24) },
     uPaveC: { value: new THREE.Color(0x8a8a90) },
     uPaveL: { value: new THREE.Color(0xb8b6b0) },
+    uLining: { value: 0 },
     uPond: { value: null },
     uPondVP: { value: new THREE.Matrix4() },
     uPondY: { value: -9999 },
@@ -114,6 +117,7 @@ uniform sampler2D uEdge; uniform vec4 uEdgeAt; uniform vec3 uVergeC; uniform flo
 vec2 roadEdge() { return texture2D(uEdge, (vRW.xz - uEdgeAt.xy) * uEdgeAt.zw).rg; }
 vec3 rN; // world normal with all detail
 vec2 rEdge = vec2(26.0);
+vec3 rGive = vec3(0.0); // light of its own
 float rGrain; float rIce; float rNear;
 `;
 
@@ -418,6 +422,54 @@ const SURFACE: Readonly<Record<Surface, string>> = {
     rN = rBase;
     roughnessFactor = 0.7;
   }`,
+  // Walls and vaults that were built: bricks, rings of concrete, panels
+  lining: /* glsl */ `
+  {
+    vec2 q = vLine;
+    vec2 fq = fwidth(q);
+    float px = max(fq.x, fq.y);
+    vec4 n1 = texture2D(uNoise, q * vec2(0.05, 0.05));
+    vec4 n2 = texture2D(uNoise, q * vec2(0.27, 0.27));
+    float streak = texture2D(uNoise, vec2(q.x * 0.11, q.y * 0.03 + 0.4)).r * 0.7 + texture2D(uNoise, vec2(q.x * 0.5, q.y * 0.07)).r * 0.3;
+    vec2 size = uLining < 1.5 ? vec2(0.66, 0.3) : uLining < 2.5 ? vec2(2.0, 3.6) : uLining < 3.5 ? vec2(2.4, 1.7) : vec2(4.2, 0.42);
+    vec2 r = q / size;
+    if (uLining < 2.5 || uLining > 3.5) r.x += 0.5 * mod(floor(r.y), 2.0);
+    vec2 f = (0.5 - abs(fract(r) - 0.5)) * size;
+    float gap = uLining < 1.5 ? 0.022 : uLining > 2.5 && uLining < 3.5 ? 0.014 : 0.03;
+    float far = smoothstep(0.1, 0.4, px / min(size.x, size.y));
+    float joint = mix(1.0 - smoothstep(gap * 0.5, gap + px, min(f.x, f.y)), 2.0 * gap * (1.0 / size.x + 1.0 / size.y), far);
+    float one = mix(fract(sin(dot(floor(r), vec2(12.9898, 78.233))) * 43758.5453), 0.5, far);
+    vec3 c = diffuseColor.rgb;
+    c = mix(vec3(dot(c, vec3(0.3, 0.55, 0.15))), c, 0.8);
+    c *= uLining < 1.5 ? 0.66 + 0.62 * one : uLining < 3.5 ? 0.94 + 0.1 * one : 0.84 + 0.26 * one;
+    c *= 1.0 - (uLining < 3.5 && uLining > 2.5 ? 0.4 : 0.5) * joint;
+    if (uLining > 1.5 && uLining < 2.5) c *= 1.0 - 0.45 * (1.0 - far) * (1.0 - smoothstep(0.05, 0.05 + px, length(vec2(f.x - 0.3, abs(fract(r.y) - 0.5) * size.y - 1.1))));
+    // Water has run down it for years
+    float dirty = uLining < 3.5 && uLining > 2.5 ? 0.22 : 1.0;
+    c *= 1.0 - 0.3 * dirty * smoothstep(0.48, 0.72, streak);
+    c *= 1.0 + 0.16 * dirty * (n2.r - 0.5);
+    c *= 0.8 + 0.4 * n1.r;
+    // Soot and damp at the foot
+    float foot = smoothstep(0.35, 0.8, abs(rBase.y));
+    c *= mix(0.72, 1.0, foot);
+    if (uLining > 3.5) {
+      c = mix(c, mix(vec3(0.5, 0.33, 0.04), vec3(0.03), step(0.5, fract((q.x + abs(q.y)) * 0.45))), (1.0 - far) * step(fract(q.x / 46.0), 0.13) * step(abs(rBase.y), 0.5) * 0.85 * smoothstep(0.3, 0.5, n2.g));
+    }
+    diffuseColor.rgb = c;
+    vec3 ka = dFdx(vRW), kb = dFdy(vRW), k1 = cross(kb, rBase), k2 = cross(rBase, ka);
+    float kd = dot(ka, k1);
+    float deep = -joint * 0.02 + one * 0.008 + n2.r * 0.012;
+    rN = normalize(abs(kd) * rBase - sign(kd) * (dFdx(deep) * k1 + dFdy(deep) * k2) * rNear);
+    roughnessFactor = 0.9;
+    // Strips of lamps along the vault
+    if (uLining > 1.5 && uLining < 3.5) {
+      float at = uLining < 2.5 ? 7.4 : 9.6, dash = uLining < 2.5 ? step(fract(q.x / 9.0), 0.5) : 1.0;
+      float lamp = (1.0 - smoothstep(0.1, 0.1 + px, abs(abs(q.y) - at))) * dash;
+      rGive = (uLining < 2.5 ? vec3(0.92, 0.97, 1.0) : vec3(0.3, 0.88, 1.0)) * lamp * 1.9;
+      float glow = exp(-abs(abs(q.y) - at) * 1.1) * mix(0.55, 1.0, dash);
+      rGive += c * (uLining < 2.5 ? vec3(0.85, 0.95, 1.0) : vec3(0.35, 0.85, 1.0)) * glow * 0.5;
+    }
+  }`,
   // White paint on asphalt: worn off where cars drive
   paint: /* glsl */ `
   {
@@ -465,7 +517,7 @@ ${SHINY.has(kind) ? SHINE : ''}${kind === 'pavedWet' ? '\nreflectedLight.directS
   float nl = rNL;
   float into = smoothstep(-0.55, 0.45, nl) - max(0.0, nl) * 0.55;
   float against = pow(clamp(dot(-V, uSunW) * 0.5 + 0.5, 0.0, 1.0), 5.0);
-  float white = ${kind === 'sign' || kind === 'cloth' || kind === 'facade' || kind === 'paint' || kind === 'soil' || kind === 'paved' || kind === 'pavedWet' || kind === 'track' || kind === 'tar' || kind === 'stone' ? '0.0' : kind === 'thing' || kind === 'rock' ? 'uLie.y * smoothstep(0.55, 0.8, min(diffuseColor.r, min(diffuseColor.g, diffuseColor.b)))' : '(1.0 - rIce)'};
+  float white = ${kind === 'sign' || kind === 'cloth' || kind === 'facade' || kind === 'paint' || kind === 'lining' || kind === 'soil' || kind === 'paved' || kind === 'pavedWet' || kind === 'track' || kind === 'tar' || kind === 'stone' ? '0.0' : kind === 'thing' || kind === 'rock' ? 'uLie.y * smoothstep(0.55, 0.8, min(diffuseColor.r, min(diffuseColor.g, diffuseColor.b)))' : '(1.0 - rIce)'};
   reflectedLight.indirectDiffuse *= 1.0 - 0.62 * rTree.x;
   reflectedLight.directDiffuse += uAmbK.z * uSunC * vec3(1.0, 0.72, 0.52) * into * (0.25 + 1.1 * against) * white * (0.18 + 0.82 * rSun) * ${R.snow.glow.toFixed(2)};
   // Single crystals that catch the sun
@@ -509,7 +561,7 @@ export function realMaterial(m: THREE.MeshStandardMaterial, u: RealUniforms, kin
   const own: Record<string, THREE.IUniform> = track && T
     ? { uTrackA: { value: new THREE.Color(track.base).multiplyScalar(track.light) }, uTrackB: { value: new THREE.Color(track.track).multiplyScalar(track.light) }, uTrackC: { value: new THREE.Color(track.speck).multiplyScalar(track.light) }, uTrackK: { value: new THREE.Vector4(T.rut, T.dull, T.stones, T.ripple) } }
     : {};
-  if (kind === 'rock' || kind === 'stone' || kind === 'soil' || kind === 'paved' || kind === 'pavedWet') m.flatShading = false;
+  if (kind === 'rock' || kind === 'stone' || kind === 'lining' || kind === 'soil' || kind === 'paved' || kind === 'pavedWet') m.flatShading = false;
   if (kind === 'track') m.map = null;
   if (kind === 'sign') m.emissiveIntensity = Math.max(R.sign, m.emissiveIntensity);
   else if (kind === 'land' || kind === 'road' || kind === 'ice' || kind === 'cleared') {
@@ -525,18 +577,18 @@ export function realMaterial(m: THREE.MeshStandardMaterial, u: RealUniforms, kin
     before.call(m, s, r);
     Object.assign(s.uniforms, u, own);
     s.vertexShader = s.vertexShader
-      .replace('#include <common>', `#include <common>\nvarying vec3 vRW;${road ? '\nattribute vec2 aRoad; attribute vec4 aAcross; varying vec2 vRoad; varying vec4 vAcross; varying vec3 rutAt; uniform sampler2D uNoise;' : ''}`)
+      .replace('#include <common>', `#include <common>\nvarying vec3 vRW;${kind === 'lining' ? '\nattribute vec2 aLine; varying vec2 vLine;' : ''}${road ? '\nattribute vec2 aRoad; attribute vec4 aAcross; varying vec2 vRoad; varying vec4 vAcross; varying vec3 rutAt; uniform sampler2D uNoise;' : ''}`)
       .replace('#include <project_vertex>', `#include <project_vertex>
       vec4 rw = vec4(transformed, 1.0);
       #ifdef USE_INSTANCING
         rw = instanceMatrix * rw;
       #endif
-      vRW = (modelMatrix * rw).xyz;${road ? `\nvRoad = aRoad; vAcross = aAcross;\n${kind === 'road' || kind === 'track' ? LINES : 'rutAt = vec3((textureLod(uNoise, vec2(aRoad.y * 0.0021, 0.13), 0.0).r - 0.5) * 4.0, 3.4, -3.4);'}` : ''}`);
+      vRW = (modelMatrix * rw).xyz;${kind === 'lining' ? '\nvLine = aLine;' : ''}${road ? `\nvRoad = aRoad; vAcross = aAcross;\n${kind === 'road' || kind === 'track' ? LINES : 'rutAt = vec3((textureLod(uNoise, vec2(aRoad.y * 0.0021, 0.13), 0.0).r - 0.5) * 4.0, 3.4, -3.4);'}` : ''}`);
     s.fragmentShader = bare(s.fragmentShader)
-      .replace('#include <common>', `#include <common>\n${HEAD}\n${SLOPE}\n${road ? ROAD_H : ''}${kind === 'track' ? '\nuniform vec3 uTrackA; uniform vec3 uTrackB; uniform vec3 uTrackC; uniform vec4 uTrackK;' : ''}`)
+      .replace('#include <common>', `#include <common>\n${HEAD}\n${SLOPE}\n${kind === 'lining' ? 'varying vec2 vLine; uniform float uLining;\n' : ''}${road ? ROAD_H : ''}${kind === 'track' ? '\nuniform vec3 uTrackA; uniform vec3 uTrackB; uniform vec3 uTrackC; uniform vec4 uTrackK;' : ''}`)
       .replace('#include <shadowmap_pars_fragment>', `#include <shadowmap_pars_fragment>\n${LIGHT_HEAD}${SHINY.has(kind) ? SHINE_HEAD : ''}`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${COMMON_N}\n${SURFACE[kind]}\n`)
-      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n${kind === 'thing' || kind === 'stone' ? 'totalEmissiveRadiance *= uLampK.y;' : ''}\ntotalEmissiveRadiance += diffuseColor.rgb * lampLight() * uLampK.x;`)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n${kind === 'thing' || kind === 'stone' ? 'totalEmissiveRadiance *= uLampK.y;' : ''}\ntotalEmissiveRadiance += diffuseColor.rgb * lampLight() * uLampK.x + rGive;`)
       .replace('#include <lights_fragment_begin>', LIT)
       .replace('#include <lights_fragment_end>', GLOW(kind));
   };

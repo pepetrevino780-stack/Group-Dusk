@@ -155,11 +155,16 @@ const NEAR_KIND: Readonly<Record<Biome, (roll: number) => PlantKind>> = {
 };
 
 /** Bushes, ferns, stones, logs: in clumps, soft ones up to the road, hard ones only past the limit. */
+/** Lined galleries: concrete, bricks, panels. */
+export const built = (s: Scenery): boolean => s.scene.cave?.lining !== undefined && s.scene.cave.lining !== 'rock' && (s.scene.cave.track ?? 0) === 0;
+
 export function placeLow(t: TerrainData, d: StageData, scenery: Scenery, blocked: (x: number, z: number) => boolean, clearOf: (x: number, z: number, m: number) => boolean): Plants {
   const biome = d.params.def.biome;
   const seed = d.params.def.seed;
   const rng = new Rng((seed ^ 0x10a7) >>> 0);
   const out = new Build(rng);
+  // (nothing grows, and no stones lie, where people have built walls)
+  if (built(scenery)) return out.done();
   const kinds = LOW[biome];
   const jungle = scenery.scene.jungle ?? 0;
   const leaf = scenery.scene.leaf ?? 0.3;
@@ -288,6 +293,7 @@ export function placeFar(t: TerrainData, d: StageData, scenery: Scenery, blocked
   const seed = d.params.def.seed;
   const rng = new Rng((seed ^ 0x0fa2) >>> 0);
   const out = new Build(rng);
+  if (built(scenery)) return out.done();
   const meadow = scenery.scene.meadow ?? 0.3;
   const leaf = scenery.scene.leaf ?? 0.3;
   const step = F.farStepM[biome];

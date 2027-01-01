@@ -1849,7 +1849,7 @@ export const CONFIG = {
       },
       tunnel: {
         colour: 0.85, sky: {},
-        sun: { sideDeg: 40, highDeg: 62, power: 0.75 }, ambient: 0.4, exposure: 1.2, cloud: 0, farM: 900, bounce: 0x4a4050,
+        sun: { sideDeg: 40, highDeg: 62, power: 0.5 }, ambient: 0.32, exposure: 1.24, cloud: 0, farM: 900, bounce: 0x4a4050,
         lie: [0x8a7e90, 0.1], cake: [0x5a5058, 0.35], rough: 0.85, road: 1, more: 0,
         hills: { rock: [0x2a2434, 0x3e3448], cover: 0x2a2434, flat: [0.3, 0.5], high: 0.2, snowM: 0, bands: 0 },
       },

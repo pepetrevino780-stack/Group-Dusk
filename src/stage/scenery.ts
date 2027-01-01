@@ -4,7 +4,7 @@
 import type { CONFIG } from '../config';
 import { Rng, hashString } from '../core/rng';
 import { findMap } from './maps';
-import { caveRoof, placeHangs, type CaveRoof, type CaveSpec, type Hang } from './cave';
+import { caveRoof, placeHangs, type CaveRoof, type CaveSpec, type Hang, type Room } from './cave';
 import { placeTowers, type Plots, type Tower, type TownSpec } from './towers';
 import type { StreetSpec } from './streets';
 import { placeOvers, placeProps, type Over, type PlacedOver, type PlacedProp, type Section } from './wayside';
@@ -509,7 +509,15 @@ export function buildScenery(t: TerrainData, d: StageData, index: RoadIndex, sid
   const { towers, plots } = scene.town ? placeTowers(g, new Rng((seed ^ 0x70e4) >>> 0), scene.town) : { towers: [], plots: null };
   let cave: Scenery['cave'] = null;
   if (scene.cave) {
-    const roof = caveRoof(scene.cave, d, index, sides, marks, seed);
+    const C = scene.cave;
+    const road = makeRoadHit();
+    const rooms: Room[] = marks.map((m) => {
+      // Open toward the road, as high as what stands in it needs
+      const far = index.nearest(m.x, m.z, 160, road) ? road.dist - road.width / 2 : m.r + 20;
+      return { x: m.x, y: d.pos[road.i * 3 + 1] ?? m.y, z: m.z, r: Math.max(m.r + 7, far - 5), high: C.hall ?? C.high * 1.7 };
+    });
+    for (const p of props) rooms.push({ x: p.x, y: p.y, z: p.z, r: p.r + 3.4, high: Math.min(C.high, 5.4 + p.r * 1.15) });
+    const roof = caveRoof(C, d, index, sides, rooms, seed);
     cave = { roof, hangs: placeHangs(scene.cave, roof, d, t, new Rng((seed ^ 0xca7e) >>> 0)) };
   }
   // Nobody sees the land outside a cave

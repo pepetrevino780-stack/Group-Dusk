@@ -189,7 +189,7 @@ export class RealLook {
         o.layers.enable(MIRRORED);
       } else if (o.name === 'cave_roof') {
         smoothNormals(g, 0.5, true);
-        realMaterial(m as THREE.MeshStandardMaterial, u, 'soil');
+        realMaterial(m as THREE.MeshStandardMaterial, u, m.userData['surface'] === 'lining' ? 'lining' : 'soil');
       } else if (o.name.startsWith('woods_')) o.layers.enable(MIRRORED);
       else if (o.name === 'open_water' && this.snowy && m instanceof THREE.ShaderMaterial && (m.uniforms['uHot']?.value ?? 0) === 0) {
         g.computeVertexNormals();
@@ -245,6 +245,7 @@ export class RealLook {
     u.uEdge.value = this.keep(edgeTexture(map));
     u.uEdgeAt.value.set(...map.at);
     u.uVerge.value = R.verge[this.params.def.biome];
+    u.uLining.value = ['rock', 'brick', 'concrete', 'panel', 'bunker'].indexOf(st.scenery.scene.cave?.lining ?? 'rock');
     const road = CONFIG.stageLook.roadOf[this.params.def.biome]?.[st.data.chunkGround[0] ?? 'gravel'] ?? CONFIG.stageLook.road[st.data.chunkGround[0] ?? 'gravel'];
     u.uVergeC.value.setHex(road.base).multiplyScalar(this.land.road * 0.92);
     const pave = R.paving[this.id];

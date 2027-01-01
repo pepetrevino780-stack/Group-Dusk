@@ -2,6 +2,7 @@
 // road, and things that reach right over it (gates, natural arches, bridges). A map says in which part of its
 // road what stands; the parts it leaves out stay wild. Pure, seeded; models/wayside.ts builds them.
 // Nothing here can be touched: feet and groups stand past the track limit.
+import { CONFIG } from '../config';
 import type { Rng } from '../core/rng';
 import { freeFrom, stampPad, type Lake } from './land';
 import { lakeRadius } from './land';
@@ -147,7 +148,7 @@ export function placeOvers(g: Ground, rng: Rng, list: readonly Over[]): PlacedOv
 export function placeProps(g: Ground, rng: Rng, sections: readonly Section[]): PlacedProp[] {
   const { d, t } = g;
   const out: PlacedProp[] = [];
-  const from = freeFrom(t.cell);
+  const from = g.flat ? CONFIG.boundary.resetM + 1.2 : freeFrom(t.cell);
   let last: PropKind | undefined;
   let side = rng.chance(0.5) ? 1 : -1;
   for (const c of sections) {
@@ -157,7 +158,7 @@ export function placeProps(g: Ground, rng: Rng, sections: readonly Section[]): P
       const kind = rng.pick(pick.length ? pick : c.props);
       const r = PROPS[kind];
       const seed = rng.int(1, 1e6);
-      const tries = [rng.range(0.5, 7), rng.range(0.5, 12), rng.range(6, 16)];
+      const tries = g.flat ? [rng.range(0, 0.8), rng.range(0, 2), rng.range(0, 4)] : [rng.range(0.5, 7), rng.range(0.5, 12), rng.range(6, 16)];
       side = c.side ? (c.side === 'L' ? -1 : 1) : rng.chance(0.72) ? -side : side;
       if (s < 90 || s > d.lengthM - 70) continue;
       const z = zoneAt(d, s, 8);
@@ -176,7 +177,7 @@ export function placeProps(g: Ground, rng: Rng, sections: readonly Section[]): P
         if (g.flat) sum = p.y;
         else if (hi - lo > r * 1.15) continue;
         // A little ledge of its own
-        stampPad(t, { x: p.x, z: p.z, r: r * (g.flat ? 1.1 : 0.85), blend: r * 0.7 + 2, y: sum });
+        if (!g.flat) stampPad(t, { x: p.x, z: p.z, r: r * 0.85, blend: r * 0.7 + 2, y: sum });
         out.push({ kind, x: p.x, y: terrainHeightAt(t, p.x, p.z), z: p.z, yaw: p.yaw + rng.signed() * 0.35, r, seed, s });
         g.clear.push({ x: p.x, z: p.z, r: r + 0.6 });
         // Nothing big between it and the road

@@ -80,6 +80,7 @@ export function placeEvents(st: Pick<StagePhysics, 'data' | 'terrain' | 'feature
     const o = (d.width[i] ?? 10) / 2 + off;
     return { x: (d.pos[k] ?? 0) + rx * o, z: (d.pos[k + 2] ?? 0) + rz * o, yaw: Math.atan2(-rx, -rz) };
   };
+  const under = st.scenery.cave !== null;
   const tunnel = (s: number, pad: number): boolean => d.zones.some((z) => (z.kind === 'tunnel' || z.kind === 'bridge') && s > z.from - pad && s < z.to + pad);
   const add = (kind: EventKind, s: number, side: number, off: number, size: number, pad: number): boolean => {
     if (tunnel(s, 14)) return false;
@@ -104,6 +105,7 @@ export function placeEvents(st: Pick<StagePhysics, 'data' | 'terrain' | 'feature
     const p = props[props.length - 1];
     if (!p) return false;
     const [cs, sn] = [Math.cos(p.yaw), Math.sin(p.yaw)];
+    st.scenery.cave?.roof.rooms.push({ x: p.x, y: p.y, z: p.z, r: Math.max(12, len * 0.85), high: 12 });
     const people: Watcher[] = [];
     // Fuller in the middle and at the front
     for (let r = 0; r < BENCH.rows; r++) for (let q = 0; q < Math.floor(len / BENCH.seatM); q++) {
@@ -181,9 +183,9 @@ export function placeEvents(st: Pick<StagePhysics, 'data' | 'terrain' | 'feature
       // No room for a stand: behind a barrier
       if (!stands) zone(s + 8, 19, side);
       for (let q = 0; q < 6; q++) add('feather', s - 6 - q * 5, side, E.flagsM, 1, 0.2);
-      add('screen', s + 68, side, E.standM + 2, 1, 3);
-      for (let q = 0; q < 4; q++) add(rng.chance(0.62) ? 'tent' : 'van', s - 12 - q * 8, side, E.standM + 1 + rng.float() * 3, 1, 2.4);
-      add('toilets', s - 48, side, E.standM + 1, 1, 2);
+      if (!under) add('screen', s + 68, side, E.standM + 2, 1, 3);
+      if (!under) for (let q = 0; q < 4; q++) add(rng.chance(0.62) ? 'tent' : 'van', s - 12 - q * 8, side, E.standM + 1 + rng.float() * 3, 1, 2.4);
+      if (!under) add('toilets', s - 48, side, E.standM + 1, 1, 2);
     }
   }
   // Jumps and slow corners, the places worth a walk: a fan zone on the outside, flags, a tent; now and then a small stand.
@@ -202,7 +204,7 @@ export function placeEvents(st: Pick<StagePhysics, 'data' | 'terrain' | 'feature
       if (!zone(small ? s - len + 1 : s - len / 2, len, side) && !small) continue;
       some = true;
       for (let q = 0; q < 3; q++) add('feather', s - 20 + q * 19, side, E.flagsM, 1, 0.2);
-      if (rng.chance(0.7)) add(rng.chance(0.5) ? 'tent' : 'van', s + 22, side, E.standM + 1 + rng.float() * 4, 1, 2.4);
+      if (!under && rng.chance(0.7)) add(rng.chance(0.5) ? 'tent' : 'van', s + 22, side, E.standM + 1 + rng.float() * 4, 1, 2.4);
       add('banner', s - len - 5, side, E.flagsM - 0.2, 6, 0.2);
     }
     if (some) used.push(s);
@@ -223,11 +225,11 @@ export function placeEvents(st: Pick<StagePhysics, 'data' | 'terrain' | 'feature
     flush();
   };
   for (const n of d.notes) if (n.dir !== 'S' && n.severity <= 2) line('rail', n.distanceM - 10, n.distanceM + 46, n.dir === 'L' ? 1 : -1, E.railM, 4, 0);
-  for (let s = 60; s < d.lengthM - 60; s += rng.range(110, 230)) {
+  if (!under) for (let s = 60; s < d.lengthM - 60; s += rng.range(110, 230)) {
     const side = rng.chance(0.5) ? 1 : -1;
     line(biome === 'snow' ? (rng.chance(0.5) ? 'net' : 'wood') : 'wood', s, s + rng.range(40, 110), side, E.fenceM, 3, 0.3);
   }
   const from = rng.range(0, 160);
-  line('wire', from, d.lengthM * rng.range(0.55, 1), rng.chance(0.5) ? 1 : -1, E.wireM, E.wireEveryM, 1);
+  if (!under) line('wire', from, d.lengthM * rng.range(0.55, 1), rng.chance(0.5) ? 1 : -1, E.wireM, E.wireEveryM, 1);
   return { props, rows, groups };
 }
