@@ -86,7 +86,7 @@ export class RoadsideVisual {
       ]);
       this.geos.push(g);
       const mat = std({ emissive: new THREE.Color(right ? 0xff9020 : 0xff2a3a), emissiveIntensity: 0.25 });
-      this.instances(data.posts, list, g, mat, true, (i, mesh, slot) => {
+      this.instances('posts', data.posts, list, g, mat, true, (i, mesh, slot) => {
         this.postRef[i] = { mesh, slot, fall: 0, dx: 0, dz: 0 };
       });
     }
@@ -104,11 +104,11 @@ export class RoadsideVisual {
     const a = new THREE.Color(look.tuftA);
     const b = new THREE.Color(look.tuftB);
     const c = new THREE.Color();
-    this.instances(data.tufts, tufts, tg, std(), false, (i, mesh, slot) => mesh.setColorAt(slot, c.copy(a).lerp(b, data.tufts.tint[i] ?? 0)));
+    this.instances('tufts', data.tufts, tufts, tg, std(), false, (i, mesh, slot) => mesh.setColorAt(slot, c.copy(a).lerp(b, data.tufts.tint[i] ?? 0)));
     parent.add(this.group);
   }
 
-  private instances(set: PropSet, list: number[], geo: THREE.BufferGeometry, mat: THREE.Material, shadow: boolean, each: (i: number, mesh: THREE.InstancedMesh, slot: number) => void): void {
+  private instances(name: string, set: PropSet, list: number[], geo: THREE.BufferGeometry, mat: THREE.Material, shadow: boolean, each: (i: number, mesh: THREE.InstancedMesh, slot: number) => void): void {
     const per = Math.round(CONFIG.trees.chunkM / CONFIG.stage.sampleM);
     const buckets = new Map<number, number[]>();
     for (const i of list) {
@@ -126,6 +126,7 @@ export class RoadsideVisual {
         each(i, im, slot);
       });
       im.computeBoundingSphere();
+      im.name = name;
       im.castShadow = shadow;
       im.receiveShadow = false;
       this.group.add(im);

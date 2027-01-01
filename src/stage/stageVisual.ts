@@ -223,6 +223,16 @@ export function buildStageVisual(scene: THREE.Scene, st: StagePhysics, treeDensi
   const boundary = new BoundaryVisual(group, buildBoundary(st));
   look?.dress(group, st);
   scene.add(group);
+  // Small things are not drawn where they would be a point or two
+  const far: Array<{ o: THREE.Object3D; x: number; z: number; m: number }> = [];
+  group.traverse((o) => {
+    if (!(o instanceof THREE.Mesh)) return;
+    const m = Object.entries(L.farM).find(([k]) => o.name.startsWith(k))?.[1];
+    if (m === undefined) return;
+    const s = o instanceof THREE.InstancedMesh ? (o.boundingSphere ?? new THREE.Sphere()) : ((o.geometry as THREE.BufferGeometry).boundingSphere ?? new THREE.Sphere());
+    if (s.radius <= 0 || o.matrix.elements.some((v, i) => v !== (i % 5 === 0 ? 1 : 0))) return;
+    far.push({ o, x: s.center.x, z: s.center.z, m: m + s.radius });
+  });
   return {
     group,
     roadside,
@@ -238,6 +248,8 @@ export function buildStageVisual(scene: THREE.Scene, st: StagePhysics, treeDensi
       scenery.setSky(sky, light);
     },
     update(dt, camera, car) {
+      const e = camera.matrixWorld.elements;
+      for (const f of far) f.o.visible = Math.hypot((e[12] ?? 0) - f.x, (e[14] ?? 0) - f.z) < f.m;
       land.update(dt);
       scenery.update(dt);
       towers.update(dt);

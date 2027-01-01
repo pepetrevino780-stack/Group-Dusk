@@ -1225,6 +1225,8 @@ export const CONFIG = {
     /** Asphalt with painted lines, in the lands that have real roads. */
     street: { city: { base: 0x5f5f66, track: 0x525259, speck: 0x77777e, line: 0xe8e4dc, mid: 0xf0c468 }, tunnel: { base: 0x77787f, track: 0x66676e, speck: 0x919299, line: 0xf0ead0, mid: 0xffc060 }, coast: { base: 0x6e6a78, track: 0x605c6a, speck: 0x8a8694, line: 0xf4f0e4, mid: 0xffd070 } },
     bale: 0xe0b85a,
+    /** How far small things are drawn (m), by the beginning of their names. */
+    farM: { posts: 200, tufts: 110, boards: 300, chevrons: 320, boundary: 380, street_lamp: 460, street_signal: 340, street_: 150, zebras: 400, tracks: 200, hang: 300, gems: 340, frames: 420, sign_frames: 420, events: 460 },
   },
   tutorial: {
     steerAtM: 275, // step 2 trigger (first gentle bend)
