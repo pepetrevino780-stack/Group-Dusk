@@ -1444,11 +1444,9 @@ export class App {
     this.worldDt = 0;
     const weather = s?.weather ?? this.home?.weather;
     if (rc.real && weather) {
+      rc.real.post.mirrored = weather.wet > 0;
       weather.mirror(rc.real.post.picture);
-      const still = this.settings.reduceMotion || this.photoOrbit !== null;
-      rc.real.post.blur = still ? 0 : 1;
-      const rush = s && !this.replay && !still ? Math.max(s.speedFeel, this.intro?.rush ?? 0) : 0;
-      rc.real.draw(rc.scene, rc.camera, weather.cars, dt, rush, 1 - weather.tunnel);
+      rc.real.draw(rc.scene, rc.camera, weather.cars, dt, 1 - weather.tunnel);
       return;
     }
     weather?.mirror(fine ? this.speedBlur.picture : null);

@@ -407,16 +407,20 @@ export class RealLook {
     u.uPondVP.value.multiplyMatrices(e.projectionMatrix, e.matrixWorldInverse);
   }
 
-  /** One picture. `sunOn`: 0 in a tunnel; `rush`: 0..1. */
-  draw(scene: THREE.Scene, camera: THREE.PerspectiveCamera, cars: readonly MovingCar[], dt: number, rush: number, sunOn: number): void {
+  /** One picture. `sunOn`: 0 in a tunnel. */
+  draw(scene: THREE.Scene, camera: THREE.PerspectiveCamera, cars: readonly MovingCar[], dt: number, sunOn: number): void {
     FILM.uFilm.value = 1;
     this.sky.update(dt, camera.position);
     if (this.coats.some((c) => c.gone)) this.coats = this.coats.filter((c) => !c.gone);
     for (const c of this.coats) c.update();
     this.u.uPondY.value = -9999;
     if (this.ponds.length && !this.post.lite) this.reflect(scene, camera);
+    this.woods.follow(this.u.uSharp.value.x, camera.position.y, this.u.uSharp.value.y, R.shadow.halfM);
     this.post.cars(cars);
-    this.post.render(this.renderer, scene, camera, this.sky.sunDir, sunOn, dt, rush);
+    // As fine as the finished picture, not as the smaller one that is drawn; and another grain in every shadow
+    this.u.uFine.value = Math.log2(this.post.scale) - R.post.fine;
+    this.u.uTurn.value = (this.u.uTurn.value + 1) % 60;
+    this.post.render(this.renderer, scene, camera, this.sky.sunDir, sunOn);
     FILM.uFilm.value = 0;
   }
 

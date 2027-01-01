@@ -186,7 +186,7 @@ function leafPicture(): THREE.CanvasTexture {
   t.colorSpace = THREE.NoColorSpace;
   t.premultiplyAlpha = true;
   t.flipY = false;
-  t.anisotropy = 4;
+  t.anisotropy = 2;
   return t;
 }
 
@@ -401,6 +401,14 @@ export interface FloraU {
 const SHOTS = 4;
 const [SW, SH] = [256, 512];
 
+/** Trees of one kind that can throw a shadow: all of them, and how many of them are in reach. */
+interface Cast {
+  im: THREE.InstancedMesh;
+  all: Float32Array;
+  n: number;
+}
+const [_p, _r, _u] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+
 export class RealWoods {
   readonly near: ReadonlyMap<PlantKind, THREE.BufferGeometry>;
   readonly quad: THREE.BufferGeometry;
@@ -410,6 +418,9 @@ export class RealWoods {
   private readonly leaves: THREE.CanvasTexture;
   private readonly atlas: THREE.WebGLRenderTarget | null;
   private readonly u: RealUniforms;
+  private readonly cast: Cast[] = [];
+  private readonly castAt = new THREE.Vector3(Infinity, 0, 0);
+  private readonly sun = new THREE.Vector3(0, 1, 0);
 
   /** `tall`, `low`: what grows on this map; only trees that are in the tables above are made. */
   constructor(renderer: THREE.WebGLRenderer, u: RealUniforms, tall: readonly PlantKind[], low: readonly PlantKind[]) {
@@ -435,7 +446,7 @@ export class RealWoods {
   /** A photo of every tree from the side: its colours (square root, so that dark ones keep their steps). */
   private take(renderer: THREE.WebGLRenderer): THREE.WebGLRenderTarget {
     const rt = new THREE.WebGLRenderTarget(SW * SHOTS, SH * this.rows, { samples: 4, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
-    rt.texture.anisotropy = 4;
+    rt.texture.anisotropy = 2;
     const mat = new THREE.ShaderMaterial({
       side: THREE.DoubleSide,
       uniforms: { tMap: { value: this.leaves }, uSnowTint: this.u.uSnowTint, uSnowy: { value: 0 } },
@@ -519,7 +530,7 @@ export class RealWoods {
         .replace('#include <map_fragment>', `
         vec4 tw = texture2D(map, vMapUv);
         vec2 dx = dFdx(vMapUv) * vec2(1024.0, 512.0), dy = dFdy(vMapUv) * vec2(1024.0, 512.0);
-        float lod = max(0.0, 0.5 * log2(max(dot(dx, dx), dot(dy, dy))));
+        float lod = max(0.0, 0.5 * log2(max(dot(dx, dx), dot(dy, dy))) + uFine);
         tw.rg /= max(tw.a, 0.02);
         diffuseColor.a = tw.a * (1.0 + 0.28 * lod);
         if (vFir.y < 0.5) { diffuseColor.a = 1.0; tw = vec4(0.0, 0.25 + 0.5 * texture2D(uNoise, vec2(vRW.x + vRW.z, vRW.y * 0.4) * 0.9).g, 0.0, 1.0); }`)
@@ -537,7 +548,8 @@ export class RealWoods {
     return m;
   }
 
-  /** Shadows of all trees: the same photos, standing across the light. Two triangles a tree, and only in the shadow pass. */
+  /** Shadows of all trees: the same photos, standing across the light. Two triangles a tree, only in the shadow pass, and only the
+   *  trees whose shadow falls on the map of it (`follow`). */
   shadows(list: ReadonlyArray<{ kind: PlantKind; x: number; y: number; z: number; scale: number }>, sun: THREE.Vector3): { group: THREE.Group; own: Array<{ dispose(): void }> } {
     const group = new THREE.Group();
     group.name = 'tree_shadows';
@@ -547,6 +559,9 @@ export class RealWoods {
     own.push(m);
     const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.atan2(sun.x, sun.z));
     const at = new THREE.Matrix4();
+    this.sun.copy(sun);
+    this.cast.length = 0;
+    this.castAt.set(Infinity, 0, 0);
     for (const k of this.kinds) {
       const some = list.filter((e) => e.kind === k);
       if (!some.length) continue;
@@ -557,16 +572,49 @@ export class RealWoods {
       g.setAttribute('uv', new THREE.Float32BufferAttribute([u + 0.001, v + 0.001, u + du, v + 0.001, u + du, v + dv, u + 0.001, v + dv], 2));
       const im = new THREE.InstancedMesh(g, m, some.length);
       const [hw, h] = this.farSize(k);
-      some.forEach((e, j) => im.setMatrixAt(j, at.compose(new THREE.Vector3(e.x, e.y, e.z), q, new THREE.Vector3(hw * e.scale, h * e.scale, 1))));
+      const all = new Float32Array(some.length * 16);
+      some.forEach((e, j) => at.compose(new THREE.Vector3(e.x, e.y, e.z), q, new THREE.Vector3(hw * e.scale, h * e.scale, 1)).toArray(all, j * 16));
+      im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      const c: Cast = { im, all, n: 0 };
+      this.cast.push(c);
       im.castShadow = true;
       im.frustumCulled = false;
       im.count = 0;
-      im.onBeforeShadow = () => void (im.count = some.length);
+      im.onBeforeShadow = () => void (im.count = c.n);
       im.onAfterShadow = () => void (im.count = 0);
       own.push(g, im);
       group.add(im);
     }
     return { group, own };
+  }
+
+  /** The shadow map lies round (x, y, z) now and reaches `half` metres: which trees it needs. */
+  follow(x: number, y: number, z: number, half: number): void {
+    const M = 8;
+    if (!this.cast.length || this.castAt.distanceToSquared(_p.set(x, y, z)) < (M / 2) ** 2) return;
+    this.castAt.set(x, y, z);
+    // Across the light: to its right, and up
+    const l = this.sun;
+    _r.set(-l.z, 0, l.x).normalize();
+    _u.crossVectors(l, _r).normalize();
+    if (_u.y < 0) _u.negate();
+    for (const c of this.cast) {
+      const to = c.im.instanceMatrix.array as Float32Array;
+      let n = 0;
+      for (let i = 0; i < c.all.length; i += 16) {
+        const [dx, dy, dz] = [(c.all[i + 12] ?? 0) - x, (c.all[i + 13] ?? 0) - y, (c.all[i + 14] ?? 0) - z];
+        const wide = Math.hypot(c.all[i] ?? 0, c.all[i + 2] ?? 0);
+        if (Math.abs(dx * _r.x + dz * _r.z) > half + wide + M) continue;
+        const b = dx * _u.x + dy * _u.y + dz * _u.z;
+        if (b > half + M || b + (c.all[i + 5] ?? 0) * _u.y < -half - M) continue;
+        for (let k = 0; k < 16; k++) to[n + k] = c.all[i + k] ?? 0;
+        n += 16;
+      }
+      c.n = n / 16;
+      c.im.instanceMatrix.clearUpdateRanges();
+      if (n) c.im.instanceMatrix.addUpdateRange(0, n);
+      c.im.instanceMatrix.needsUpdate = n > 0;
+    }
   }
 
   /** `from`: metres from the camera where the photos take over. One material for all kinds (attribute aWhich = `which`). */
@@ -594,7 +642,7 @@ export class RealWoods {
         float cell = floor(vWhich + 0.5);
         vec4 tw = texture2D(tFir, vec2((mod(cell, ${SHOTS.toFixed(1)}) + clamp(vFirUv.x, 0.004, 0.996)) / ${SHOTS.toFixed(1)}, (floor(cell / ${SHOTS.toFixed(1)}) + clamp(vFirUv.y, 0.002, 0.998)) / ${this.rows.toFixed(1)}));
         vec2 dx = dFdx(vFirUv) * vec2(${SW.toFixed(1)}, ${SH.toFixed(1)}), dy = dFdy(vFirUv) * vec2(${SW.toFixed(1)}, ${SH.toFixed(1)});
-        float lod = max(0.0, 0.5 * log2(max(dot(dx, dx), dot(dy, dy))));
+        float lod = max(0.0, 0.5 * log2(max(dot(dx, dx), dot(dy, dy))) + uFine);
         tw.rgb /= max(tw.a, 0.02);
         diffuseColor.a = tw.a * (1.0 + 0.3 * lod);
         diffuseColor.rgb = tw.rgb * tw.rgb * (0.62 + 0.38 * smoothstep(0.0, 0.5, vFirUv.y));`)

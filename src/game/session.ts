@@ -1512,14 +1512,17 @@ export class RaceSession {
       c.brake = brake;
       c.visible = o.visible;
     };
+    const eye = this.deps.rc.camera.position;
     const me = this.litCars[0];
     if (me) set(me, this.visual.root, this.vehicle.speed, this.gated.brake > 0.05);
     this.opponents.forEach((o, i) => {
       const c = this.litCars[i + 1];
       if (!c) return;
       const root = o.root;
-      if (root) set(c, root, o.vehicle?.speed ?? 0, o.braking);
-      else c.visible = false;
+      if (root) {
+        set(c, root, o.vehicle?.speed ?? 0, o.braking);
+        o.detail(Math.hypot(c.x - eye.x, c.z - eye.z));
+      } else c.visible = false;
     });
     const w = this.weather;
     const v = this.vehicle;

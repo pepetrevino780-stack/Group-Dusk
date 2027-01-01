@@ -79,7 +79,8 @@ function tiling(d: Uint8Array): THREE.DataTexture {
   t.minFilter = THREE.LinearMipmapLinearFilter;
   t.magFilter = THREE.LinearFilter;
   t.generateMipmaps = true;
-  t.anisotropy = 4;
+  // (two, not more: nearly every point of the ground looks here a dozen times; `uFine` in light.ts does the rest)
+  t.anisotropy = 2;
   t.needsUpdate = true;
   return t;
 }

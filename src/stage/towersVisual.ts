@@ -19,7 +19,11 @@ const FACADE = /* glsl */ `
   bool side = abs(vF.x) > 0.5;
   float u = side ? vP.z : vP.x, W = side ? vD.z : vD.x;
   float v = vP.y - vT.z, H = vD.y - vT.z;
-  float wu = max(1e-4, fwidth(u) * 0.6), wv = max(1e-4, fwidth(v) * 0.6);
+  float wu = fwidth(u) * 0.6, wv = fwidth(v) * 0.6;
+  #ifdef FINE
+    wu *= exp2(uFine); wv *= exp2(uFine);
+  #endif
+  wu = max(1e-4, wu); wv = max(1e-4, wv);
   vec3 wall = mix(vec3(dot(diffuseColor.rgb, vec3(0.3, 0.55, 0.15))), diffuseColor.rgb, 0.72) * (0.86 + 0.24 * sd);
   if (abs(vF.y) < 0.5 && st != 4.0) {
     float seed = sn0 * 0.173 + (side ? 17.0 : 3.0) + floor(vF.x + 0.5) * 5.0 + floor(vF.z + 0.5) * 11.0;

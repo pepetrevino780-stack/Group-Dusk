@@ -705,6 +705,7 @@ export const CONFIG = {
     dustCarVelShare: 0.25,
     throwOut: 0.36, // share of a sliding tyre's sideways speed its dust and stones get
     dustAlpha: 0.36,
+    dustRival: 0.27, // times as strong behind a rival: you have to see the car in it
     dustDrag: 1.6,
     dustGravity: -0.6,
     pointScale: 520, // gl_PointSize = size * pointScale / depth...
@@ -1771,9 +1772,11 @@ export const CONFIG = {
   /** The realistic look (src/real/): one system for every map. What is above `lands` is the same everywhere; a land only says
    *  what is different there, and most of that follows from its palette (CONFIG.sky), its weather and its night. */
   real: {
-    /** QUALITY: AUTO (render/pace.ts): points of the scene per point of the page, from step to step while you drive; `out`: most points of the finished
-     *  picture; at `lite` and below without the dearest effects. Slower than `slowS` a picture on the last step: low-poly from the next race on. */
-    pace: { steps: [1.5, 1.25, 1.1, 1, 0.9, 0.8, 0.72, 0.64, 0.57, 0.5], start: 0.9, out: 1.5, highLeast: 0.72, lite: 0.57, settleS: 1, windowS: 1, againS: 25, trySmooth: 6, slowS: 1 / 36 },
+    /** QUALITY: AUTO (render/pace.ts): points of the scene per point of the page, from step to step while you drive; `out`: points of the finished
+     *  picture, as many as the screen has up to this, and only when the last step is still too much down to `outLeast`; at `lite` and below without
+     *  the dearest effects; `fixed`: share of the work that does not depend on the step. Slower than `slowS` a picture on the last step: low-poly
+     *  from the next race on. */
+    pace: { steps: [1.5, 1.25, 1.1, 1, 0.9, 0.8, 0.72, 0.64, 0.57], start: 0.9, out: 1.5, outLeast: 0.72, highLeast: 0.9, lite: 0.64, fixed: 0.45, settleS: 1, windowS: 1, againS: 25, trySmooth: 6, slowS: 1 / 36 },
     exposure: 1.04,
     hemi: 0.1, // a little plain light, so that nothing is ever black
     fog: { near: 60 },
@@ -1792,7 +1795,16 @@ export const CONFIG = {
     mirror: { reachM: 95, scale: 0.5 },
     /** Trees that only fill the picture: never nearer to a road than a car can get. */
     tree: { nearM: 72, withinM: [2.6, 6.5], edgeM: 17 },
-    post: { ao: 1.0, aoRadiusM: 1.1, shutter: 0.15, blurMax: 0.014, blurSteps: 4, rush: 0.012, sharpen: 0.3, rays: 0.22, bloom: 0.13, vignette: 0.24, grain: 0.018 },
+    post: {
+      ao: 1.0, aoRadiusM: 1.1, rays: 0.22, bloom: 0.13, vignette: 0.24, grain: 0.01,
+      /** Textures are read finer than the picture is drawn, by this many sizes more than it is smaller. */
+      fine: 1.2,
+      /** With as many points as the screen has, and with half as many each way. */
+      sharpen: [0.1, 0.15],
+      /** How the pictures are laid over each other: how near a point must be to count; how far the old may be from the new; share of the
+       *  new one (least; drawn right here; where things rush past, and how soon that is: per point they move). */
+      join: { tight: 3.5, room: 1.2, least: 0.045, most: 0.13, fast: 0.4, rise: 0.03 },
+    },
     /** How far the dirt of the road reaches onto the land (m). */
     vergeTar: 0xa8987c, // beside asphalt: grit, not tar
     verge: { forest: 2.6, desert: 3, snow: 0, city: 1.2, tunnel: 2.2, coast: 2.4, volcano: 2.6, savanna: 3 },
@@ -1953,6 +1965,7 @@ export const CONFIG = {
     bumpToHeave: 0.8,
   },
   carModel: {
+    farM: [42, 110], // rivals this far away are drawn without the brakes behind their rims, and without stickers
     bodyBottom: -0.42, // y of the body floor in chassis space (ground is ~-0.63)
     archY: -0.27, // wheel hub height at rest (measured suspension length ~0.28)
     archSegs: 18,

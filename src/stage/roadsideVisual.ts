@@ -66,7 +66,8 @@ export class RoadsideVisual {
   private readonly falling: number[] = [];
   private readonly bySample = new Map<number, number[]>();
 
-  constructor(parent: THREE.Object3D, data: Roadside, biome: Biome, density: number) {
+  /** `paved`: laid stones beside the road (realistic look): nothing grows or lies about there. */
+  constructor(parent: THREE.Object3D, data: Roadside, biome: Biome, density: number, paved = false) {
     this.posts = data.posts;
     const look = R.look[biome];
     const std = (o: THREE.MeshStandardMaterialParameters = {}): THREE.MeshStandardMaterial => {
@@ -98,7 +99,7 @@ export class RoadsideVisual {
     }
     // Grass / pebbles
     const tufts: number[] = [];
-    for (let i = 0; i < data.tufts.count; i++) if ((data.tufts.tint[i] ?? 0) * 7.13 % 1 < density) tufts.push(i);
+    if (!paved) for (let i = 0; i < data.tufts.count; i++) if ((data.tufts.tint[i] ?? 0) * 7.13 % 1 < density) tufts.push(i);
     const tg = tuftGeometry(biome);
     this.geos.push(tg);
     const a = new THREE.Color(look.tuftA);

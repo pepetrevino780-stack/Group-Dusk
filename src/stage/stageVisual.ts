@@ -205,7 +205,7 @@ export function buildStageVisual(scene: THREE.Scene, st: StagePhysics, treeDensi
   boxes(st.bales, L.bale, 'bales');
 
   const gates = new GateVisual(group, d);
-  const roadside = new RoadsideVisual(group, buildRoadside(st), biome, treeDensity);
+  const roadside = new RoadsideVisual(group, buildRoadside(st), biome, treeDensity, look !== null && CONFIG.real.paving[look.id] !== undefined);
   const streets = new StreetsVisual(group, st, buildStreets(st), treeShadows);
   const extras = new ExtrasVisual(group, st, roadMat);
   const features = new FeaturesVisual(group, st, treeShadows);

@@ -1,6 +1,7 @@
 // QUALITY: AUTO in the realistic look. Keeps the race at the screen's own rhythm by drawing the scene with more or fewer
-// points; the picture is joined back to full size (src/real/post.ts), so a step is hardly seen. Knows how long the graphics
-// chip works where the browser tells, and otherwise goes by the time between pictures.
+// points; the finished picture always has as many as the screen (src/real/post.ts joins it), so a step is hardly seen and the
+// browser never has to stretch anything. Knows how long the graphics chip works where the browser tells, and otherwise goes
+// by the time between pictures.
 // Pure logic (no DOM); game/app.ts applies it and keeps the step in the settings.
 import { CONFIG } from '../config';
 
@@ -46,7 +47,8 @@ export class Pace {
     this.screen = Math.max(1, screenRatio);
     const most = Math.min(this.screen, P.out);
     this.steps = P.steps.filter((v, i) => v <= most + 0.001 || (i < P.steps.length - 1 && (P.steps[i + 1] ?? 0) < most && v < most + 0.001)).filter((v) => v >= least);
-    const want = saved > 0 ? saved : P.start;
+    // (less than the last step: from a time when there were smaller ones)
+    const want = saved >= (P.steps[P.steps.length - 1] ?? 0) ? saved : P.start;
     const i = this.steps.findIndex((v) => v <= want + 0.001);
     this.at = i < 0 ? this.steps.length - 1 : i;
     this.begin();
@@ -54,8 +56,7 @@ export class Pace {
 
   /** Before a race: the size of the finished picture that goes with the step. */
   begin(): void {
-    const r = this.steps[this.at] ?? 1;
-    this.out = Math.max(1, Math.min(r * 1.5, this.screen, P.out));
+    this.out = Math.min(this.screen, P.out);
     this.rest();
   }
 
@@ -106,18 +107,19 @@ export class Pace {
     const B = this.beat;
     const late = mean > B * 1.12;
     if (gpu !== null) {
-      if (gpu > B * 0.92 || (late && gpu > B * 0.66)) {
-        // About a quarter of the work does not depend on the number of points
-        const fixed = gpu * 0.25;
-        const k = Math.sqrt(Math.max(0.12, (B * 0.76 - fixed) / (gpu - fixed)));
-        return this.down((this.steps[this.at] ?? 1) * Math.min(0.97, k), mean);
+      const now = this.steps[this.at] ?? 1;
+      const at = (step: number): number => gpu * (P.fixed + (1 - P.fixed) * (step / now) ** 2);
+      if (gpu > B * 0.94 || (late && gpu > B * 0.7)) {
+        const k = Math.sqrt(Math.max(0.12, (B * 0.84 - gpu * P.fixed) / (gpu * (1 - P.fixed))));
+        return this.down(now * Math.min(0.97, k), mean);
       }
       this.slow = mean > P.slowS ? this.slow + 1 : 0;
-      const up = this.steps[this.at - 1];
-      const now = this.steps[this.at] ?? 1;
-      this.easy = !late && gpu < B * 0.62 ? this.easy + 1 : 0;
-      if (up && this.at > this.top && this.easy >= 2 && gpu * (0.25 + 0.75 * (up / now) ** 2) < B * 0.78) return this.move(this.at - 1);
-      return false;
+      this.easy = !late && at(this.steps[this.at - 1] ?? Infinity) < B * 0.84 ? this.easy + 1 : 0;
+      if (this.easy < 2 || this.at <= this.top) return false;
+      // Straight to where it fits
+      let i = this.at - 1;
+      while (i > this.top && at(this.steps[i - 1] ?? Infinity) < B * 0.84) i--;
+      return this.move(i);
     }
     if (late) {
       if (this.first === 0) this.first = mean;
@@ -134,6 +136,12 @@ export class Pace {
   private down(to: number, mean: number): boolean {
     this.easy = 0;
     if (this.at >= this.steps.length - 1) {
+      // A big screen on a small chip: only here the finished picture gets smaller too
+      if (this.free && this.out > P.outLeast + 0.01) {
+        this.out = Math.max(P.outLeast, this.out * 0.8);
+        this.wait = P.settleS * 0.5;
+        return true;
+      }
       // Hardly faster than at the start, but not slow either: a screen with 30 pictures a second
       if (this.first > 0 && mean > this.first * 0.9 && mean < 1 / 27) {
         this.locked = true;
@@ -154,9 +162,6 @@ export class Pace {
     this.at = Math.max(0, Math.min(this.steps.length - 1, i));
     this.easy = 0;
     this.wait = P.settleS * 0.5;
-    const r = this.steps[this.at] ?? 1;
-    // Far fewer points than the finished picture has: that one gets smaller too
-    if (r / this.out < 0.5) this.out = Math.max(1, Math.min(this.screen, r * 1.5));
     return true;
   }
 }

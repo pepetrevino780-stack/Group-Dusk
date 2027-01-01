@@ -106,7 +106,7 @@ vec2 treeShade() {
 const SLOPE = /* glsl */ `
 uniform sampler2D uSlope;
 vec2 hills(vec2 uv, vec2 f, float amp) { return (texture2D(uSlope, uv).rg - 0.502) * f * (amp * ${((2 / SLOPE_GAIN) * 128).toFixed(2)}); }
-vec2 lumps(vec2 uv, vec2 f, float amp, float blur) { return (texture2D(uSlope, uv, blur).ba - 0.502) * f * (amp * ${((2 / SLOPE_GAIN) * 128).toFixed(2)}); }`;
+vec2 lumps(vec2 uv, vec2 f, float amp, float blur) { return (texture(uSlope, uv, blur + uFine).ba - 0.502) * f * (amp * ${((2 / SLOPE_GAIN) * 128).toFixed(2)}); }`;
 
 const HEAD = /* glsl */ `
 varying vec3 vRW; uniform sampler2D uPond; uniform mat4 uPondVP; uniform float uPondY;
@@ -187,7 +187,7 @@ const SOIL = /* glsl */ `
     // Steep places and roofs of caves are rock: layers and clefts, in the colours that are there
     if (rBase.y < 0.88) {
       vec3 w = abs(rBase); w /= w.x + w.y + w.z;
-      float l1 = max(0.0, log2(rDist * 0.066)), l2 = max(0.0, log2(rDist * 0.22));
+      float l1 = max(0.0, log2(rDist * 0.066) + uFine), l2 = max(0.0, log2(rDist * 0.22) + uFine);
       vec4 r1 = textureLod(uNoise, vRW.zy * vec2(0.06, 0.13), l1) * w.x + textureLod(uNoise, p * 0.08, l1) * w.y + textureLod(uNoise, vRW.xy * vec2(0.06, 0.13), l1) * w.z;
       vec4 r2 = textureLod(uNoise, vRW.zy * vec2(0.27, 0.43), l2) * w.x + textureLod(uNoise, p * 0.31, l2) * w.y + textureLod(uNoise, vRW.xy * vec2(0.27, 0.43), l2) * w.z;
       float rough = r1.g * 0.35 + r1.r * 0.25 + r2.r * 0.4;
@@ -206,7 +206,7 @@ const PAVED = (wet: boolean): string => /* glsl */ `
   {
     float ca = cos(uPave.z), sa = sin(uPave.z);
     vec2 q = mat2(ca, -sa, sa, ca) * vRW.xz;
-    vec2 fq = fwidth(q);
+    vec2 fq = texel(q);
     float on = (1.0 - smoothstep(uPave.w - 3.0, uPave.w, rEdge.x)) * smoothstep(0.86, 0.94, rBase.y);
     if (on > 0.0) {
       float d = rEdge.x, kind = uPave.y;
@@ -263,7 +263,7 @@ const SURFACE: Readonly<Record<Surface, string>> = {
     // Bare rock only where it is too steep for snow: layers, clefts, snow on the ledges
     if (rBase.y < 0.86) {
       vec3 w = abs(rBase); w /= w.x + w.y + w.z;
-      float l1 = max(0.0, log2(rDist * 0.066)), l2 = max(0.0, log2(rDist * 0.22));
+      float l1 = max(0.0, log2(rDist * 0.066) + uFine), l2 = max(0.0, log2(rDist * 0.22) + uFine);
       vec4 r1 = textureLod(uNoise, vRW.zy * vec2(0.06, 0.13), l1) * w.x + textureLod(uNoise, p * 0.08, l1) * w.y + textureLod(uNoise, vRW.xy * vec2(0.06, 0.13), l1) * w.z;
       vec4 r2 = textureLod(uNoise, vRW.zy * vec2(0.27, 0.43), l2) * w.x + textureLod(uNoise, p * 0.31, l2) * w.y + textureLod(uNoise, vRW.xy * vec2(0.27, 0.43), l2) * w.z;
       float rough = mix(r1.g * 0.6 + r2.g * 0.4, 0.62, 0.4 * smoothstep(120.0, 380.0, rDist));
@@ -426,7 +426,7 @@ const SURFACE: Readonly<Record<Surface, string>> = {
   lining: /* glsl */ `
   {
     vec2 q = vLine;
-    vec2 fq = fwidth(q);
+    vec2 fq = texel(q);
     float px = max(fq.x, fq.y);
     vec4 n1 = texture2D(uNoise, q * vec2(0.05, 0.05));
     vec4 n2 = texture2D(uNoise, q * vec2(0.27, 0.27));

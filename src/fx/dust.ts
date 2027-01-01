@@ -35,7 +35,7 @@ export class DustFx {
 
   /** rival: thinner clouds that also vanish near the camera, so they never hide the player. */
   constructor(scene: THREE.Scene, density: number, rival = false) {
-    this.alpha = P.dustAlpha * (rival ? 0.42 : 1);
+    this.alpha = P.dustAlpha * (rival ? P.dustRival : 1);
     this.sparkle = rival ? 0.4 : 1;
     this.particles = new Particles({ max: Math.max(64, Math.round(P.dustMax * density)), drag: P.dustDrag, gravity: P.dustGravity, near: rival ? [6.5, 15] : [4.5, 9.5] });
     this.bits = new Particles({ max: Math.max(40, Math.round(P.bitsMax * density)), drag: 0.5, gravity: -9.8 });

@@ -9,6 +9,8 @@ export interface LightUniforms {
   uAmb: { value: THREE.Vector3[] };
   /** Times the sky, plus a flash of lightning, times the sun (tunnels), times what shiny ground mirrors. */
   uAmbK: { value: THREE.Vector4 };
+  /** Textures are read this many sizes finer than one picture alone would need: the next ones fill in the rest (real/post.ts). */
+  uFine: { value: number };
   /** Counts pictures: the grain of soft shadows is another one in each, and they add up to smooth ones. */
   uTurn: { value: number };
   /** Your headlights: where they are and how strong, which way they shine. */
@@ -19,6 +21,7 @@ export interface LightUniforms {
 export const lightUniforms = (): LightUniforms => ({
   uAmb: { value: Array.from({ length: 9 }, () => new THREE.Vector3()) },
   uAmbK: { value: new THREE.Vector4(1, 0, 1, 1) },
+  uFine: { value: 0 },
   uTurn: { value: 0 },
   uHead: { value: new THREE.Vector4() },
   uHeadTo: { value: new THREE.Vector3(1, 0, 0) },
@@ -108,9 +111,12 @@ export const SHINE = /* glsl */ `
     reflectedLight.indirectSpecular = sky * e * uAmbK.w * (1.0 - 0.6 * rTree.x);
   }`;
 
+/** Every look at a texture, the engine's own too, as fine as `uFine` says; `texel()`: how wide one point of the finished picture is. */
+const FINE = '#define FINE\nuniform float uFine;\n#undef texture2D\n#define texture2D(s, u) texture(s, u, uFine)\n#define texel(x) (fwidth(x) * exp2(uFine))\n';
+
 /** Takes the engine's own light out of a shader: what is left to compile is a third as long. */
 export function bare(fragmentShader: string): string {
-  return fragmentShader
+  return (FINE + fragmentShader)
     .replace('#include <envmap_physical_pars_fragment>', '')
     .replace('#include <lights_physical_pars_fragment>', '')
     .replace('#include <clearcoat_normal_fragment_begin>', '')

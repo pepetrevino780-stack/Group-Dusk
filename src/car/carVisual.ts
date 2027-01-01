@@ -49,6 +49,8 @@ export class CarVisual {
   private readonly motionIn: MotionInput = { fwd: 0, up: 0, right: 0, yawRate: 0, wheelX: 1.3, contact: [], surface: [], offroad: [] };
   /** Kinematic poses: distance rolled so far, for the wheel spin. */
   private rolled = 0;
+  private level = 0;
+  private small: [THREE.Object3D[], THREE.Object3D[]] | null = null;
 
   /** merged: rivals (panels never come off), see mergeStaticCar. */
   constructor(carId: CarId, look: CarLook, merged = false) {
@@ -95,6 +97,24 @@ export class CarVisual {
     this.shade = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }));
     this.shade.castShadow = true;
     this.built.sprung.add(this.shade);
+  }
+
+  /** Far away (m) nobody sees brakes behind the rims, and later no stickers: fewer things to draw. */
+  detail(distance: number): void {
+    const F = CONFIG.carModel.farM;
+    const level = distance > F[1] ? 2 : distance > F[0] ? 1 : 0;
+    if (level === this.level) return;
+    this.level = level;
+    this.small ??= (() => {
+      const s: [THREE.Object3D[], THREE.Object3D[]] = [[], []];
+      this.root.traverse((o) => {
+        if (o.name === 'disc' || o.name === 'caliper') s[0].push(o);
+        else if (o.name === 'decor') s[1].push(o);
+      });
+      return s;
+    })();
+    for (const o of this.small[0]) o.visible = level < 1;
+    for (const o of this.small[1]) o.visible = level < 2;
   }
 
   node(name: CarNodeName): THREE.Object3D {
