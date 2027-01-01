@@ -1440,7 +1440,7 @@ export class App {
     rc.camera.updateMatrixWorld();
     rc.sky.mesh.position.copy(rc.camera.position);
     const dt = this.worldDt;
-    this.stage?.visual.update(dt, rc.camera);
+    this.stage?.visual.update(dt, rc.camera, s?.vehicle.currPos);
     this.worldDt = 0;
     const weather = s?.weather ?? this.home?.weather;
     if (rc.real && weather) {

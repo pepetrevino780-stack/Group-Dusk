@@ -198,7 +198,7 @@ export class RealLook {
         sides.add(m);
         delete m.userData['real'];
         realMaterial(m as THREE.MeshStandardMaterial, u, kind, m.userData['track'] as Track | undefined);
-      } else if (m instanceof THREE.MeshStandardMaterial && !m.transparent && !m.userData['real']) realMaterial(m, u, m.emissiveMap ? 'sign' : 'thing');
+      } else if (m instanceof THREE.MeshStandardMaterial && !m.transparent && !m.userData['real']) realMaterial(m, u, m.userData['cloth'] ? 'cloth' : m.emissiveMap ? 'sign' : 'thing');
       else if (m instanceof THREE.MeshBasicMaterial && m.vertexColors && !m.userData['real']) {
         // Lamps, windows, their beams: things that only shine
         m.userData['real'] = 'lamp';

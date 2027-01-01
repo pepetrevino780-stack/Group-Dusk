@@ -1117,6 +1117,36 @@ export const CONFIG = {
     sway: 0.011,
   },
   /** Rally dressing past the track limit (stage/events.ts); metres beyond the road edge. */
+  /** The people who watch (stage/crowd.ts). */
+  crowd: {
+    size: [0.94, 1.06],
+    kids: 0.08, // share of children
+    /** What they do when a car comes; the rest stands and talks. */
+    acts: { cheer: 0.3, clap: 0.2, film: 0.16, wave: 0.14, flag: 0.08, fold: 0.07 },
+    nearM: 32, // full model up to here
+    farM: 330, // no people beyond
+    cheerM: 45, // heard from here
+    wakeM: [16, 75], // fully awake, and where they begin to look up
+    zone: { frontM: 16.2, rows: 3, rowM: 0.95, apartM: 0.78, fill: 0.8, lenM: [11, 21], least: 8, backM: 0.75, barrierM: 2.2 },
+    /** Most fan zones per map besides start and finish. */
+    zones: { forest: 6, desert: 5, snow: 5, city: 6, coast: 5, volcano: 3, savanna: 5, tunnel: 2 },
+    vest: 0xf07818,
+    skins: [0xe8b896, 0xf2cdb0, 0xc68a5e, 0x9a6440, 0x6a4028, 0x4e3020],
+    hairs: [0x2a1c16, 0x4a3020, 0x7a5230, 0xb08a50, 0x1a1618, 0x8a8684],
+    legs: [0x2e3a52, 0x3a4660, 0x2a2a30, 0x5a5448, 0x4a4038, 0x6e6654],
+    accents: [0x9a342a, 0xc09038, 0x2f5580, 0xd8d0bc, 0x2e5f48, 0xb0582c, 0x2a2c34, 0x5c5c64, 0x7a6a50],
+    /** Coats, share of each hat (the rest: none), share in short sleeves. */
+    wear: {
+      forest: { coats: [0x4a6a4a, 0xa8402e, 0x2f5a7a, 0xc89038, 0x6a5a4a, 0x38404e, 0xd8d0c0, 0x7a3a52], hats: { cap: 0.3, beanie: 0.2 }, bare: 0.15 },
+      desert: { coats: [0xe8dcc0, 0xc86a3a, 0x4a7a8a, 0xd8b060, 0xf0ece0, 0x8a4a3a, 0x6a7a5a], hats: { cap: 0.35, sun: 0.35 }, bare: 0.7 },
+      snow: { coats: [0xc8382e, 0x2a5a9a, 0xe8a028, 0x2a3a4a, 0x3a8a7a, 0xe8e4da, 0x6a3a7a, 0xd8602a], hats: { beanie: 0.72, hood: 0.15 }, bare: 0 },
+      city: { coats: [0x2e3440, 0x4a5a74, 0xb83e34, 0xd8d4cc, 0x8a6a4a, 0x3a6a6a, 0xc8943a, 0x6a4a6a], hats: { cap: 0.25, beanie: 0.15 }, bare: 0.2 },
+      tunnel: { coats: [0x3a4a5a, 0x6a5a4a, 0xa8522e, 0x4a5a4a, 0x8a8478, 0x2e3440], hats: { helmet: 0.85 }, bare: 0.1 },
+      coast: { coats: [0xf0ece0, 0x3a8a9a, 0xe8785a, 0xe8c050, 0x4a6a9a, 0xd8e0e0, 0xc84a5a], hats: { cap: 0.3, sun: 0.3 }, bare: 0.75 },
+      volcano: { coats: [0x3a3a42, 0xa83a2a, 0x5a5a66, 0xd88a2a, 0x2e4a5a, 0xc8c0b4], hats: { cap: 0.2, helmet: 0.4 }, bare: 0.1 },
+      savanna: { coats: [0xe0cfa0, 0xb85a34, 0x6a7a4a, 0xf0e8d4, 0x3a6a7a, 0xd8a040], hats: { cap: 0.3, sun: 0.45 }, bare: 0.7 },
+    },
+  },
   events: { gantryM: 17, standM: 21.5, standLen: 15, flagsM: 17.6, railM: 16.9, fenceM: 18, wireM: 23, wireEveryM: 34, gapM: 95 },
   barriers: {
     // Straw bales (soft-looking barrier): boxes stacked along the road edge.
@@ -1589,8 +1619,6 @@ export const CONFIG = {
   roadside: {
     posts: { everyM: 18, edgeM: 0.75, heightM: 0.95, hitM: 1.15, binSamples: 10, fallS: 0.75, slideM: 5, hopM: 1.3 },
     tufts: { chance: 0.62, nearM: 0.5, farM: 5, scale: [0.6, 1.35] },
-    people: { group: [7, 13], nearM: 5, farM: 9.5, spreadSamples: 11, gapM: 45, maxSeverity: 2, cheerM: 45 },
-    coats: [0xe8604c, 0x2de2e6, 0xffd166, 0xf7f3ea, 0x6a4bd8, 0xff5a8a, 0x3f7d4e, 0xff9a2e],
     look: {
       forest: { tuftA: 0x6a7a3a, tuftB: 0xc58a4a },
       desert: { tuftA: 0xb06a50, tuftB: 0xe0a070 },

@@ -1412,7 +1412,7 @@ export class RaceSession {
     this.carFx.update(dt * scale, v, this.visual.built.sprung, this.visual.built.exhaust);
     this.driftFx.update(dt * scale, v, this.drift);
     this.rivalFx.update(dt * scale, this.opponents, v.currPos);
-    this.stage.visual.roadside.update(dt * scale, v.currPos);
+    this.stage.visual.roadside.update(dt * scale);
     this.stage.visual.gates.update(dt * scale, this.race.tracker.next, this.race.phase !== 'countdown', this.finished);
     this.ambience2?.update(dt * scale, this.deps.rc.camera.position);
     if (this.line) {
@@ -1562,7 +1562,7 @@ export class RaceSession {
   private ambience(): void {
     if (!this.carSound) return;
     const p = this.vehicle.currPos;
-    const crowd = Math.max(0, 1 - this.stage.visual.roadside.crowdDistance(p.x, p.z) / CONFIG.roadside.people.cheerM);
+    const crowd = Math.max(0, 1 - this.stage.visual.crowd.distance(p.x, p.z) / CONFIG.crowd.cheerM);
     let near: Opponent | null = null;
     let best = Infinity;
     for (const o of this.opponents) {

@@ -11,7 +11,7 @@ import { realNoise, realSlopes, SLOPE_GAIN } from './noise';
 const R = CONFIG.real;
 
 /** Snow: land, road, ice, cleared, rock. Everywhere else: soil, track, tar, stone. Both: sign, thing. */
-export type Surface = 'land' | 'road' | 'ice' | 'cleared' | 'rock' | 'soil' | 'track' | 'tar' | 'stone' | 'sign' | 'thing';
+export type Surface = 'land' | 'road' | 'ice' | 'cleared' | 'rock' | 'soil' | 'track' | 'tar' | 'stone' | 'sign' | 'thing' | 'cloth';
 
 export interface RealUniforms extends LightUniforms {
   uNoise: { value: THREE.Texture };
@@ -332,6 +332,12 @@ const SURFACE: Readonly<Record<Surface, string>> = {
     rN = rBase;
     roughnessFactor = 0.7;
   }`,
+  // People: dull clothes in their own colours
+  cloth: /* glsl */ `
+  {
+    rN = rBase;
+    roughnessFactor = 0.88;
+  }`,
   // Banners, huts: their own colour, a little uneven, with snow or dust where it can lie
   thing: /* glsl */ `
   {
@@ -358,7 +364,7 @@ ${SHINY.has(kind) ? SHINE : ''}
   float nl = rNL;
   float into = smoothstep(-0.55, 0.45, nl) - max(0.0, nl) * 0.55;
   float against = pow(clamp(dot(-V, uSunW) * 0.5 + 0.5, 0.0, 1.0), 5.0);
-  float white = ${kind === 'sign' || kind === 'soil' || kind === 'track' || kind === 'tar' || kind === 'stone' ? '0.0' : kind === 'thing' || kind === 'rock' ? 'uLie.y * smoothstep(0.55, 0.8, min(diffuseColor.r, min(diffuseColor.g, diffuseColor.b)))' : '(1.0 - rIce)'};
+  float white = ${kind === 'sign' || kind === 'cloth' || kind === 'soil' || kind === 'track' || kind === 'tar' || kind === 'stone' ? '0.0' : kind === 'thing' || kind === 'rock' ? 'uLie.y * smoothstep(0.55, 0.8, min(diffuseColor.r, min(diffuseColor.g, diffuseColor.b)))' : '(1.0 - rIce)'};
   reflectedLight.indirectDiffuse *= 1.0 - 0.62 * rTree.x;
   reflectedLight.directDiffuse += uAmbK.z * uSunC * vec3(1.0, 0.72, 0.52) * into * (0.25 + 1.1 * against) * white * (0.18 + 0.82 * rSun) * ${R.snow.glow.toFixed(2)};
   // Single crystals that catch the sun

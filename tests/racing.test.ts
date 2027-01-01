@@ -137,8 +137,7 @@ describe('start grid and roadside', () => {
       for (let i = 0; i < 8; i++) for (let k = 0; k < i; k++) expect(Math.hypot(g[i]!.pos.x - g[k]!.pos.x, g[i]!.pos.z - g[k]!.pos.z)).toBeGreaterThan(2.4);
       const r = buildRoadside(st);
       expect(r.posts.count).toBeGreaterThan(40);
-      expect(r.people.count).toBeGreaterThan(10);
-      for (const set of [r.posts, r.tufts, r.people]) {
+      for (const set of [r.posts, r.tufts]) {
         for (let i = 0; i < set.count; i++) {
           st.index.nearest(set.pos[i * 3]!, set.pos[i * 3 + 2]!, 40, hit);
           expect(hit.dist - hit.width / 2).toBeGreaterThan(0.3);

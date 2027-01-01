@@ -172,7 +172,7 @@ export function placeLow(t: TerrainData, d: StageData, scenery: Scenery, blocked
     if (c < 1 || r < 1 || c >= t.ncols || r >= t.nrows) return;
     const e = t.edge[hIndex(t, r, c)] ?? 0;
     if (e < (hard.has(kind) ? limit + t.cell * 0.7 + scale : F.softFromM) + t.cell * 0.5) return;
-    if (blocked(x, z)) return;
+    if (blocked(x, z) || !clearOf(x, z, 0.65)) return;
     out.add(x, terrainHeightAt(t, x, z) - 0.06, z, scale, at(kind));
   };
   // Clumps along the road, thicker near it: that is what the camera sees

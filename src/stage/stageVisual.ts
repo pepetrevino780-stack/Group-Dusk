@@ -15,6 +15,7 @@ import { GateVisual } from './gateVisual';
 import { RoadsideVisual } from './roadsideVisual';
 import { ExtrasVisual } from './extrasVisual';
 import { AirVisual } from './airVisual';
+import { CrowdVisual } from './crowdVisual';
 import { EventsVisual } from './eventsVisual';
 import { FeaturesVisual } from './featuresVisual';
 import { buildSceneryVisual } from './sceneryVisual';
@@ -30,6 +31,8 @@ const L = CONFIG.stageLook;
 export interface StageVisual {
   group: THREE.Group;
   roadside: RoadsideVisual;
+  /** The people who watch. */
+  crowd: CrowdVisual;
   gates: GateVisual;
   extras: ExtrasVisual;
   features: FeaturesVisual;
@@ -38,7 +41,7 @@ export interface StageVisual {
   /** What the water mirrors and the light on it. */
   setSky(sky: THREE.Color, light: THREE.Color): void;
   /** Wind, water and which plants are near enough for their full shape; once per picture. */
-  update(dt: number, camera: THREE.Camera): void;
+  update(dt: number, camera: THREE.Camera, car?: THREE.Vector3): void;
   dispose(): void;
 }
 
@@ -166,7 +169,8 @@ export function buildStageVisual(scene: THREE.Scene, st: StagePhysics, treeDensi
   const towers = new TowersVisual(group, st.scenery.towers, Math.max(st.data.params.night ?? 0, 0.25), treeShadows);
   const cave = new CaveVisual(group, st);
   const air = new AirVisual(group, st);
-  const events = new EventsVisual(group, st.events, biome, d.params.def.seed, treeShadows, treeDensity > 0.6);
+  const events = new EventsVisual(group, st.events, biome, d.params.def.seed, treeShadows);
+  const crowd = new CrowdVisual(group, st.events.groups, treeShadows, treeDensity > 0.6, look !== null);
   const mtx = new THREE.Matrix4();
   const q = new THREE.Quaternion();
   const p = new THREE.Vector3();
@@ -208,6 +212,7 @@ export function buildStageVisual(scene: THREE.Scene, st: StagePhysics, treeDensi
   return {
     group,
     roadside,
+    crowd,
     gates,
     extras,
     features,
@@ -217,12 +222,13 @@ export function buildStageVisual(scene: THREE.Scene, st: StagePhysics, treeDensi
       features.setSky(sky, light);
       scenery.setSky(sky, light);
     },
-    update(dt, camera) {
+    update(dt, camera, car) {
       land.update(dt);
       scenery.update(dt);
       towers.update(dt);
       cave.update(dt);
       events.update(dt);
+      crowd.update(dt, camera, car ?? null);
       air.update(dt);
       flora.update(dt, camera);
     },
@@ -232,6 +238,7 @@ export function buildStageVisual(scene: THREE.Scene, st: StagePhysics, treeDensi
       towers.dispose();
       cave.dispose();
       events.dispose();
+      crowd.dispose();
       air.dispose();
       flora.dispose();
       features.dispose();

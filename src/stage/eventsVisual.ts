@@ -1,32 +1,21 @@
-// Draws events.ts: one mesh per stretch of road, the crowd in one instanced mesh that jumps in the shader.
+// Draws events.ts: one mesh per stretch of road. The people are drawn by crowdVisual.ts.
 import * as THREE from 'three';
 import { Rng } from '../core/rng';
 import type { Biome } from '../types';
 import { garage, marquee, parked } from './buildings';
-import type { Events, EventProp, Row } from './events';
+import { BENCH, type Events, type EventProp, type Row } from './events';
 import { Kit } from './kit';
 import { KitVisual } from './sceneryVisual';
 import { beam, box, cyl } from './shapes';
 
-const BRIGHT = [0xd8483a, 0x2f9a94, 0xffc040, 0x3a6ad0, 0xf0e8f0, 0xe8783a, 0x8a4ac0];
-const shirt = (rng: Rng): number => rng.pick([0xd8483a, 0x2f9a94, 0xffc040, 0x3a6ad0, 0xf0e8f0, 0xe8783a, 0x8a4ac0, 0x5a8a4a, 0x2a2c4a, 0xff8ab0]);
+const BRIGHT = [0xb8443a, 0x3a7f7c, 0xd8a848, 0x3f5f9c, 0xe4dcd8, 0xc86a3c, 0x6a4a8a];
 
-/** x, y, z, heading, size, colour, phase. */
-type Crowd = number[];
-
-function stand(k: Kit, crowd: Crowd, p: EventProp, roof: boolean): void {
+function stand(k: Kit, p: EventProp, roof: boolean): void {
   const l = p.size;
-  const rowsN = 5;
   const c = BRIGHT[Math.floor(p.tint * BRIGHT.length)] ?? 0xd8483a;
-  for (let r = 0; r < rowsN; r++) {
-    const [y, z] = [0.75 + r * 0.55, 1.9 - r * 0.95];
+  for (let r = 0; r < BENCH.rows; r++) {
+    const [y, z] = [BENCH.y(r), BENCH.z(r)];
     k.box(0x8a86a0, l, 0.12, 0.9, 0, y - 0.3, z).box(r % 2 ? c : 0xf0ecf4, l, 0.1, 0.36, 0, y, z - 0.18);
-    for (let q = 0; q < Math.floor(l / 0.72); q++) {
-      if (!k.rng.chance(0.78)) continue;
-      const x = (q + 0.5) * 0.72 - l / 2 + k.rng.signed() * 0.08;
-      const [cs, sn] = [Math.cos(p.yaw), Math.sin(p.yaw)];
-      crowd.push(p.x + x * cs + (z - 0.1) * sn, p.y + y - 0.28, p.z - x * sn + (z - 0.1) * cs, p.yaw, k.rng.range(0.9, 1.08), shirt(k.rng), k.rng.float());
-    }
   }
   const n = Math.max(2, Math.round(l / 3));
   for (let q = 0; q <= n; q++) {
@@ -65,36 +54,25 @@ function gantry(k: Kit, p: EventProp): void {
   for (const s of [-1, 1]) for (let q = 0; q < 3; q++) k.box([c, 0xf4f0f6, 0xd8483a][q] ?? c, 1.5, 3.1, 0.06, s * (w / 2 - 2.4 - q * 1.7), h - 1.6, 0.55);
 }
 
-function person(): THREE.BufferGeometry {
-  // Arms up, feet at 0; body white (tinted), head and legs baked
-  const parts: Array<[THREE.BufferGeometry, number]> = [
-    [box(0.4, 0.62, 0.26, 0, 1.02, 0), 0xffffff],
-    [box(0.15, 0.72, 0.2, -0.1, 0.36, 0), 0x3a3648],
-    [box(0.15, 0.72, 0.2, 0.1, 0.36, 0), 0x3a3648],
-    [box(0.24, 0.27, 0.24, 0, 1.5, 0), 0xe0a080],
-    [box(0.26, 0.1, 0.26, 0, 1.66, 0), 0x4a3040],
-    [box(0.11, 0.55, 0.11, -0.3, 1.5, 0).rotateZ(0), 0xffffff],
-    [box(0.11, 0.55, 0.11, 0.3, 1.5, 0), 0xffffff],
-  ];
-  const pos: number[] = [];
-  const col: number[] = [];
-  const c = new THREE.Color();
-  for (const [g, hex] of parts) {
-    const n = g.toNonIndexed();
-    const p = n.getAttribute('position');
-    c.setHex(hex);
-    for (let i = 0; i < p.count; i++) {
-      pos.push(p.getX(i), p.getY(i), p.getZ(i));
-      col.push(c.r, c.g, c.b);
-    }
-    g.dispose();
-    n.dispose();
+/** One steel crowd barrier from a to b; now and then with a cloth over it. */
+function barrier(k: Kit, a: readonly [number, number, number], b: readonly [number, number, number], i: number): void {
+  const steel = 0x9a9ca6;
+  const at = (u: number, y: number): [number, number, number] => [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u + y, a[2] + (b[2] - a[2]) * u];
+  const bar = (p: [number, number, number], q: [number, number, number], w: number): void => void k.add(steel, beam(...p, ...q, w));
+  const [u0, u1] = [0.03, 0.97];
+  for (const y of [0.2, 1.08]) bar(at(u0, y), at(u1, y), 0.045);
+  for (const u of [u0, u1]) bar(at(u, 0.02), at(u, 1.08), 0.045);
+  const l = Math.hypot(b[0] - a[0], b[2] - a[2]) || 1;
+  const [nx, nz] = [-(b[2] - a[2]) / l, (b[0] - a[0]) / l];
+  for (const u of [0.15, 0.85]) {
+    const p = at(u, 0.03);
+    k.add(steel, beam(p[0] - nx * 0.32, p[1], p[2] - nz * 0.32, p[0] + nx * 0.32, p[1], p[2] + nz * 0.32, 0.05));
   }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-  g.computeVertexNormals();
-  return g;
+  if (i % 3 === 1) {
+    const [p, q] = [at(0.05, 0), at(0.95, 0)];
+    const g = new THREE.BoxGeometry(l * 0.9, 0.74, 0.03).rotateY(-Math.atan2(b[2] - a[2], b[0] - a[0])).translate((p[0] + q[0]) / 2, (p[1] + q[1]) / 2 + 0.66, (p[2] + q[2]) / 2);
+    k.add(BRIGHT[(i * 5 + Math.round(a[0])) % BRIGHT.length] ?? 0xd8483a, g);
+  } else for (let n = 1; n < 7; n++) bar(at(u0 + ((u1 - u0) * n) / 7, 0.2), at(u0 + ((u1 - u0) * n) / 7, 1.08), 0.022);
 }
 
 function row(k: Kit, r: Row): void {
@@ -102,6 +80,10 @@ function row(k: Kit, r: Row): void {
   for (let i = 0; i < P.length; i++) {
     const a = P[i] ?? [0, 0, 0];
     const b = P[i + 1];
+    if (r.kind === 'pen') {
+      if (b) barrier(k, a, b, i);
+      continue;
+    }
     if (r.kind === 'wood') {
       k.box(0x8a5e42, 0.16, 1.7, 0.16, a[0], a[1] + 0.5, a[2]);
       if (b) for (const y of [0.55, 1.05]) k.add(y > 1 ? 0xa87a54 : 0x9a6a48, beam(a[0], a[1] + y, a[2], b[0], b[1] + y, b[2], 0.1));
@@ -146,13 +128,11 @@ function row(k: Kit, r: Row): void {
 
 export class EventsVisual {
   private readonly kits: KitVisual;
-  private readonly crowd: THREE.InstancedMesh | null = null;
-  private readonly time = { value: 0 };
   get glows(): number[] {
     return this.kits.glows;
   }
 
-  constructor(parent: THREE.Object3D, ev: Events, biome: Biome, seed: number, shadows: boolean, rich: boolean) {
+  constructor(parent: THREE.Object3D, ev: Events, biome: Biome, seed: number, shadows: boolean) {
     this.kits = new KitVisual('events', shadows);
     const chunks = new Map<string, Kit>();
     const of = (x: number, z: number): Kit => {
@@ -164,13 +144,12 @@ export class EventsVisual {
       }
       return k;
     };
-    const crowd: Crowd = [];
     for (const p of ev.props) {
       const k = of(p.x, p.z);
       const c = BRIGHT[Math.floor(p.tint * BRIGHT.length)] ?? 0xd8483a;
       k.at(p.x, p.y, p.z, p.yaw, () => {
         switch (p.kind) {
-          case 'stand': stand(k, crowd, p, p.size > 9); break;
+          case 'stand': stand(k, p, p.size > 9); break;
           case 'gantry': gantry(k, p); break;
           case 'tent': marquee(k, 4, 4, c, 0xf4f0f6); k.box(0x9a6a48, 2.6, 0.9, 0.7, 0, 0.45, 1).glow(0, 2, 0, 2.4, 0xffc070, 0.5).shine(0xffe0a0, box(0.3, 0.3, 0.3, 0, 2.3, 0)); break;
           case 'van': p.tint > 0.8 ? garage(k, 7, 5, 0x8a86a0, 'TYRES') : parked(k, c, p.tint > 0.35); break;
@@ -188,11 +167,6 @@ export class EventsVisual {
             for (let q = 0; q < 5; q++) k.add(q % 4 === 3 ? 0xf4f0f6 : c, box(0.85 - (q === 4 ? 0.35 : 0) - (q === 0 ? 0.25 : 0), 0.62, 0.04, 0.44 - (q === 4 ? 0.16 : 0), 0, 0).rotateY(w + q * 0.05).translate(0, 1.4 + q * 0.62, 0));
             break;
           }
-          case 'fans':
-            for (let q = 0; q < p.size; q++) crowd.push(p.x + k.rng.signed() * 2.2, 0, p.z + k.rng.signed() * 1.1, p.yaw + k.rng.signed() * 0.4, k.rng.range(0.9, 1.1), shirt(k.rng), k.rng.float() * 0.5 + 0.5);
-            // On the ground: the height of the group's middle does (they stand on flat bits)
-            for (let q = crowd.length - p.size * 7; q < crowd.length; q += 7) crowd[q + 1] = p.y;
-            break;
         }
       });
     }
@@ -206,48 +180,13 @@ export class EventsVisual {
     for (const [key, k] of chunks) this.kits.put(k, biome, `events_${key}`);
     this.kits.finish();
     parent.add(this.kits.group);
-    const n = Math.floor((crowd.length / 7) * (rich ? 1 : 0.5));
-    if (n) {
-      const mat = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.9 });
-      const time = this.time;
-      mat.onBeforeCompile = (s) => {
-        s.uniforms['uTime'] = time;
-        s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float uTime;').replace('#include <begin_vertex>', `#include <begin_vertex>
-          float ph = fract(instanceMatrix[3].x * 3.17 + instanceMatrix[3].z * 1.73);
-          float jump = max(0.0, sin(uTime * (5.0 + 2.0 * ph) + ph * 40.0)) * step(0.45, ph);
-          transformed.y += 0.22 * jump;
-          if (position.y > 1.24 && abs(position.x) > 0.2) { transformed.x += sign(position.x) * 0.12 * sin(uTime * 6.0 + ph * 20.0); transformed.y -= 0.5 * step(ph, 0.4); }`);
-      };
-      mat.customProgramCacheKey = () => 'crowd';
-      const im = new THREE.InstancedMesh(person(), mat, n);
-      const m4 = new THREE.Matrix4();
-      const q = new THREE.Quaternion();
-      const up = new THREE.Vector3(0, 1, 0);
-      const c = new THREE.Color();
-      for (let i = 0; i < n; i++) {
-        const v = crowd.slice(i * 7 * (rich ? 1 : 2), i * 7 * (rich ? 1 : 2) + 7);
-        const z = v[4] ?? 1;
-        im.setMatrixAt(i, m4.compose(new THREE.Vector3(v[0] ?? 0, v[1] ?? 0, v[2] ?? 0), q.setFromAxisAngle(up, v[3] ?? 0), new THREE.Vector3(z, z, z)));
-        im.setColorAt(i, c.setHex(v[5] ?? 0xffffff));
-      }
-      im.computeBoundingSphere();
-      im.name = 'crowd';
-      this.kits.group.add(im);
-      this.crowd = im;
-    }
   }
 
   update(dt: number): void {
-    this.time.value += dt;
     this.kits.update(dt);
   }
 
   dispose(): void {
-    if (this.crowd) {
-      this.crowd.geometry.dispose();
-      (this.crowd.material as THREE.Material).dispose();
-      this.crowd.dispose();
-    }
     this.kits.dispose();
   }
 }

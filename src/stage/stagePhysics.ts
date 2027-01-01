@@ -75,9 +75,15 @@ export function generateStageGeometry(params: StageParams): Omit<StagePhysics, '
   const features = buildFeatures(data, index, terrain);
   const egg = eggSpot(params.def.id, sides);
   const scenery = buildScenery(terrain, data, index, sides, land, features, egg ? [egg] : []);
-  const events = placeEvents({ data, terrain, features, scenery });
+  const events = placeEvents({ data, terrain, features, scenery, index, sides });
   // Trees make room for stands, tents and flags
-  for (const e of events.props) if (e.kind !== 'gantry') scenery.clear.push({ x: e.x, z: e.z, r: e.kind === 'stand' ? e.size / 2 + 5 : e.kind === 'fans' || e.kind === 'feather' ? 3 : 6, soft: e.kind === 'fans' || e.kind === 'feather' });
+  for (const e of events.props) if (e.kind !== 'gantry') scenery.clear.push({ x: e.x, z: e.z, r: e.kind === 'stand' ? e.size / 2 + 5 : e.kind === 'feather' ? 3 : 6, soft: e.kind === 'feather' });
+  // ... and do not stand in the way of those who watch
+  for (const g of events.groups) {
+    const yaw = g.people[0]?.yaw ?? 0;
+    scenery.clear.push({ x: g.x, z: g.z, r: g.r + 1.5, soft: false });
+    for (const ahead of [7, 12]) scenery.clear.push({ x: g.x + Math.sin(yaw) * ahead, z: g.z + Math.cos(yaw) * ahead, r: Math.max(4, g.r * 0.8), soft: true });
+  }
   const road = buildRoadChunks(data);
   const trees = scatterTrees(data, index, terrain, seed, sides, features, scenery);
   const hit = makeRoadHit();
