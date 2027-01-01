@@ -585,6 +585,7 @@ export class WeatherFx {
       head.position.set(me.x + me.fx * 1.6, me.y + 0.9, me.z + me.fz * 1.6);
       head.target.position.set(me.x + me.fx * 26, me.y - 1.1 + me.slope * 26, me.z + me.fz * 26);
       head.target.updateMatrixWorld();
+      this.rc.real?.headlights(me.visible ? Math.max(0, power - 0.1) : 0, head.position.x, head.position.y, head.position.z, head.target.position);
     }
     const b = this.beams;
     cars.forEach((c, i) => {

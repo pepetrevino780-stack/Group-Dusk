@@ -5,7 +5,9 @@ import * as THREE from 'three';
 import type { LineSource } from '../stage/raceLine';
 import { Bloom } from '../render/post';
 import { HeatHaze } from '../render/heatHaze';
-import { AutoQuality, realLadder } from '../render/autoQuality';
+import { AutoQuality } from '../render/autoQuality';
+import { GpuClock } from '../render/gpuClock';
+import { Pace } from '../render/pace';
 import { keepPrograms } from '../render/programs';
 import { SpeedBlur } from '../render/speedBlur';
 import { CONFIG } from '../config';
@@ -175,7 +177,9 @@ export class App {
   private autodrive: AutoDriver | null = null;
   private auto: AutoQuality | null = null;
   /** The same for maps in the realistic look. */
-  private autoReal: AutoQuality | null = null;
+  private pace: Pace | null = null;
+  private clock: GpuClock | null = null;
+  private answers = 0;
   private readonly autoInput = { steer: 0, throttle: 0, brake: 0, handbrake: false, resetPressed: false, cameraPressed: false };
   private readonly kin = { x: 0, z: 0, fx: 1, fz: 0, speed: 0, slip: 0 };
   private readonly walletEls = new Set<HTMLElement>();
@@ -273,8 +277,10 @@ export class App {
     root.classList.toggle('cb', s.colorBlind);
     root.style.setProperty('--ui-scale', String(s.textSize / 100));
     this.tuneQuality();
-    if (this.rc.real) this.takeRealLevel();
-    else this.rc.setQuality(s.quality, s.pixels);
+    if (this.rc.real) {
+      if (this.pace && this.pace.free !== s.autoQuality) this.pace = this.newPace();
+      this.takeRealLevel();
+    } else this.rc.setQuality(s.quality, s.pixels);
   }
 
   /** The preset this device starts on. */
@@ -308,13 +314,23 @@ export class App {
   /** Every picture: is the race smooth enough? Only what the player drives counts. */
   private watchQuality(dt: number): void {
     const s = this.session;
-    const auto = this.rc.real ? this.autoReal : this.auto;
-    if (!auto) return;
-    if (!s || !s.race.running || s.finished || this.loop.paused || this.intro || this.podium || this.replay || this.photoOrbit) auto.rest();
-    else if (auto.note(dt)) {
-      if (this.rc.real) this.takeRealLevel();
-      else this.takeLevel();
+    const idle = !s || !s.race.running || s.finished || this.loop.paused || this.intro !== null || this.podium !== null || this.replay !== null || this.photoOrbit !== null;
+    if (this.rc.real) {
+      const [p, c] = [this.pace, this.clock];
+      if (!p) return;
+      if (idle) return p.rest();
+      const answer = c && c.answers !== this.answers ? c.ms : null;
+      if (c) this.answers = c.answers;
+      if (p.note(dt, answer)) this.takeRealLevel();
+      if (p.tooSlow && this.settings.autoQuality && this.settings.realLook) {
+        this.settings.realLook = false; // from the next race on
+        this.save.save();
+      }
+      return;
     }
+    if (!this.auto) return;
+    if (idle) this.auto.rest();
+    else if (this.auto.note(dt)) this.takeLevel();
   }
 
   /** Auto-accelerate: the setting, and always during the tutorial on mobile (section 20). */
@@ -678,25 +694,29 @@ export class App {
     const post = rc.real?.post;
     rc.real?.dispose(!on);
     rc.real = on ? new RealLook(rc.renderer, rc.scene, p, post) : null;
-    this.autoReal = on && this.settings.autoQuality ? new AutoQuality('high', window.devicePixelRatio || 1, this.settings.lookPixels || CONFIG.real.startPixels, realLadder(window.devicePixelRatio || 1)) : null;
+    this.pace = on ? this.newPace() : null;
+    this.clock ??= new GpuClock(rc.renderer.getContext());
+    if (rc.real) rc.real.post.clock = this.clock;
     if (on) this.takeRealLevel();
     else rc.setQuality(this.settings.quality, this.settings.pixels);
   }
 
-  /** This look costs more than the others and has steps of its own; the level of the low-poly maps stays what it was. */
+  /** HIGH starts with every point the screen has and gives up fewer of them than AUTO. */
+  private newPace(): Pace {
+    const s = this.settings;
+    return new Pace(window.devicePixelRatio || 1, s.autoQuality ? s.paceStep : CONFIG.real.pace.out, s.autoQuality ? 0 : CONFIG.real.pace.highLeast);
+  }
+
+  /** The step this look runs at (render/pace.ts); the level of the low-poly maps stays what it was. */
   private takeRealLevel(): void {
     const rc = this.rc;
-    if (!rc.real) return;
     const s = this.settings;
-    const l = this.autoReal?.level ?? { quality: 'high', pixels: CONFIG.real.pixels[0] };
-    rc.real.post.fine = !this.autoReal && s.quality === 'high';
-    if (this.autoReal && l.quality === 'high') s.lookPixels = l.pixels;
-    rc.real.post.lite = s.quality === 'low' || l.quality === 'low' || l.pixels <= CONFIG.real.litePixels;
-    rc.setQuality(s.quality, s.quality === 'low' ? s.pixels : l.pixels);
-    if (l.quality === 'high') return;
-    // Too much for this device: low-poly from the next race on (the setting shows it)
-    s.realLook = false;
-    this.save.save();
+    const l = this.pace?.level;
+    if (!rc.real || !l) return;
+    if (s.autoQuality) s.paceStep = l.pixels;
+    rc.real.post.lite = s.quality === 'low' || (s.autoQuality && l.lite);
+    rc.real.post.scale = l.scale;
+    rc.setQuality(s.quality, l.out);
   }
 
   // ---------------------------------------------------------------- the picture behind the menus
@@ -768,7 +788,8 @@ export class App {
   async drive(plan: DrivePlan): Promise<void> {
     if (this.intro) return; // already on the way
     if (this.rc.real) {
-      if (this.autoReal?.climb()) this.takeRealLevel();
+      this.pace?.begin();
+      this.takeRealLevel();
     } else if (this.auto?.climb()) this.takeLevel();
     this.disposeSession();
     this.homeRun++; // a map still being built for the menu is not needed any more

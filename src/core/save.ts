@@ -183,7 +183,7 @@ function migrateSettings(x: unknown, isMobile: boolean, lowEnd: boolean): Settin
     autoQuality: bool(o.autoQuality, d.autoQuality),
     pixels: num(o.pixels, d.pixels, 0, 2),
     realLook: bool(o.realLook, d.realLook),
-    lookPixels: num(o.lookPixels, d.lookPixels, 0, 2),
+    paceStep: num(o.paceStep, d.paceStep, 0, 2),
     units: oneOf(o.units, ['kmh', 'mph'] as const, d.units),
     reduceMotion: bool(o.reduceMotion, d.reduceMotion),
     rivals: bool(o.rivals, d.rivals),

@@ -6,6 +6,7 @@ import { mulberry32 } from '../core/rng';
 import { fbm2, smoothstep, valueNoise2 } from '../core/noise';
 import type { Skyline } from '../render/backdrop';
 import { AIR, airColor, calm, airUniforms, meanLight, type Air, type Land } from './air';
+import { skyTerms } from './light';
 import { realNoise } from './noise';
 
 /** How much of its colour the sky keeps as light. */
@@ -316,6 +317,8 @@ export class RealSky {
   private readonly uniforms: Record<string, THREE.IUniform>;
   private env: THREE.WebGLRenderTarget | null = null;
   private readonly dust = new THREE.Color();
+  /** The land as it looks from above, lit. */
+  private readonly ground = new THREE.Color();
 
   constructor(land: Land, air: Air) {
     this.land = land;
@@ -354,7 +357,8 @@ export class RealSky {
     layer(new THREE.SphereGeometry(600, 48, 24), skyVert, skyFrag, THREE.BackSide);
     layer(horizonRing(seed, H), hillVert, hillFrag, THREE.DoubleSide);
     if (H.kind === 'city') layer(townRing(seed), townVert, townFrag, THREE.DoubleSide);
-    const ground = new THREE.Color(this.land.bounce).multiplyScalar(0.25 + 0.12 * Math.max(this.air.sun.r, this.air.sun.g));
+    this.ground.setHex(this.land.bounce).multiplyScalar(0.25 + 0.12 * Math.max(this.air.sun.r, this.air.sun.g));
+    const ground = this.ground;
     this.power = this.air.ambient / Math.max(0.004, meanLight(this.air, this.sunDir, ground));
     const c = new THREE.Color();
     for (const y of [0.2, 0.5, 0.9]) for (let k = 0; k < 6; k++) {
@@ -370,6 +374,11 @@ export class RealSky {
   toward(out: THREE.Color, look: THREE.Vector3): THREE.Color {
     const l = Math.hypot(look.x, look.z) || 1;
     return airColor(out, this.air, { x: look.x / l, y: 0.03, z: look.z / l }, this.sunDir).multiplyScalar(0.92);
+  }
+
+  /** The light of all sides for the surfaces that have no environment map (light.ts). */
+  terms(out: THREE.Vector3[], plain: number): void {
+    skyTerms(out, this.air, this.sunDir, this.ground, LIGHT, this.power, plain);
   }
 
   /** What a wet road sees above it: straight up, half way, and low in front. */
@@ -398,7 +407,7 @@ export class RealSky {
   /** Sky, horizon and ground as light from all sides and as what paint and ice mirror. */
   light(renderer: THREE.WebGLRenderer): THREE.Texture {
     const scene = new THREE.Scene();
-    const ground = new THREE.Mesh(new THREE.CircleGeometry(900, 24).rotateX(-Math.PI / 2).translate(0, -30, 0), new THREE.MeshBasicMaterial({ color: new THREE.Color(this.land.bounce).multiplyScalar(0.25 + 0.12 * Math.max(this.air.sun.r, this.air.sun.g)), fog: false }));
+    const ground = new THREE.Mesh(new THREE.CircleGeometry(900, 24).rotateX(-Math.PI / 2).translate(0, -30, 0), new THREE.MeshBasicMaterial({ color: this.ground, fog: false }));
     const parent = this.group.parent;
     const disc = this.uniforms['uDisc'];
     const less = this.uniforms['uCalm'];

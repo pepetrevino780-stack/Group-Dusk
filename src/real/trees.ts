@@ -6,7 +6,8 @@ import * as THREE from 'three';
 import { mulberry32 } from '../core/rng';
 import type { PlantKind } from '../stage/flora';
 import { plantModel } from '../stage/plantModels';
-import { DULL, SHADE_HEAD, SHADE_LIGHTS, type RealUniforms } from './surface';
+import { bare, LIGHT_HEAD, LIT } from './light';
+import { SHADE_HEAD, type RealUniforms } from './surface';
 
 interface Fir {
   form: 'fir';
@@ -379,13 +380,14 @@ export function treeGeometry(kind: PlantKind): THREE.BufferGeometry {
   return t.form === 'fir' ? fir(t, rand) : t.form === 'palm' ? palm(t, rand) : crown(kind, t, rand);
 }
 
+/** The normal of a leaf in the world, then the light. */
+const LEAF_LIT = `vec3 rN = normalize((vec4(normal, 0.0) * viewMatrix).xyz);\n${LIT}`;
+
 /** Light through leaves and snow when the sun stands behind the tree. */
 const THROUGH = /* glsl */ `
-#include <lights_fragment_end>
 {
-  vec3 V = normalize(cameraPosition - vRW);
-  float against = pow(clamp(dot(-V, uSunW), 0.0, 1.0), 3.0);
-  reflectedLight.directDiffuse += uSunC * against * vFirEdge * (diffuseColor.rgb * vec3(1.2, 1.1, 0.5) + 0.012) * (0.35 + 0.65 * rSun) * 0.5;
+  float against = pow(clamp(dot(-rV, uSunW), 0.0, 1.0), 3.0);
+  reflectedLight.directDiffuse += uAmbK.z * uSunC * against * vFirEdge * (diffuseColor.rgb * vec3(1.2, 1.1, 0.5) + 0.012) * (0.35 + 0.65 * rSun) * 0.5;
   reflectedLight.indirectDiffuse *= 0.35 + 0.65 * vFirEdge;
 }`;
 
@@ -512,7 +514,7 @@ export class RealWoods {
         transformed.z += bend * 0.7 * cos(gust * 0.8);
         vFir = aFir; vFirEdge = aFir.x;`)
         .replace('#include <project_vertex>', '#include <project_vertex>\nvRW = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;');
-      s.fragmentShader = s.fragmentShader
+      s.fragmentShader = bare(s.fragmentShader)
         .replace('#include <common>', `#include <common>\nvarying vec2 vFir; varying float vFirEdge; varying vec3 vRW;\n${SHADE_HEAD}`)
         .replace('#include <map_fragment>', `
         vec4 tw = texture2D(map, vMapUv);
@@ -527,8 +529,8 @@ export class RealWoods {
         diffuseColor.rgb = mix(diffuseColor.rgb, uSnowTint, tw.r * vFir.y * (gl_FrontFacing ? 0.35 + 0.65 * clump : 0.12)); }` : ''}`)
         // Both sides of a card are lit as the outside of the tree
         .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nif (vFir.y > 0.5) normal *= faceDirection;')
-        .replace('#include <lights_fragment_begin>', SHADE_LIGHTS)
-        .replace('#include <lights_fragment_maps>', DULL)
+        .replace('#include <shadowmap_pars_fragment>', `#include <shadowmap_pars_fragment>\n${LIGHT_HEAD}`)
+        .replace('#include <lights_fragment_begin>', LEAF_LIT)
         .replace('#include <lights_fragment_end>', THROUGH);
     };
     m.customProgramCacheKey = () => `real-tree-${reach}-${sway}-${snowy}`;
@@ -586,7 +588,7 @@ export class RealWoods {
         // Every other tree is the picture turned round
         vFirUv = vec2(position.x * (fract(root.x * 0.37) < 0.5 ? 0.5 : -0.5) + 0.5, position.y); vFirEdge = 0.85; vWhich = aWhich;`)
         .replace('#include <project_vertex>', '#include <project_vertex>\nvRW = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;');
-      s.fragmentShader = s.fragmentShader
+      s.fragmentShader = bare(s.fragmentShader)
         .replace('#include <common>', `#include <common>\nvarying vec2 vFirUv; varying float vFirEdge; varying vec3 vRW; varying vec3 vRight; uniform sampler2D tFir; varying float vWhich;\n${SHADE_HEAD}`)
         .replace('#include <map_fragment>', `
         float cell = floor(vWhich + 0.5);
@@ -602,8 +604,8 @@ export class RealWoods {
         vec3 outward = normalize(vRight * nx + normalize(cross(vRight, vec3(0.0, 1.0, 0.0))) * -sqrt(max(0.05, 1.0 - nx * nx)) * 0.8 + vec3(0.0, 0.62, 0.0));
         vec3 normal = normalize((viewMatrix * vec4(outward, 0.0)).xyz);
         vec3 nonPerturbedNormal = normal;`)
-        .replace('#include <lights_fragment_begin>', SHADE_LIGHTS)
-        .replace('#include <lights_fragment_maps>', DULL)
+        .replace('#include <shadowmap_pars_fragment>', `#include <shadowmap_pars_fragment>\n${LIGHT_HEAD}`)
+        .replace('#include <lights_fragment_begin>', LEAF_LIT)
         .replace('#include <lights_fragment_end>', THROUGH);
     };
     m.customProgramCacheKey = () => `real-tree-far-${from}-${this.rows}`;

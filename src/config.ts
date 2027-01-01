@@ -1738,10 +1738,9 @@ export const CONFIG = {
   /** The realistic look (src/real/): one system for every map. What is above `lands` is the same everywhere; a land only says
    *  what is different there, and most of that follows from its palette (CONFIG.sky), its weather and its night. */
   real: {
-    /** QUALITY: AUTO: pixel ratios to go through; at `litePixels` and below without the dearest effects. After the last one the maps are drawn low-poly again. */
-    pixels: [1.5, 1.25, 1, 0.9],
-    litePixels: 0.9,
-    startPixels: 1.25, // AUTO begins here until it knows the device
+    /** QUALITY: AUTO (render/pace.ts): points of the scene per point of the page, from step to step while you drive; `out`: most points of the finished
+     *  picture; at `lite` and below without the dearest effects. Slower than `slowS` a picture on the last step: low-poly from the next race on. */
+    pace: { steps: [1.5, 1.25, 1.1, 1, 0.9, 0.8, 0.72, 0.64, 0.57, 0.5], start: 0.9, out: 1.5, highLeast: 0.72, lite: 0.57, settleS: 1, windowS: 1, againS: 25, trySmooth: 6, slowS: 1 / 36 },
     exposure: 1.04,
     hemi: 0.1, // a little plain light, so that nothing is ever black
     fog: { near: 60 },
@@ -1760,7 +1759,7 @@ export const CONFIG = {
     mirror: { reachM: 95, scale: 0.5 },
     /** Trees that only fill the picture: never nearer to a road than a car can get. */
     tree: { nearM: 72, withinM: [2.6, 6.5], edgeM: 17 },
-    post: { samples: 4, ao: 1.0, aoRadiusM: 1.1, shutter: 0.15, blurMax: 0.014, blurSteps: 5, rush: 0.012, sharpen: 0.35, rays: 0.22, bloom: 0.13, vignette: 0.24, grain: 0.018 },
+    post: { ao: 1.0, aoRadiusM: 1.1, shutter: 0.15, blurMax: 0.014, blurSteps: 4, rush: 0.012, sharpen: 0.3, rays: 0.22, bloom: 0.13, vignette: 0.24, grain: 0.018 },
     beam: 0.55, // headlight beams in the air
     headlight: 1.3, // times brighter on the road
     /** Snow off every wheel: per metre, size, lifetime, up (m/s), opacity. */

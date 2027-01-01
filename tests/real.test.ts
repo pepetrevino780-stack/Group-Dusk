@@ -11,7 +11,7 @@ import { greatPeak, horizonRing, townRing } from '../src/real/sky';
 import { BUSHES, treeGeometry, TREES } from '../src/real/trees';
 import { ALL_BIOMES } from '../src/stage/biomes';
 import type { PlantKind } from '../src/stage/flora';
-import { AutoQuality, realLadder } from '../src/render/autoQuality';
+import { Pace } from '../src/render/pace';
 import { makeRoadHit } from '../src/stage/roadIndex';
 import { sideEdge } from '../src/stage/sideRoads';
 import { buildStagePhysics, type StagePhysics } from '../src/stage/stagePhysics';
@@ -113,20 +113,6 @@ describe('realistic look: trees and quality steps', () => {
     }
   });
 
-  it('steps down on a slow machine and gives the look up in the end', () => {
-    const steps = realLadder(2);
-    expect(steps.map((s) => s.pixels)).toEqual([1.5, 1.25, 1, 0.9, 0.9]);
-    expect(steps[steps.length - 1]?.quality).toBe('low');
-    expect(realLadder(1).map((s) => s.pixels)).toEqual([1, 0.9, 0.9]);
-    const a = new AutoQuality('high', 1, 0, realLadder(1));
-    expect(a.level).toEqual({ quality: 'high', pixels: 1 });
-    for (let i = 0; i < 20 * 60 && a.level.quality === 'high'; i++) a.note(1 / 12);
-    expect(a.level.quality).toBe('low');
-    const b = new AutoQuality('high', 1, 0, realLadder(1));
-    for (let i = 0; i < 60 * 60; i++) b.note(1 / 60);
-    expect(b.level).toEqual({ quality: 'high', pixels: 1 });
-  });
-
   it('gives old saves the realistic look and remembers when it is switched off', () => {
     expect(migrate({ v: 2 }).settings.realLook).toBe(true);
     expect(migrate({ v: 2, settings: { realLook: false } }).settings.realLook).toBe(false);
@@ -204,5 +190,75 @@ describe('realistic look: one system for all lands', () => {
     const t = townRing(3);
     expect(t.getAttribute('position').count).toBeLessThan(190 * 12 + 1);
     t.dispose();
+  });
+});
+
+describe('realistic look: keeping the rhythm of the screen', () => {
+  /** A computer: the chip needs `fixed` + `full` ms at one point per point of the page; `tells`: the browser says so. */
+  const run = (p: Pace, seconds: number, m: { fixed: number; full: number; cpu?: number; hz?: number; tells?: boolean }): { fps: number; changes: number } => {
+    const hz = m.hz ?? 60;
+    let [t, n, changes, late] = [0, 0, 0, 0];
+    while (t < seconds) {
+      const gpu = m.fixed + m.full * p.level.pixels ** 2;
+      const work = Math.max(gpu, m.cpu ?? 4) / 1000;
+      const dt = Math.max(1, Math.ceil(work * hz - 0.02)) / hz;
+      t += dt;
+      n++;
+      if (t > seconds - 10) late++;
+      if (p.note(dt, m.tells === false || n % 5 ? null : gpu)) changes++;
+    }
+    return { fps: late / 10, changes };
+  };
+
+  it('finds 60 pictures a second on a weak chip, and stays there', () => {
+    for (const tells of [true, false]) {
+      const p = new Pace(1.25, 0);
+      const r = run(p, 60, { fixed: 4, full: 22, tells });
+      expect(r.fps, `tells ${String(tells)}`).toBeGreaterThan(tells ? 58 : 54);
+      expect(p.level.pixels).toBeLessThan(0.8);
+      expect(p.tooSlow).toBe(false);
+    }
+  });
+
+  it('uses all points on a strong one', () => {
+    const p = new Pace(2, 0);
+    run(p, 30, { fixed: 1, full: 3 });
+    expect(p.level.pixels).toBe(1.5);
+    p.begin();
+    expect(p.level).toEqual({ pixels: 1.5, out: 1.5, scale: 1, lite: false });
+  });
+
+  it('does not wander about', () => {
+    const p = new Pace(1.25, 0);
+    run(p, 30, { fixed: 3, full: 14 });
+    expect(run(p, 60, { fixed: 3, full: 14 }).changes).toBeLessThanOrEqual(4);
+  });
+
+  it('does not make the picture coarse when something else is slow', () => {
+    const p = new Pace(1, 0);
+    run(p, 20, { fixed: 2, full: 4, cpu: 22 });
+    expect(p.level.pixels).toBeGreaterThanOrEqual(0.9);
+  });
+
+  it('gives up only where nothing helps', () => {
+    const p = new Pace(1, 0);
+    run(p, 40, { fixed: 40, full: 30 });
+    expect(p.level.pixels).toBe(0.5);
+    expect(p.tooSlow).toBe(true);
+  });
+
+  it('takes a screen with 30 pictures a second for what it is, and a fast one too', () => {
+    const slow = new Pace(1, 0);
+    run(slow, 40, { fixed: 1, full: 3, hz: 30, tells: false });
+    expect(slow.tooSlow).toBe(false);
+    expect(slow.level.pixels).toBeGreaterThanOrEqual(0.9);
+    const fast = new Pace(1, 0);
+    expect(run(fast, 40, { fixed: 2, full: 8, hz: 144 }).fps).toBeGreaterThan(70);
+  });
+
+  it('HIGH keeps more points than AUTO', () => {
+    const p = new Pace(1.25, CONFIG.real.pace.out, CONFIG.real.pace.highLeast);
+    run(p, 40, { fixed: 30, full: 30 });
+    expect(p.level.pixels).toBe(CONFIG.real.pace.highLeast);
   });
 });

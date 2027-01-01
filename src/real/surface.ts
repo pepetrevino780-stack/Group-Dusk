@@ -4,7 +4,8 @@
 import * as THREE from 'three';
 import { CONFIG } from '../config';
 import type { Ground } from '../types';
-import type { Air, Land } from './air';
+import { airUniforms, type Air, type Land } from './air';
+import { bare, LIGHT_HEAD, lightUniforms, LIT, SHINE, SHINE_HEAD, type LightUniforms } from './light';
 import { realNoise, realSlopes, SLOPE_GAIN } from './noise';
 
 const R = CONFIG.real;
@@ -12,7 +13,7 @@ const R = CONFIG.real;
 /** Snow: land, road, ice, cleared, rock. Everywhere else: soil, track, tar, stone. Both: sign, thing. */
 export type Surface = 'land' | 'road' | 'ice' | 'cleared' | 'rock' | 'soil' | 'track' | 'tar' | 'stone' | 'sign' | 'thing';
 
-export interface RealUniforms {
+export interface RealUniforms extends LightUniforms {
   uNoise: { value: THREE.Texture };
   uSlope: { value: THREE.Texture };
   /** Toward the sun, and its light. */
@@ -40,6 +41,8 @@ export function realUniforms(land: Land, air: Air, sun: THREE.Vector3): RealUnif
   const snowy = land.lie[1] === 1;
   const night = Math.max(air.night, air.moon ? 0.7 : 0);
   return {
+    ...lightUniforms(),
+    ...airUniforms(air),
     uNoise: { value: realNoise() },
     uSlope: { value: realSlopes() },
     uSunW: { value: sun },
@@ -347,22 +350,17 @@ const SURFACE: Readonly<Record<Surface, string>> = {
   }`,
 };
 
-export const SHADE_LIGHTS = THREE.ShaderChunk.lights_fragment_begin.replace(
-  /directLight\.color \*= \( directLight\.visible && receiveShadow \) \? (getShadow\( directionalShadowMap\[ i \][^;]*) : 1\.0;/,
-  'rSun = ( directLight.visible && receiveShadow ) ? $1 : 1.0; rTree = treeShade(); rSun *= 1.0 - 0.94 * rTree.y; directLight.color *= rSun;',
-);
-
 /** Light that enters the snow and comes out again: the shaded side of a lump against the sun is not dark. */
 const GLOW = (kind: Surface): string => /* glsl */ `
-#include <lights_fragment_end>
+${SHINY.has(kind) ? SHINE : ''}
 {
-  vec3 V = normalize(cameraPosition - vRW);
-  float nl = dot(rN, uSunW);
+  vec3 V = rV;
+  float nl = rNL;
   float into = smoothstep(-0.55, 0.45, nl) - max(0.0, nl) * 0.55;
   float against = pow(clamp(dot(-V, uSunW) * 0.5 + 0.5, 0.0, 1.0), 5.0);
   float white = ${kind === 'sign' || kind === 'soil' || kind === 'track' || kind === 'tar' || kind === 'stone' ? '0.0' : kind === 'thing' || kind === 'rock' ? 'uLie.y * smoothstep(0.55, 0.8, min(diffuseColor.r, min(diffuseColor.g, diffuseColor.b)))' : '(1.0 - rIce)'};
   reflectedLight.indirectDiffuse *= 1.0 - 0.62 * rTree.x;
-  reflectedLight.directDiffuse += uSunC * vec3(1.0, 0.72, 0.52) * into * (0.25 + 1.1 * against) * white * (0.18 + 0.82 * rSun) * ${R.snow.glow.toFixed(2)};
+  reflectedLight.directDiffuse += uAmbK.z * uSunC * vec3(1.0, 0.72, 0.52) * into * (0.25 + 1.1 * against) * white * (0.18 + 0.82 * rSun) * ${R.snow.glow.toFixed(2)};
   // Single crystals that catch the sun
   ${kind === 'ice' ? `if (abs(vRW.y - uPondY) < 0.05) {
     vec4 mp = uPondVP * vec4(vRW, 1.0);
@@ -379,11 +377,8 @@ const GLOW = (kind: Surface): string => /* glsl */ `
 /** Where the cars before you drove: it changes slowly, so once per point of the road will do. */
 const LINES = /* glsl */ `rutAt = vec3((textureLod(uNoise, vec2(aRoad.y * 0.0021, 0.13), 0.0).r - 0.5) * 5.0, 3.5 + (textureLod(uNoise, vec2(aRoad.y * 0.0033, 0.61), 0.0).r - 0.5) * 6.0, -3.6 + (textureLod(uNoise, vec2(aRoad.y * 0.0027, 0.37), 0.0).r - 0.5) * 6.0);`;
 
-/** Dull things only need the colour of the sky from all sides, not its mirror image. */
-export const DULL = /* glsl */ `
-#if defined( RE_IndirectDiffuse ) && defined( USE_ENVMAP ) && defined( ENVMAP_TYPE_PMREM )
-  iblIrradiance += getIBLIrradiance( geometryNormal );
-#endif`;
+/** These mirror the sky; the rest is dull. */
+const SHINY: ReadonlySet<Surface> = new Set<Surface>(['road', 'ice', 'cleared', 'tar', 'track']);
 
 const PATCH = 'real';
 
@@ -430,12 +425,12 @@ export function realMaterial(m: THREE.MeshStandardMaterial, u: RealUniforms, kin
         rw = instanceMatrix * rw;
       #endif
       vRW = (modelMatrix * rw).xyz; vLamp = aLamp;${road ? `\nvRoad = aRoad; vAcross = aAcross;\n${kind === 'road' || kind === 'track' ? LINES : 'rutAt = vec3((textureLod(uNoise, vec2(aRoad.y * 0.0021, 0.13), 0.0).r - 0.5) * 4.0, 3.4, -3.4);'}` : ''}`);
-    s.fragmentShader = s.fragmentShader
+    s.fragmentShader = bare(s.fragmentShader)
       .replace('#include <common>', `#include <common>\n${HEAD}\n${SLOPE}\n${road ? ROAD_H : ''}${kind === 'track' ? '\nuniform vec3 uTrackA; uniform vec3 uTrackB; uniform vec3 uTrackC; uniform vec4 uTrackK;' : ''}`)
-      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${COMMON_N}\n${SURFACE[kind]}\nnormal = normalize((viewMatrix * vec4(rN, 0.0)).xyz);`)
+      .replace('#include <shadowmap_pars_fragment>', `#include <shadowmap_pars_fragment>\n${LIGHT_HEAD}${SHINY.has(kind) ? SHINE_HEAD : ''}`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${COMMON_N}\n${SURFACE[kind]}\n`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n${kind === 'thing' || kind === 'stone' ? 'totalEmissiveRadiance *= uLampK.y;' : ''}\ntotalEmissiveRadiance += diffuseColor.rgb * vLamp * uLampK.x;`)
-      .replace('#include <lights_fragment_begin>', SHADE_LIGHTS)
-      .replace('#include <lights_fragment_maps>', kind === 'land' || kind === 'rock' || kind === 'thing' || kind === 'sign' || kind === 'soil' || kind === 'stone' ? DULL : '#include <lights_fragment_maps>')
+      .replace('#include <lights_fragment_begin>', LIT)
       .replace('#include <lights_fragment_end>', GLOW(kind));
   };
   m.customProgramCacheKey = () => `real-${kind}-${key}`;

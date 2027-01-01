@@ -150,6 +150,7 @@ export function createRenderContext(container: HTMLElement, quality: QualityPres
       sun.shadow.map?.dispose();
       sun.shadow.map = null;
     }
+    if (head) head.visible = !real || real.dark;
     if (!real) return;
     const A = real.air;
     base.sun = sun.intensity = Math.max(A.sun.r, A.sun.g, A.sun.b);
@@ -235,8 +236,7 @@ export function createRenderContext(container: HTMLElement, quality: QualityPres
       hemi.intensity = base.hemi * light + flash;
       sky.setFlash(flash * 0.5);
       if (ctx.real) {
-        scene.environmentIntensity = ctx.real.sky.power * (0.45 + 0.55 * light);
-        ctx.real.sky.flash = flash * 0.5;
+        ctx.real.lighten(light, flash);
       }
     },
     daylight() {

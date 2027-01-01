@@ -109,6 +109,25 @@ export class RealLook {
     return Math.atan2(z, x);
   }
 
+  /** `light`: 1 outside .. 0 deep in a tunnel; `flash`: lightning. */
+  lighten(light: number, flash: number): void {
+    const open = 0.45 + 0.55 * light;
+    this.scene.environmentIntensity = this.sky.power * open;
+    this.sky.flash = flash * 0.5;
+    this.u.uAmbK.value.set(open, flash / Math.PI, light, Math.min(2, this.sky.power) * open);
+  }
+
+  /** Your headlights: how dark it is, and where they stand and look. */
+  headlights(power: number, x: number, y: number, z: number, to: { x: number; y: number; z: number }): void {
+    this.u.uHead.value.set(x, y, z, power * 24 * R.headlight);
+    this.u.uHeadTo.value.set(to.x - x, to.y - y, to.z - z).normalize();
+  }
+
+  /** Does this map ever get dark enough for headlights on other cars? (More lights, dearer paint.) */
+  get dark(): boolean {
+    return this.air.night > 0.25 || this.air.moon || this.air.cover > 0.8 || this.params.def.biome === 'tunnel';
+  }
+
   /** First of all: sun, sky and light, and where the ponds are, so that no tree is drawn in the middle of one. */
   prepare(st: StagePhysics): void {
     const sea = st.scenery.sea;
@@ -116,6 +135,8 @@ export class RealLook {
       kind: skylineOf(this.id, this.params.def.biome), sea: sea?.dir !== undefined ? Math.atan2(sea.dz, sea.dx) : null, island: sea?.round === true, peakAt: ((st.scenery.scene.peakAt ?? 0) * Math.PI) / 180, high: this.land.hills.high,
     });
     this.env = this.sky.light(this.renderer);
+    this.sky.terms(this.u.uAmb.value, (R.hemi * 0.9) / Math.PI);
+    this.lighten(1, 0);
     this.scene.add(this.sky.group);
     this.sky.group.traverse((o) => o.layers.enable(MIRRORED));
     FILM.uFilmSun.value.copy(this.sky.sunDir);
