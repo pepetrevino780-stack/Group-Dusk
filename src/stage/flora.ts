@@ -7,7 +7,7 @@ import { Rng } from '../core/rng';
 import type { Biome } from '../types';
 import type { OuterLand } from './land';
 import { inLake, type Scenery } from './scenery';
-import type { StageData } from './stageGen';
+import { sampleAtDist, type StageData } from './stageGen';
 import { hIndex, terrainHeightAt, type TerrainData } from './terrain';
 
 export type PlantKind =
@@ -283,7 +283,7 @@ export function placeLow(t: TerrainData, d: StageData, scenery: Scenery, blocked
 }
 
 /** Woods on the hills beyond the trees beside the road, out to where the haze takes them. */
-export function placeFar(t: TerrainData, d: StageData, scenery: Scenery, blocked: (x: number, z: number) => boolean): Plants {
+export function placeFar(t: TerrainData, d: StageData, scenery: Scenery, blocked: (x: number, z: number) => boolean, clearOf: (x: number, z: number, m: number) => boolean): Plants {
   const biome = d.params.def.biome;
   const seed = d.params.def.seed;
   const rng = new Rng((seed ^ 0x0fa2) >>> 0);
@@ -303,6 +303,17 @@ export function placeFar(t: TerrainData, d: StageData, scenery: Scenery, blocked
     const slope = slopeAt(t, px, pz);
     if (r1 > woodsAt(biome, meadow, seed, px, pz, slope) || blocked(px, pz) || inLake(scenery.lakes, px, pz, 3)) continue;
     out.add(px, terrainHeightAt(t, px, pz) - 0.25, pz, s, treeKindAt(biome, leaf, seed, px, pz, slope, t.wet[i] ?? 0, false, r2, scenery.scene.jungle));
+  }
+  // Rows of trees along the streets of a town
+  const street = scenery.scene.street;
+  if (street && leaf > 0.15) for (let s = 30; s < d.lengthM - 30; s += CONFIG.streets.treeEveryM) for (const side of [-1, 1]) {
+    const roll = rng.float();
+    const k = sampleAtDist(d, s) * 3;
+    const l = Math.hypot(d.right[k] ?? 0, d.right[k + 2] ?? 1) || 1;
+    const o = ((d.width[k / 3] ?? 10) / 2 + CONFIG.streets.treeM) * side;
+    const [px, pz] = [(d.pos[k] ?? 0) + ((d.right[k] ?? 0) / l) * o, (d.pos[k + 2] ?? 0) + ((d.right[k + 2] ?? 1) / l) * o];
+    if (roll > 0.35 + leaf || !clearOf(px, pz, CONFIG.streets.treeM - 0.5) || blocked(px, pz)) continue;
+    out.add(px, terrainHeightAt(t, px, pz) - 0.1, pz, 0.62 + roll * 0.3, roll * 7 % 1 < 0.8 ? 0 : 1);
   }
   crags(out, rng, t, biome, blocked);
   outerWoods(out, rng, scenery.outer, biome, leaf, meadow, seed, scenery.scene.jungle ?? 0, scenery.sea ? scenery.sea.y + 0.8 : -Infinity);

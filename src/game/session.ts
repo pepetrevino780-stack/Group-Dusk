@@ -1046,10 +1046,14 @@ export class RaceSession {
     if (this.race.progress.edge > -2 && Math.abs(v.speed) > 2) {
       if (side.hit(this.race.progress.sample, v.currPos.x, v.currPos.z, v.vel.x, v.vel.z) > 0) this.deps.audio.knock();
       if (this.stage.visual.extras.hit(v.currPos.x, v.currPos.z) > 0) this.deps.audio.clatter();
+      const down = this.stage.visual.streets.hit(this.race.progress.sample, v.currPos.x, v.currPos.z, v.vel.x, v.vel.z);
+      if (down.tall > 0) this.deps.audio.clatter();
+      else if (down.small > 0) this.deps.audio.knock();
     }
     for (const o of this.opponents) if (o.mode === 'full' && !o.ghost) {
       side.hit(o.sample, o.position.x, o.position.z, 1, 0);
       this.stage.visual.extras.hit(o.position.x, o.position.z);
+      this.stage.visual.streets.hit(o.sample, o.position.x, o.position.z, this.stageData.tan[o.sample * 3] ?? 1, this.stageData.tan[o.sample * 3 + 2] ?? 0);
     }
   }
 
@@ -1413,6 +1417,7 @@ export class RaceSession {
     this.driftFx.update(dt * scale, v, this.drift);
     this.rivalFx.update(dt * scale, this.opponents, v.currPos);
     this.stage.visual.roadside.update(dt * scale);
+    this.stage.visual.streets.update(dt * scale);
     this.stage.visual.gates.update(dt * scale, this.race.tracker.next, this.race.phase !== 'countdown', this.finished);
     this.ambience2?.update(dt * scale, this.deps.rc.camera.position);
     if (this.line) {
@@ -1636,6 +1641,7 @@ export class RaceSession {
     this.hud.drift.clear();
     this.visual.motion.reset();
     this.stage.visual.roadside.reset();
+    this.stage.visual.streets.reset();
     this.stage.visual.gates.reset();
     this.stage.visual.extras.reset();
     this.eggFound = false;

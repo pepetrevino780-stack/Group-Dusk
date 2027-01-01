@@ -1117,6 +1117,8 @@ export const CONFIG = {
     sway: 0.011,
   },
   /** Rally dressing past the track limit (stage/events.ts); metres beyond the road edge. */
+  /** Lamps, traffic lights and the like on the pavements of a town (stage/streets.ts): metres beyond the road edge; a car this near knocks them over. */
+  streets: { light: 3.2, signalM: 1.7, lampM: 2, bitsM: [4.2, 11.5], binSamples: 10, fallS: 0.75, toppleS: 1.1, slideM: 4.5, treeM: 17.2, treeEveryM: 11, hitM: { lamp: 1.35, signal: 1.35, bin: 1.25, planter: 1.6, bollard: 1.05, bench: 1.7 } },
   /** The people who watch (stage/crowd.ts). */
   crowd: {
     size: [0.94, 1.06],
@@ -1213,6 +1215,7 @@ export const CONFIG = {
     /** Lands whose roads are made of something else: ash and basalt grit, red earth. */
     roadOf: {
       volcano: { gravel: { base: 0xb4a6ac, track: 0x8a7c84, speck: 0xd4c8cc }, loose: { base: 0xb0a2a8, track: 0x84767e, speck: 0xd0c4c8 }, dirt: { base: 0xb8aeaa, track: 0x8e8482, speck: 0xd8d0cc }, tarmac: { base: 0x827a86, track: 0x6a626e, speck: 0x9c949e } },
+      tunnel: { gravel: { base: 0x93867a, track: 0x71655b, speck: 0xb2a698 }, loose: { base: 0x8f8276, track: 0x6d6157, speck: 0xaea294 }, dirt: { base: 0x8a7a6c, track: 0x68594d, speck: 0xa89888 } },
       savanna: { gravel: { base: 0xc69468, track: 0xa06e4a, speck: 0xe6bc92 }, dirt: { base: 0xb46a48, track: 0x8a4a30, speck: 0xd69470 }, loose: { base: 0xcca078, track: 0xa87c58, speck: 0xecc8a0 } },
     } as Partial<Record<string, Partial<Record<string, { base: number; track: number; speck: number }>>>>,
     /** Alternative paths: a shade apart from the main road. */
@@ -1220,7 +1223,7 @@ export const CONFIG = {
     shoulderShade: 0.62, // vertex colour at the outer shoulder edge
     roadTexPx: [64, 256],
     /** Asphalt with painted lines, in the lands that have real roads. */
-    street: { city: { base: 0x646276, track: 0x565468, speck: 0x7c7a90, line: 0xe8e4dc, mid: 0xffd070 }, tunnel: { base: 0x7c7e8c, track: 0x6a6c7a, speck: 0x9698a6, line: 0xf0ead0, mid: 0xffc060 }, coast: { base: 0x6e6a78, track: 0x605c6a, speck: 0x8a8694, line: 0xf4f0e4, mid: 0xffd070 } },
+    street: { city: { base: 0x5f5f66, track: 0x525259, speck: 0x77777e, line: 0xe8e4dc, mid: 0xf0c468 }, tunnel: { base: 0x77787f, track: 0x66676e, speck: 0x919299, line: 0xf0ead0, mid: 0xffc060 }, coast: { base: 0x6e6a78, track: 0x605c6a, speck: 0x8a8694, line: 0xf4f0e4, mid: 0xffd070 } },
     bale: 0xe0b85a,
   },
   tutorial: {
@@ -1792,9 +1795,9 @@ export const CONFIG = {
     verge: { forest: 2.6, desert: 3, snow: 0, city: 1.2, tunnel: 2.2, coast: 2.4, volcano: 2.6, savanna: 3 },
     /** Maps with paved ground: kind, colour of the stones, of the kerb or line, size (m), how far from the road (m). */
     paving: {
-      'city-01': ['slabs', 0x85858a, 0xb4b2ac, 0.9, 24], 'city-02': ['slabs', 0x5c5f68, 0x8e9098, 0.7, 24], 'city-03': ['yard', 0x77746e, 0xc89a38, 4.4, 24], 'city-04': ['setts', 0x8a8078, 0xb4a898, 0.2, 14],
-      'city-05': ['slabs', 0x7e8088, 0xaaaaae, 1.1, 24], 'city-06': ['yard', 0x74777a, 0xd0a83c, 4.4, 24], 'city-07': ['slabs', 0x6a6e74, 0x9a9ea2, 0.8, 24], 'loop-stadium': ['yard', 0x7c7468, 0xd8a038, 4.4, 24],
-      'city-08': ['slabs', 0x8a8084, 0xb8b0ac, 0.9, 24], 'city-09': ['slabs', 0x686a72, 0x9a9aa0, 0.9, 24],
+      'city-01': ['slabs', 0x9a9894, 0xb4b2ac, 0.9, 24], 'city-02': ['slabs', 0x72757c, 0x8e9098, 0.7, 24], 'city-03': ['yard', 0x77746e, 0xc89a38, 4.4, 24], 'city-04': ['setts', 0x8a8078, 0xb4a898, 0.2, 14],
+      'city-05': ['slabs', 0x8e8e92, 0xaaaaae, 1.1, 24], 'city-06': ['yard', 0x74777a, 0xd0a83c, 4.4, 24], 'city-07': ['slabs', 0x888c90, 0xb0b4b6, 0.8, 24], 'loop-stadium': ['yard', 0x7c7468, 0xd8a038, 4.4, 24],
+      'city-08': ['slabs', 0x8a8084, 0xb8b0ac, 0.9, 24], 'city-09': ['slabs', 0x7c7e84, 0x9a9aa0, 0.9, 24],
       'tunnel-03': ['tiles', 0x8c8e92, 0xd8b048, 1.2, 24], 'tunnel-06': ['yard', 0x7e8074, 0xd0a030, 4.4, 24], 'tunnel-08': ['setts', 0x6c6a58, 0x8a8a74, 0.2, 24], 'tunnel-10': ['tiles', 0xb0b8c2, 0x4ac0dc, 1.2, 24],
     } as Readonly<Record<string, readonly [kind: 'slabs' | 'yard' | 'setts' | 'tiles', stone: number, line: number, sizeM: number, toM: number]>>,
     beam: 0.55, // headlight beams in the air

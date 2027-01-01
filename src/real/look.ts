@@ -18,6 +18,7 @@ import { buildEdge, edgeTexture } from './edge';
 import { buildBanks, buildPond, buildShade, gridNormals, roadMetres, smoothNormals, type Crown, type Pond } from './ground';
 import { RealPost, type MovingCar } from './post';
 import { Caked } from './caked';
+import { buildLamps, lampTexture } from './lamps';
 import { getCarDef } from '../car/carDefs';
 import type { CarVisual } from '../car/carVisual';
 import { RealSky } from './sky';
@@ -202,7 +203,7 @@ export class RealLook {
         sides.add(m);
         delete m.userData['real'];
         realMaterial(m as THREE.MeshStandardMaterial, u, kind, m.userData['track'] as Track | undefined);
-      } else if (m instanceof THREE.MeshStandardMaterial && !m.transparent && !m.userData['real']) realMaterial(m, u, m.userData['cloth'] ? 'cloth' : m.emissiveMap ? 'sign' : 'thing');
+      } else if (m instanceof THREE.MeshStandardMaterial && !m.transparent && !m.userData['real']) realMaterial(m, u, (m.userData['surface'] as Surface | undefined) ?? (m.emissiveMap ? 'sign' : 'thing'));
       else if (m instanceof THREE.MeshBasicMaterial && m.vertexColors && !m.userData['real']) {
         // Lamps, windows, their beams: things that only shine
         m.userData['real'] = 'lamp';
@@ -227,6 +228,14 @@ export class RealLook {
       group.add(m);
     }
     this.shade(st);
+  }
+
+  /** The lamps of the map, as light on everything near them. */
+  lamps(st: StagePhysics, glows: readonly number[], gain: number): void {
+    if (!glows.length) return;
+    const map = buildLamps(st, glows, gain);
+    this.u.uLamps.value = this.keep(lampTexture(map));
+    this.u.uLampsAt.value.set(...map.at);
   }
 
   /** Where the road ends, for kerbs, paving and worn verges. */
@@ -416,6 +425,8 @@ export class RealLook {
     this.ponds = [];
     this.u.uShade.value = null;
     this.u.uEdge.value = null;
+    this.u.uLamps.value = null;
+    this.u.uLampsAt.value.set(0, 0, 0, 0);
   }
 
   /** `all`: the camera too (no other map in this look follows). */

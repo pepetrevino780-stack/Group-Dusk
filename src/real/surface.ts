@@ -5,13 +5,14 @@ import * as THREE from 'three';
 import { CONFIG } from '../config';
 import type { Ground } from '../types';
 import { airUniforms, type Air, type Land } from './air';
+import { LAMP_HEAD } from './lamps';
 import { bare, LIGHT_HEAD, lightUniforms, LIT, SHINE, SHINE_HEAD, type LightUniforms } from './light';
 import { realNoise, realSlopes, SLOPE_GAIN } from './noise';
 
 const R = CONFIG.real;
 
 /** Snow: land, road, ice, cleared, rock. Everywhere else: soil, track, tar, stone. Both: sign, thing. */
-export type Surface = 'land' | 'road' | 'ice' | 'cleared' | 'rock' | 'soil' | 'track' | 'tar' | 'stone' | 'sign' | 'thing' | 'cloth' | 'paved' | 'pavedWet';
+export type Surface = 'land' | 'road' | 'ice' | 'cleared' | 'rock' | 'soil' | 'track' | 'tar' | 'stone' | 'sign' | 'thing' | 'cloth' | 'paved' | 'pavedWet' | 'facade' | 'paint';
 
 export interface RealUniforms extends LightUniforms {
   uNoise: { value: THREE.Texture };
@@ -32,6 +33,9 @@ export interface RealUniforms extends LightUniforms {
   uShadeAt: { value: THREE.Vector3 };
   uSharp: { value: THREE.Vector3 };
   /** Metres to the edge of the road and of the paths beside it (edge.ts), and how to look them up. */
+  /** Light of lamps from above (lamps.ts). */
+  uLamps: { value: THREE.Texture | null };
+  uLampsAt: { value: THREE.Vector4 };
   uEdge: { value: THREE.Texture | null };
   uEdgeAt: { value: THREE.Vector4 };
   /** What the road leaves on the land beside it: colour, and how far it reaches (m). */
@@ -65,6 +69,8 @@ export function realUniforms(land: Land, air: Air, sun: THREE.Vector3): RealUnif
     uShade: { value: null },
     uShadeAt: { value: new THREE.Vector3(0, 0, 0) },
     uSharp: { value: new THREE.Vector3(0, 0, 0) },
+    uLamps: { value: null },
+    uLampsAt: { value: new THREE.Vector4() },
     uEdge: { value: null },
     uEdgeAt: { value: new THREE.Vector4(0, 0, 1, 1) },
     uVergeC: { value: new THREE.Color(0x6a5a48) },
@@ -100,9 +106,10 @@ vec2 hills(vec2 uv, vec2 f, float amp) { return (texture2D(uSlope, uv).rg - 0.50
 vec2 lumps(vec2 uv, vec2 f, float amp, float blur) { return (texture2D(uSlope, uv, blur).ba - 0.502) * f * (amp * ${((2 / SLOPE_GAIN) * 128).toFixed(2)}); }`;
 
 const HEAD = /* glsl */ `
-varying vec3 vRW; varying vec3 vLamp; uniform sampler2D uPond; uniform mat4 uPondVP; uniform float uPondY;
+varying vec3 vRW; uniform sampler2D uPond; uniform mat4 uPondVP; uniform float uPondY;
 uniform vec3 uLieC; uniform vec2 uLie; uniform vec2 uLampK; uniform vec2 uGround;
 ${SHADE_HEAD}
+${LAMP_HEAD}
 uniform sampler2D uEdge; uniform vec4 uEdgeAt; uniform vec3 uVergeC; uniform float uVerge; uniform vec4 uPave; uniform vec3 uPaveC; uniform vec3 uPaveL;
 vec2 roadEdge() { return texture2D(uEdge, (vRW.xz - uEdgeAt.xy) * uEdgeAt.zw).rg; }
 vec3 rN; // world normal with all detail
@@ -161,7 +168,7 @@ const SOIL = /* glsl */ `
     paint = mix(vec3(dot(paint, vec3(0.25, 0.6, 0.15))), paint, 0.86);
     rEdge = roadEdge();
     float beside = min(rEdge.x, rEdge.y);
-    if (beside < 5.5) {
+    if (beside < 5.5 && rBase.y > 0.55) {
       float n = texture2D(uNoise, p * 0.19 + 0.13).r * 0.62 + m * 0.38;
       float worn = smoothstep(-0.4, 0.5, uVerge * (n * 2.3 - 0.55) - beside);
       paint = mix(paint, uVergeC * (0.82 + 0.3 * n), worn * 0.9);
@@ -230,7 +237,7 @@ const PAVED = (wet: boolean): string => /* glsl */ `
       rN = normalize(mix(rN, rBase + vec3(n2.r - 0.5, 0.0, n2.g - 0.5) * 0.06 * rNear, on));
       ${wet ? `float pool = smoothstep(0.5, 0.64, n1.r * 0.6 + n2.b * 0.1 + n1.g * 0.35);
       diffuseColor.rgb *= 1.0 - 0.34 * on;
-      roughnessFactor = mix(roughnessFactor, mix(0.52, 0.12, pool), on);
+      roughnessFactor = mix(roughnessFactor, mix(0.55, 0.2, pool), on);
       rN = normalize(mix(rN, rBase, pool * on));` : 'roughnessFactor = 0.9;'}
     }
   }`;
@@ -411,11 +418,26 @@ const SURFACE: Readonly<Record<Surface, string>> = {
     rN = rBase;
     roughnessFactor = 0.7;
   }`,
+  // White paint on asphalt: worn off where cars drive
+  paint: /* glsl */ `
+  {
+    rN = rBase;
+    float w = texture2D(uNoise, vRW.xz * 0.42).r * 0.55 + texture2D(uNoise, vRW.xz * 1.7).g * 0.45;
+    if (w < 0.37) discard;
+    diffuseColor.rgb *= 0.55 + 0.6 * w;
+    roughnessFactor = 0.8;
+  }`,
   // People: dull clothes in their own colours
   cloth: /* glsl */ `
   {
     rN = rBase;
     roughnessFactor = 0.88;
+  }`,
+  // Houses of a town (stage/towersVisual.ts has drawn them): panes mirror the sky
+  facade: /* glsl */ `
+  {
+    rN = rBase;
+    roughnessFactor = mix(0.92, 0.1, gGlass);
   }`,
   // Banners, huts: their own colour, a little uneven, with snow or dust where it can lie
   thing: /* glsl */ `
@@ -437,13 +459,13 @@ const SURFACE: Readonly<Record<Surface, string>> = {
 
 /** Light that enters the snow and comes out again: the shaded side of a lump against the sun is not dark. */
 const GLOW = (kind: Surface): string => /* glsl */ `
-${SHINY.has(kind) ? SHINE : ''}
+${SHINY.has(kind) ? SHINE : ''}${kind === 'pavedWet' ? '\nreflectedLight.directSpecular *= 0.3;' : ''}${kind === 'facade' ? '\nif (gGlass > 0.0) { vec3 r = reflect(-rV, rN); r.y = abs(r.y); reflectedLight.indirectSpecular += airColor(r, uSunW) * gGlass * 0.3 * uAmbK.w; }' : ''}
 {
   vec3 V = rV;
   float nl = rNL;
   float into = smoothstep(-0.55, 0.45, nl) - max(0.0, nl) * 0.55;
   float against = pow(clamp(dot(-V, uSunW) * 0.5 + 0.5, 0.0, 1.0), 5.0);
-  float white = ${kind === 'sign' || kind === 'cloth' || kind === 'soil' || kind === 'paved' || kind === 'pavedWet' || kind === 'track' || kind === 'tar' || kind === 'stone' ? '0.0' : kind === 'thing' || kind === 'rock' ? 'uLie.y * smoothstep(0.55, 0.8, min(diffuseColor.r, min(diffuseColor.g, diffuseColor.b)))' : '(1.0 - rIce)'};
+  float white = ${kind === 'sign' || kind === 'cloth' || kind === 'facade' || kind === 'paint' || kind === 'soil' || kind === 'paved' || kind === 'pavedWet' || kind === 'track' || kind === 'tar' || kind === 'stone' ? '0.0' : kind === 'thing' || kind === 'rock' ? 'uLie.y * smoothstep(0.55, 0.8, min(diffuseColor.r, min(diffuseColor.g, diffuseColor.b)))' : '(1.0 - rIce)'};
   reflectedLight.indirectDiffuse *= 1.0 - 0.62 * rTree.x;
   reflectedLight.directDiffuse += uAmbK.z * uSunC * vec3(1.0, 0.72, 0.52) * into * (0.25 + 1.1 * against) * white * (0.18 + 0.82 * rSun) * ${R.snow.glow.toFixed(2)};
   // Single crystals that catch the sun
@@ -463,7 +485,7 @@ ${SHINY.has(kind) ? SHINE : ''}
 const LINES = /* glsl */ `rutAt = vec3((textureLod(uNoise, vec2(aRoad.y * 0.0021, 0.13), 0.0).r - 0.5) * 5.0, 3.5 + (textureLod(uNoise, vec2(aRoad.y * 0.0033, 0.61), 0.0).r - 0.5) * 6.0, -3.6 + (textureLod(uNoise, vec2(aRoad.y * 0.0027, 0.37), 0.0).r - 0.5) * 6.0);`;
 
 /** These mirror the sky; the rest is dull. */
-const SHINY: ReadonlySet<Surface> = new Set<Surface>(['road', 'ice', 'cleared', 'tar', 'track', 'pavedWet']);
+const SHINY: ReadonlySet<Surface> = new Set<Surface>(['road', 'ice', 'cleared', 'tar', 'track', 'pavedWet', 'facade']);
 
 const PATCH = 'real';
 
@@ -503,18 +525,18 @@ export function realMaterial(m: THREE.MeshStandardMaterial, u: RealUniforms, kin
     before.call(m, s, r);
     Object.assign(s.uniforms, u, own);
     s.vertexShader = s.vertexShader
-      .replace('#include <common>', `#include <common>\nvarying vec3 vRW; varying vec3 vLamp; attribute vec3 aLamp;${road ? '\nattribute vec2 aRoad; attribute vec4 aAcross; varying vec2 vRoad; varying vec4 vAcross; varying vec3 rutAt; uniform sampler2D uNoise;' : ''}`)
+      .replace('#include <common>', `#include <common>\nvarying vec3 vRW;${road ? '\nattribute vec2 aRoad; attribute vec4 aAcross; varying vec2 vRoad; varying vec4 vAcross; varying vec3 rutAt; uniform sampler2D uNoise;' : ''}`)
       .replace('#include <project_vertex>', `#include <project_vertex>
       vec4 rw = vec4(transformed, 1.0);
       #ifdef USE_INSTANCING
         rw = instanceMatrix * rw;
       #endif
-      vRW = (modelMatrix * rw).xyz; vLamp = aLamp;${road ? `\nvRoad = aRoad; vAcross = aAcross;\n${kind === 'road' || kind === 'track' ? LINES : 'rutAt = vec3((textureLod(uNoise, vec2(aRoad.y * 0.0021, 0.13), 0.0).r - 0.5) * 4.0, 3.4, -3.4);'}` : ''}`);
+      vRW = (modelMatrix * rw).xyz;${road ? `\nvRoad = aRoad; vAcross = aAcross;\n${kind === 'road' || kind === 'track' ? LINES : 'rutAt = vec3((textureLod(uNoise, vec2(aRoad.y * 0.0021, 0.13), 0.0).r - 0.5) * 4.0, 3.4, -3.4);'}` : ''}`);
     s.fragmentShader = bare(s.fragmentShader)
       .replace('#include <common>', `#include <common>\n${HEAD}\n${SLOPE}\n${road ? ROAD_H : ''}${kind === 'track' ? '\nuniform vec3 uTrackA; uniform vec3 uTrackB; uniform vec3 uTrackC; uniform vec4 uTrackK;' : ''}`)
       .replace('#include <shadowmap_pars_fragment>', `#include <shadowmap_pars_fragment>\n${LIGHT_HEAD}${SHINY.has(kind) ? SHINE_HEAD : ''}`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${COMMON_N}\n${SURFACE[kind]}\n`)
-      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n${kind === 'thing' || kind === 'stone' ? 'totalEmissiveRadiance *= uLampK.y;' : ''}\ntotalEmissiveRadiance += diffuseColor.rgb * vLamp * uLampK.x;`)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n${kind === 'thing' || kind === 'stone' ? 'totalEmissiveRadiance *= uLampK.y;' : ''}\ntotalEmissiveRadiance += diffuseColor.rgb * lampLight() * uLampK.x;`)
       .replace('#include <lights_fragment_begin>', LIT)
       .replace('#include <lights_fragment_end>', GLOW(kind));
   };

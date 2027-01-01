@@ -71,7 +71,8 @@ export function buildRoadside(st: StagePhysics): Roadside {
 
   const posts = new Build();
   const every = Math.round(R.posts.everyM / ds);
-  for (let i = every; i < d.count - 1; i += every) {
+  // (a town has lamps and bollards instead: streets.ts)
+  if (!st.scenery.scene.street) for (let i = every; i < d.count - 1; i += every) {
     for (const side of [-1, 1]) {
       if (barrier(i, side)) continue;
       const p = spot(i, side, R.posts.edgeM, R.posts.edgeM * 0.8);

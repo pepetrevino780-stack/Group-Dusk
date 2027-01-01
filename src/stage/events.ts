@@ -65,7 +65,8 @@ export function placeEvents(st: Pick<StagePhysics, 'data' | 'terrain' | 'feature
   const edge = (x: number, z: number): number => Math.min(st.index.nearest(x, z, 60, hit) ? hit.dist - hit.width / 2 : 60, sideEdge(st.sides, x, z, 40));
   const free = (x: number, z: number, pad: number): boolean => edgeAt(x, z) - t.cell * 0.72 > limit + pad && clear(x, z, pad);
   const clear = (x: number, z: number, pad: number): boolean =>
-    !st.scenery.clear.some((c) => !c.soft && Math.hypot(c.x - x, c.z - z) < c.r + pad) &&
+    !st.scenery.plots?.near(x, z, pad + 0.5) &&
+    !st.scenery.clear.some((c) => !c.soft && !c.house && Math.hypot(c.x - x, c.z - z) < c.r + pad) &&
     !inLake(st.scenery.lakes, x, z, pad + 1) &&
     !st.features.waters.some((w) => inWater(w, x, z, pad + 3)) &&
     !st.features.houses.some((h) => Math.hypot(h.x - x, h.z - z) < Math.hypot(h.hx, h.hz) + pad + 1);

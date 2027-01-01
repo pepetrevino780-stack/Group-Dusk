@@ -5,7 +5,8 @@ import type { CONFIG } from '../config';
 import { Rng, hashString } from '../core/rng';
 import { findMap } from './maps';
 import { caveRoof, placeHangs, type CaveRoof, type CaveSpec, type Hang } from './cave';
-import { placeTowers, type Tower, type TownSpec } from './towers';
+import { placeTowers, type Plots, type Tower, type TownSpec } from './towers';
+import type { StreetSpec } from './streets';
 import { placeOvers, placeProps, type Over, type PlacedOver, type PlacedProp, type Section } from './wayside';
 import type { Biome } from '../types';
 import type { Features } from './features';
@@ -199,6 +200,8 @@ export interface Scene {
   over?: readonly Over[];
   /** Blocks of houses along the whole road. */
   town?: TownSpec;
+  /** Lamps, crossings and the like right beside the road (streets.ts). */
+  street?: StreetSpec;
   /** Open water beside the whole road. */
   sea?: SeaSpec;
   /** A roof of rock over everything. */
@@ -281,6 +284,8 @@ export interface Clear {
   r: number;
   /** Only trees keep out: low plants and other landmarks may stand here. */
   soft?: boolean;
+  /** A house of the town: its outline is known better (Scenery.plots). */
+  house?: boolean;
 }
 
 export interface Scenery {
@@ -292,6 +297,8 @@ export interface Scenery {
   props: PlacedProp[];
   overs: PlacedOver[];
   towers: Tower[];
+  /** Where its houses stand. */
+  plots: Plots | null;
   cave: { roof: CaveRoof; hangs: Hang[] } | null;
   sea: Sea | null;
   back: BackHouse[];
@@ -499,7 +506,7 @@ export function buildScenery(t: TerrainData, d: StageData, index: RoadIndex, sid
   const g = { t, d, index, sides, clear, lakes, flat: scene.cave !== undefined, ...(sea && hasShore(sea) ? { dryFrom: sea.y + 0.9 } : {}) };
   const overs = placeOvers(g, new Rng((seed ^ 0x0e12) >>> 0), scene.over ?? []);
   const props = placeProps(g, new Rng((seed ^ 0x9a0b) >>> 0), scene.along ?? []);
-  const towers = scene.town ? placeTowers(g, new Rng((seed ^ 0x70e4) >>> 0), scene.town) : [];
+  const { towers, plots } = scene.town ? placeTowers(g, new Rng((seed ^ 0x70e4) >>> 0), scene.town) : { towers: [], plots: null };
   let cave: Scenery['cave'] = null;
   if (scene.cave) {
     const roof = caveRoof(scene.cave, d, index, sides, marks, seed);
@@ -513,7 +520,7 @@ export function buildScenery(t: TerrainData, d: StageData, index: RoadIndex, sid
     if (h < t.minH) t.minH = h;
     if (h > t.maxH) t.maxH = h;
   }
-  return { scene, outer, rivers, lakes, marks, props, overs, towers, cave, sea, back, clear };
+  return { scene, outer, rivers, lakes, marks, props, overs, towers, plots, cave, sea, back, clear };
 }
 
 /** Inside a lake (with `pad` metres of shore)? */

@@ -248,7 +248,7 @@ export class CrowdVisual {
     if (!groups.length) return;
     const u = { uTime: this.time, uCar: this.car, uWake: { value: new THREE.Vector2(C.wakeM[0], C.wakeM[1]) } };
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: !soft, roughness: 0.88, side: THREE.FrontSide });
-    mat.userData['cloth'] = true;
+    mat.userData['surface'] = 'cloth';
     rig(mat, u, true);
     const depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
     rig(depth, u, false);

@@ -9,7 +9,7 @@ import { makeRoadHit } from './roadIndex';
 import { hIndex, type TerrainData } from './terrain';
 import { lightWater, openWater, seaSheet, waterMaterial } from './waterVisual';
 
-const PAVING = { forest: 0x8a7e94, desert: 0xd8b494, snow: 0xc4c8e4, city: 0x7e7a8e, tunnel: 0x5a5262, coast: 0xd8c8ae, volcano: 0x4a424a, savanna: 0xc8885a } as const;
+const PAVING = { forest: 0x8a7e94, desert: 0xd8b494, snow: 0xc4c8e4, city: 0x7c7c84, tunnel: 0x5a5262, coast: 0xd8c8ae, volcano: 0x4a424a, savanna: 0xc8885a } as const;
 
 export class LandVisual {
   private readonly own: Array<{ dispose(): void }> = [];

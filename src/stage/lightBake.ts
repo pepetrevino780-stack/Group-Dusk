@@ -4,9 +4,9 @@ import * as THREE from 'three';
 
 const CELL = 24;
 
-/** @param glows x, y, z, size, r, g, b per light. `names`: beginnings of the names of the meshes that receive it. `apart`: the light goes into an
- *  attribute of its own (aLamp) instead of the colours, for the realistic look: there it adds to the light and not to the paint. */
-export function bakeLight(group: THREE.Object3D, glows: readonly number[], names: readonly string[], gain: number, apart = false): void {
+/** @param glows x, y, z, size, r, g, b per light. `names`: beginnings of the names of the meshes that receive it. (The realistic look
+ *  has real/lamps.ts instead.) */
+export function bakeLight(group: THREE.Object3D, glows: readonly number[], names: readonly string[], gain: number): void {
   if (!glows.length) return;
   const grid = new Map<string, number[]>();
   for (let i = 0; i < glows.length; i += 7) {
@@ -23,7 +23,7 @@ export function bakeLight(group: THREE.Object3D, glows: readonly number[], names
     if (!(o instanceof THREE.Mesh) || !names.some((n) => o.name.startsWith(n))) return;
     const g = o.geometry as THREE.BufferGeometry;
     const p = g.getAttribute('position');
-    const c = apart ? new THREE.BufferAttribute(new Float32Array(p.count * 3), 3) : (g.getAttribute('color') as THREE.BufferAttribute | undefined);
+    const c = g.getAttribute('color') as THREE.BufferAttribute | undefined;
     if (!c) return;
     const col = c.array as Float32Array;
     let any = false;
@@ -40,9 +40,6 @@ export function bakeLight(group: THREE.Object3D, glows: readonly number[], names
         any = true;
       }
     }
-    if (any) {
-      c.needsUpdate = true;
-      if (apart) g.setAttribute('aLamp', c);
-    }
+    if (any) c.needsUpdate = true;
   });
 }

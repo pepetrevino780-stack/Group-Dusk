@@ -13,6 +13,8 @@ import { buildBoundary } from './boundary';
 import { BoundaryVisual } from './boundaryVisual';
 import { GateVisual } from './gateVisual';
 import { RoadsideVisual } from './roadsideVisual';
+import { buildStreets } from './streets';
+import { StreetsVisual } from './streetsVisual';
 import { ExtrasVisual } from './extrasVisual';
 import { AirVisual } from './airVisual';
 import { CrowdVisual } from './crowdVisual';
@@ -22,6 +24,7 @@ import { buildSceneryVisual } from './sceneryVisual';
 import { CaveVisual } from './caveVisual';
 import { bakeLight } from './lightBake';
 import { TowersVisual } from './towersVisual';
+import { TownSigns } from './townSigns';
 import { roadKind, type RealLook } from '../real/look';
 import { roadMetres } from '../real/ground';
 import { realMaterial } from '../real/surface';
@@ -31,6 +34,8 @@ const L = CONFIG.stageLook;
 export interface StageVisual {
   group: THREE.Group;
   roadside: RoadsideVisual;
+  /** Lamps and the like on the pavement. */
+  streets: StreetsVisual;
   /** The people who watch. */
   crowd: CrowdVisual;
   gates: GateVisual;
@@ -166,7 +171,8 @@ export function buildStageVisual(scene: THREE.Scene, st: StagePhysics, treeDensi
   const land = new LandVisual(group, st);
   const flora = new FloraVisual(group, st, treeDensity, treeShadows, look);
   const scenery = buildSceneryVisual(group, st, treeShadows);
-  const towers = new TowersVisual(group, st.scenery.towers, Math.max(st.data.params.night ?? 0, 0.25), treeShadows);
+  const towers = new TowersVisual(group, st.scenery.towers, Math.max(st.data.params.night ?? 0, 0.25), treeShadows, look !== null);
+  const signs = new TownSigns(group, st.scenery.towers, st.scenery.scene.town?.signs ?? 0, d.params.night ?? 0);
   const cave = new CaveVisual(group, st);
   const air = new AirVisual(group, st);
   const events = new EventsVisual(group, st.events, biome, d.params.def.seed, treeShadows);
@@ -200,18 +206,27 @@ export function buildStageVisual(scene: THREE.Scene, st: StagePhysics, treeDensi
 
   const gates = new GateVisual(group, d);
   const roadside = new RoadsideVisual(group, buildRoadside(st), biome, treeDensity);
+  const streets = new StreetsVisual(group, st, buildStreets(st), treeShadows);
   const extras = new ExtrasVisual(group, st, roadMat);
   const features = new FeaturesVisual(group, st, treeShadows);
   features.glows.push(...scenery.glows, ...cave.glows, ...events.glows);
-  if (st.scenery.scene.cave) bakeLight(group, features.glows, ['terrain_', 'cave_roof', 'road_'], 0.85, look !== null);
-  else if (st.scenery.scene.fluid === 'lava' || biome === 'volcano') bakeLight(group, [...features.glows, ...lavaLight(st)], ['terrain_', 'road_'], 0.5, look !== null);
-  else if ((d.params.night ?? 0) >= 0.3) bakeLight(group, features.glows, ['terrain_', 'road_'], 0.4, look !== null);
+  const lit = [...features.glows, ...streets.glows, ...signs.glows];
+  // Light of lamps, crystals and lava on what is near them
+  const cavern = st.scenery.scene.cave !== undefined;
+  const hot = !cavern && (st.scenery.scene.fluid === 'lava' || biome === 'volcano');
+  if (cavern || hot || (d.params.night ?? 0) >= 0.3) {
+    const lights = hot ? [...lit, ...lavaLight(st)] : lit;
+    const gain = cavern ? 0.85 : hot ? 0.5 : 0.4;
+    if (look) look.lamps(st, lights, gain);
+    else bakeLight(group, lights, cavern ? ['terrain_', 'cave_roof', 'road_'] : ['terrain_', 'road_'], gain);
+  }
   const boundary = new BoundaryVisual(group, buildBoundary(st));
   look?.dress(group, st);
   scene.add(group);
   return {
     group,
     roadside,
+    streets,
     crowd,
     gates,
     extras,
@@ -226,6 +241,7 @@ export function buildStageVisual(scene: THREE.Scene, st: StagePhysics, treeDensi
       land.update(dt);
       scenery.update(dt);
       towers.update(dt);
+      signs.update(dt);
       cave.update(dt);
       events.update(dt);
       crowd.update(dt, camera, car ?? null);
@@ -236,6 +252,7 @@ export function buildStageVisual(scene: THREE.Scene, st: StagePhysics, treeDensi
       land.dispose();
       scenery.dispose();
       towers.dispose();
+      signs.dispose();
       cave.dispose();
       events.dispose();
       crowd.dispose();
@@ -244,6 +261,7 @@ export function buildStageVisual(scene: THREE.Scene, st: StagePhysics, treeDensi
       features.dispose();
       extras.dispose();
       roadside.dispose();
+      streets.dispose();
       boundary.dispose();
       gates.dispose();
       look?.undress();
