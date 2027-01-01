@@ -1773,10 +1773,10 @@ export const CONFIG = {
    *  what is different there, and most of that follows from its palette (CONFIG.sky), its weather and its night. */
   real: {
     /** QUALITY: AUTO (render/pace.ts): points of the scene per point of the page, from step to step while you drive; `out`: points of the finished
-     *  picture, as many as the screen has up to this, and only when the last step is still too much down to `outLeast`; at `lite` and below without
+     *  picture, as many as the screen has up to this, and only when the last step is slower than `shrinkS` a picture down to `outLeast`; at `lite` and below without
      *  the dearest effects; `fixed`: share of the work that does not depend on the step. Slower than `slowS` a picture on the last step: low-poly
      *  from the next race on. */
-    pace: { steps: [1.5, 1.25, 1.1, 1, 0.9, 0.8, 0.72, 0.64, 0.57], start: 0.9, out: 1.5, outLeast: 0.72, highLeast: 0.9, lite: 0.64, fixed: 0.45, settleS: 1, windowS: 1, againS: 25, trySmooth: 6, slowS: 1 / 36 },
+    pace: { steps: [1.5, 1.25, 1.1, 1, 0.9, 0.8, 0.72, 0.64, 0.57], start: 0.9, out: 1.5, outLeast: 0.72, shrinkS: 1 / 45, highLeast: 0.9, lite: 0.64, fixed: 0.45, settleS: 1, windowS: 1, againS: 25, trySmooth: 6, slowS: 1 / 36 },
     exposure: 1.04,
     hemi: 0.1, // a little plain light, so that nothing is ever black
     fog: { near: 60 },

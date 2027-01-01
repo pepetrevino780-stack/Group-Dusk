@@ -238,6 +238,16 @@ describe('realistic look: keeping the rhythm of the screen', () => {
     }
   });
 
+  it('rather loses a few pictures a second than the sharpness of the screen', () => {
+    const at = (fps: number, chip: number): number => {
+      const p = new Pace(1.25, CONFIG.real.pace.steps[CONFIG.real.pace.steps.length - 1] ?? 0);
+      for (let t = 0; t < 30; t += 1 / fps) p.note(1 / fps, chip);
+      return p.level.out;
+    };
+    expect(at(52, 18)).toBe(1.25);
+    expect(at(30, 30)).toBeLessThan(1);
+  });
+
   it('forgets a step from the time when the picture was stretched', () => {
     expect(new Pace(1.25, 0.5).level.pixels).toBe(CONFIG.real.pace.start);
     expect(new Pace(1.25, 0.72).level.pixels).toBe(0.72);

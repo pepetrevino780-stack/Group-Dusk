@@ -136,8 +136,8 @@ export class Pace {
   private down(to: number, mean: number): boolean {
     this.easy = 0;
     if (this.at >= this.steps.length - 1) {
-      // A big screen on a small chip: only here the finished picture gets smaller too
-      if (this.free && this.out > P.outLeast + 0.01) {
+      // A big screen on a small chip: only here, and only when it is really slow, the finished picture gets smaller too
+      if (this.free && mean > P.shrinkS && this.out > P.outLeast + 0.01) {
         this.out = Math.max(P.outLeast, this.out * 0.8);
         this.wait = P.settleS * 0.5;
         return true;
