@@ -1,6 +1,8 @@
 // Soft glow in front of the head and tail lamps (additive sprites, one draw call per car).
 import * as THREE from 'three';
+import { filmed } from '../render/film';
 import { CONFIG } from '../config';
+import { POINT_SCALE } from '../render/pointScale';
 import type { P3 } from './bodyShape';
 
 const G = CONFIG.carModel.glow;
@@ -8,6 +10,7 @@ const G = CONFIG.carModel.glow;
 const vert = /* glsl */ `
 attribute float aSize;
 attribute vec3 aColor;
+uniform float uScale;
 varying vec3 vColor;
 void main() {
   vColor = aColor;
@@ -15,7 +18,7 @@ void main() {
   // Glow only faces the way the lamp points (local +-x).
   vec3 n = normalize((modelViewMatrix * vec4(sign(position.x), 0.0, 0.0, 0.0)).xyz);
   float facing = clamp(dot(n, normalize(-mv.xyz)) * 1.6, 0.0, 1.0);
-  gl_PointSize = min(220.0, aSize * facing * ${CONFIG.particles.pointScale.toFixed(1)} / max(0.1, -mv.z));
+  gl_PointSize = min(0.42 * uScale, aSize * facing * uScale / max(0.1, -mv.z));
   gl_Position = projectionMatrix * mv;
   gl_Position.z -= 0.0006 * gl_Position.w;
 }`;
@@ -48,7 +51,7 @@ export class LampGlow {
     this.geo.setAttribute('aColor', new THREE.Float32BufferAttribute(col, 3));
     this.size = new THREE.Float32BufferAttribute(all.map((_, i) => (i < this.frontCount ? G.front : G.rear)), 1);
     this.geo.setAttribute('aSize', this.size);
-    this.mat = new THREE.ShaderMaterial({ vertexShader: vert, fragmentShader: frag, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+    this.mat = filmed(new THREE.ShaderMaterial({ vertexShader: vert, fragmentShader: frag, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { uScale: POINT_SCALE } }));
     this.points = new THREE.Points(this.geo, this.mat);
   }
 

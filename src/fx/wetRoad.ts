@@ -57,9 +57,18 @@ const BODY = /* glsl */ `
   vec3 N = normalize(cross(dFdx(vWetPos), dFdy(vWetPos)));
   if (N.y < 0.0) N = -N;
   // Puddles: smooth pools between rougher, merely damp patches
+#ifdef FINE
+  // (the realistic look has this noise as a picture, and lays several pictures over each other: fewer sums, same road)
+  float pool = smoothstep(0.32, 0.56, texture2D(uNoise, vWetPos.xz * 0.031).r * 0.62 + texture2D(uNoise, vWetPos.xz * 0.1 + 0.3).r * 0.38);
+#else
   float pool = smoothstep(0.42, 0.62, wNoise(vWetPos.xz * 0.16) * 0.65 + wNoise(vWetPos.xz * 0.55) * 0.35);
+#endif
   float rough = mix(0.05, 0.008, pool);
+#ifdef FINE
+  vec2 rip = vec2(texture2D(uNoise, vWetPos.xz * 0.47 + uWetTime * 0.3).r, texture2D(uNoise, vWetPos.zx * 0.47 - uWetTime * 0.27).r) - 0.5;
+#else
   vec2 rip = vec2(wNoise(vWetPos.xz * 2.6 + uWetTime * 1.7), wNoise(vWetPos.zx * 2.6 - uWetTime * 1.5)) - 0.5;
+#endif
   N = normalize(N + vec3(rip.x, 0.0, rip.y) * rough * 2.0);
   vec3 R = reflect(-V, N);
   float up = clamp(R.y, 0.0, 1.0);
@@ -71,8 +80,15 @@ const BODY = /* glsl */ `
     vec3 m = vec3(0.0);
     // Wet ground draws lights out into upright streaks
     float s = mix(0.05, 0.02, pool);
+  #ifdef FINE
+    float grain = fract(52.9829189 * fract(dot(gl_FragCoord.xy + 5.588 * uTurn, vec2(0.06711056, 0.00583715))));
+    // (a small soft picture, as light: src/real/post.ts)
+    for (int i = 0; i < 3; i++) m += texture(uMirror, uv + vec2((fract(grain + float(i) * 0.618) - 0.5) * 0.004, ((float(i) + grain) * 2.333 - 2.5) * s * 0.85)).rgb;
+    m *= 2.333;
+  #else
     float grain = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
     for (int i = 0; i < 7; i++) m += pow(texture2D(uMirror, uv + vec2((fract(grain + float(i) * 0.618) - 0.5) * 0.004, (float(i) - 2.5 + grain) * s * 0.85)).rgb, vec3(2.2));
+  #endif
     sky = mix(sky, m / 7.0 * 1.6, inside);
   }
   float facing = 1.0 - clamp(dot(V, N), 0.0, 1.0);
@@ -111,11 +127,15 @@ export function wetMaterial(m: THREE.MeshStandardMaterial, u: WetUniforms, lamps
   if (m.userData['wet']) return;
   m.userData['wet'] = u;
   m.defines = { ...m.defines, WET_LAMPS: MIRROR_TAILS + lamps };
-  m.onBeforeCompile = (sh) => {
+  // On top of what the realistic look made of it
+  const before = m.onBeforeCompile;
+  const key = Object.prototype.hasOwnProperty.call(m, 'customProgramCacheKey') ? m.customProgramCacheKey() : '';
+  m.onBeforeCompile = (sh, r) => {
+    before.call(m, sh, r);
     Object.assign(sh.uniforms, u);
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWetPos;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvWetPos = (modelMatrix * vec4(position, 1.0)).xyz;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\n${HEAD}`).replace('#include <tonemapping_fragment>', BODY);
   };
-  m.customProgramCacheKey = () => `wet-road-${lamps}`;
+  m.customProgramCacheKey = () => `wet-road-${lamps}${key}`;
   m.needsUpdate = true;
 }

@@ -1,142 +1,142 @@
-// Store covers for the CrazyGames submission (docs: requirements/game-covers, checked
-// 2026-12-16): landscape 1920x1080, portrait 800x1200, square 800x800; no borders, no text
-// except the title, no icons or store logos. Original art: a posed hero shot of our own car on
-// one of our own stages, rendered by the game engine, plus the title in the game's menu font.
-// Not part of the game download (written to store/).
+// Store covers for the CrazyGames submission (docs: requirements/game-covers, checked 2026-12-29): landscape 1920x1080,
+// portrait 800x1200, square 800x800; no borders, no text but the title, nothing blurry, not a plain screenshot.
+// The game itself takes the picture: a real slide into the sunset with a rival on the tail, seen by a camera of its own,
+// with thicker dust than usual and the title over it. Not part of the game download (written to store/).
 //
 // Usage: start the dev server (npm run dev -- --port 5173), then
-//   node scripts/cover.mjs [baseUrl] [outDir]
-// Needs Playwright with Chromium (set PLAYWRIGHT_DIR if it is installed outside this project).
+//   node scripts/cover.mjs [baseUrl] [outDir] [landscape,portrait,square]
+// Needs Playwright with Chromium (set PLAYWRIGHT_DIR if it is installed outside this project) and ffmpeg.
 import { createRequire } from 'node:module';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, rmSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 
 const base = process.argv[2] ?? 'http://localhost:5173/';
 const outDir = process.argv[3] ?? new URL('../store/', import.meta.url).pathname;
+const only = process.argv[4]?.split(',');
 const require = createRequire(process.env.PLAYWRIGHT_DIR ? join(process.env.PLAYWRIGHT_DIR, 'x.js') : import.meta.url);
 const { chromium } = require('playwright');
 
-// Stage and car for the shot (our own content: Sundown Plateau, Hartwell Comet).
-const STAGE = 'desert-04';
-const CAR = 'comet';
-const LOOK = {
-  primary: '#f3ead8',
-  secondary: '#2b1055',
-  finish: 'gloss',
-  rimId: 'rim-star',
-  rimColor: '#ffd166',
-  rimScale: 1,
-  tint: 2,
-  decalIds: ['decal-star'],
-  raceNumber: 7,
-  liveryId: 'livery-stripes',
-};
-
-/** Per-format camera and title layout (fractions of the image). */
-// shiftX / shiftY move the car right / down by that fraction of the image (title space).
+const STAGE = 'forest-05';
+const FROM_M = 300; // the slide begins here...
+const TICKS = 58; // ...and the picture is taken so many ticks later
+/** Camera from the car: ahead, to its right, above the road (m), lens; looks at ahead, right, above. Title: left, top, width (%). */
 const FORMATS = [
-  { name: 'landscape', w: 1920, h: 1080, fov: 30, dist: 9.5, side: 3.2, height: 0.65, shiftX: -0.16, shiftY: 0.12, title: { top: 0.07, left: 0.05, size: 0.15, align: 'left' } },
-  { name: 'portrait', w: 800, h: 1200, fov: 40, dist: 10.5, side: 2.4, height: 0.6, shiftX: 0, shiftY: 0.2, title: { top: 0.05, left: 0, size: 0.115, align: 'center' } },
-  { name: 'square', w: 800, h: 800, fov: 34, dist: 10, side: 2.8, height: 0.6, shiftX: 0, shiftY: 0.18, title: { top: 0.05, left: 0, size: 0.115, align: 'center' } },
-];
+  { name: 'landscape', w: 1920, h: 1080, cam: [5.7, -3.3, 0.5, 40], at: [0.1, 1.15, 1.12], logo: [2.6, 3.5, 46], rival: [-9, 13.2, -0.62] },
+  { name: 'portrait', w: 800, h: 1200, cam: [5.3, -2.7, 0.55, 53], at: [0, 0.25, 1.55], logo: [4, 3, 92], rival: [-9, 8.6, -0.5] },
+  { name: 'square', w: 800, h: 800, cam: [5.5, -3, 0.5, 47], at: [0.1, 0.35, 1.45], logo: [10, 2, 80], rival: [-9, 9.4, -0.55] },
+].filter((f) => !only || only.includes(f.name));
 
 mkdirSync(outDir, { recursive: true });
 const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 for (const f of FORMATS) {
-  const page = await browser.newPage({ viewport: { width: f.w, height: f.h }, deviceScaleFactor: 1 });
-  const save = JSON.stringify({ v: 2, tutorialDone: true, lastStage: STAGE, settings: { quality: 'high' } });
-  await page.addInitScript((j) => localStorage.setItem('group-dusk-save', j), save);
+  // Twice the size, then scaled down: clean edges
+  const page = await browser.newPage({ viewport: { width: f.w, height: f.h }, deviceScaleFactor: 2 });
+  page.on('pageerror', (e) => console.error(e.stack));
+  const save = { v: 2, layoutV: 4, tutorialDone: true, races: 52, nitro: true, settings: { quality: 'high', autoQuality: false, pixels: 2, raceLine: 'off', intro: false, podium: false } };
+  await page.addInitScript((j) => localStorage.setItem('group-dusk-save', j), JSON.stringify(save));
   await page.route('**/sdk.crazygames.com/**', (r) => r.abort('blockedbyclient'));
   await page.goto(`${base}?noTutorial`);
-  await page.waitForFunction(() => document.getElementById('boot')?.classList.contains('hide'), null, { timeout: 60000 });
-  await page.waitForTimeout(800);
-  await page.evaluate(async ({ f, CAR, LOOK }) => {
-    const gd = window.__gd;
-    gd.loop.stop();
-    const css = document.createElement('style');
-    css.textContent = '.gd-screens,.gd-ach,.gd-toast,.gd-touch,.gd-banner,.gd-adwait{display:none!important}';
-    document.head.appendChild(css);
-    const { CarVisual } = await import('/src/car/carVisual.ts');
-    const { poseAtSample } = await import('/src/stage/stageGen.ts');
-    const rc = gd.rc;
-    // The game's own three.js classes (no second copy of the library on the page).
-    const THREE = {
-      Vector3: rc.camera.position.constructor,
-      Quaternion: rc.camera.quaternion.constructor,
-      PerspectiveCamera: rc.camera.constructor,
+  await page.waitForFunction(() => document.getElementById('boot')?.classList.contains('hide'), null, { timeout: 120000 });
+  await page.addStyleTag({ content: '.gd-screens,.gd-screen,.gd-ach,.gd-toast,.gd-ui,.hud,.gd-touch,.gd-banner{display:none!important} .cv{position:fixed;inset:0;pointer-events:none;z-index:200} .cv svg{position:absolute;filter:drop-shadow(0 10px 26px #1a0a2c99)}' });
+  await page.evaluate(async ({ f, STAGE, FROM_M, TICKS }) => {
+    const { CONFIG } = await import('/src/config.ts');
+    const { LOGO } = await import('/src/ui/icons.ts');
+    const THREE = await import('/node_modules/.vite/deps/three.js');
+    CONFIG.speedFx.blur.max *= f.w > f.h ? 0.8 : 0.3; // the car is not in the middle of every picture
+    const g = window.__gd;
+    const a = g.app;
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    await a.drive(a.careerPlan(STAGE));
+    for (let i = 0; i < 400 && a.intro; i++) await wait(50);
+    g.loop.stop();
+    const s = g.session;
+    a.setAutodrive(true);
+    await wait(1500);
+    const draw = a.drawWorld;
+    a.drawWorld = () => {};
+    let now = 1e6;
+    const step = (n) => {
+      for (let i = 0; i < n; i++) g.loop.frame((now += 1000 / 60));
     };
-    const d = gd.stage.physics.data;
-    // Sun direction on the ground plane: the camera looks toward the sun, the car faces us.
-    const sun = rc.sky.getSunDirection(new THREE.Vector3());
-    const sunH = new THREE.Vector3(sun.x, 0, sun.z).normalize();
-    let best = -1;
-    let bestScore = -Infinity;
-    for (let i = Math.floor(d.count * 0.15); i < d.count * 0.85; i++) {
-      const k = i * 3;
-      const t = new THREE.Vector3(d.tan[k], 0, d.tan[k + 2]).normalize();
-      // Straight, flat road running toward the sun (either direction).
-      const score = Math.abs(t.dot(sunH)) * 2 - Math.abs(d.curvature[i]) * 400 - Math.abs(d.grade[i]) * 6;
-      if (score > bestScore) {
-        bestScore = score;
-        best = i;
+    for (let k = 0; s.race.progress.s < FROM_M && k < 4000; k++) step(1);
+    a.setAutodrive(false);
+    let k = 0;
+    a.input.poll = () => {
+      k++;
+      Object.assign(a.input.state, { throttle: 1, brake: 0, steer: k < 34 ? 1 : 0.75, handbrake: k > 3 && k < 13, boost: false, resetPressed: false, cameraPressed: false });
+    };
+    step(TICKS);
+    a.drawWorld = draw;
+    const v = s.vehicle;
+    const q = v.currQuat;
+    const p = v.currPos;
+    const l = Math.hypot(1 - 2 * (q.y * q.y + q.z * q.z), 2 * (q.x * q.z - q.w * q.y));
+    const fx = (1 - 2 * (q.y * q.y + q.z * q.z)) / l;
+    const fz = (2 * (q.x * q.z - q.w * q.y)) / l;
+    const at = (ahead, right, up) => [p.x + fx * ahead - fz * right, p.y + up, p.z + fz * ahead + fx * right];
+    // The rival: right behind, in the dust
+    const near = s.opponents.map((o) => o.visual?.root).filter(Boolean);
+    near.forEach((root, i) => {
+      root.visible = i === 0;
+      if (i > 0) return;
+      const [x, , z] = at(f.rival[0], f.rival[1], 0);
+      const d = a.stage.physics.data;
+      let [y, best] = [p.y, 1e9];
+      for (let j = 0; j < d.count; j++) {
+        const e = Math.hypot(d.pos[j * 3] - x, d.pos[j * 3 + 2] - z);
+        if (e < best) [best, y] = [e, d.pos[j * 3 + 1]];
       }
-    }
-    const pose = { pos: new THREE.Vector3(), rot: new THREE.Quaternion() };
-    poseAtSample(d, best, 0.45, pose);
-    const q = new THREE.Quaternion(pose.rot.x, pose.rot.y, pose.rot.z, pose.rot.w);
-    const fwd = new THREE.Vector3(1, 0, 0).applyQuaternion(q);
-    if (fwd.dot(sunH) > 0) q.premultiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI));
-    const car = new CarVisual(CAR, LOOK);
-    car.setPose(new THREE.Vector3(pose.pos.x, pose.pos.y, pose.pos.z), q);
-    car.setWheelPose(0.18, 0);
-    rc.scene.add(car.root);
-    const p = car.root.position;
-    fwd.set(1, 0, 0).applyQuaternion(q).setY(0).normalize();
-    const right = new THREE.Vector3(0, 1, 0).cross(fwd).normalize();
-    const cam = new THREE.PerspectiveCamera(f.fov, f.w / f.h, 0.1, 2000);
-    cam.position.copy(p).addScaledVector(fwd, f.dist).addScaledVector(right, f.side).add(new THREE.Vector3(0, f.height, 0));
-    cam.lookAt(p.x, p.y + 0.55, p.z);
-    // Frame the car off-centre (title space) without changing the perspective.
-    cam.setViewOffset(f.w, f.h, -f.shiftX * f.w, -f.shiftY * f.h, f.w, f.h);
-    // Warm fill light from the camera side: the sun is behind the car (cover art only).
-    const fill = new rc.sun.constructor(0xffc9a0, 1.6);
-    fill.position.copy(cam.position).add(new THREE.Vector3(0, 3, 0));
-    fill.target = car.root;
-    rc.scene.add(fill);
-    rc.followShadow(p.x, p.y, p.z);
-    rc.renderer.setSize(f.w, f.h, false);
-    rc.renderer.render(rc.scene, cam);
-    rc.renderer.render(rc.scene, cam); // second frame: shadow map settled
-    // Title: the game's menu font, sunset gradient, chunky outline (no other text).
-    const t = document.createElement('div');
-    const size = Math.round(f.h * f.title.size);
-    t.textContent = 'GROUP DUSK';
-    Object.assign(t.style, {
-      position: 'fixed',
-      top: `${f.title.top * f.h}px`,
-      left: f.title.align === 'center' ? '0' : `${f.title.left * f.w}px`,
-      right: f.title.align === 'center' ? '0' : 'auto',
-      textAlign: f.title.align,
-      zIndex: '999',
-      font: `${size}px 'Russo One', sans-serif`,
-      letterSpacing: '0.04em',
-      lineHeight: '1',
-      whiteSpace: f.name === 'landscape' ? 'nowrap' : 'normal',
-      backgroundImage: 'linear-gradient(180deg, #fff4e0 0%, #ffd166 45%, #ff5e9c 100%)',
-      webkitBackgroundClip: 'text',
-      backgroundClip: 'text',
-      color: 'transparent',
-      webkitTextStroke: `${Math.max(2, Math.round(size * 0.045))}px #2b1055`,
-      filter: `drop-shadow(${Math.round(size * 0.06)}px ${Math.round(size * 0.06)}px 0 #2b1055)`,
+      root.position.set(x, y + (p.y - d.pos[s.race.progress.sample * 3 + 1]), z);
+      const yaw = Math.atan2(-fz, fx) + f.rival[2];
+      root.quaternion.set(0, Math.sin(yaw / 2), 0, Math.cos(yaw / 2));
+      root.updateMatrixWorld(true);
     });
-    if (f.name !== 'landscape') t.innerHTML = 'GROUP<br>DUSK';
-    document.body.appendChild(t);
-    await document.fonts.ready;
-  }, { f, CAR, LOOK });
-  await page.waitForTimeout(300);
-  const file = join(outDir, `cover-${f.name}-${f.w}x${f.h}.png`);
-  await page.screenshot({ path: file });
-  console.log('wrote', file);
+    // Dust in the style of the game's clouds: faceted lumps thrown out by the rear wheels, growing on their way
+    let seed = 7;
+    const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    const lump = new THREE.IcosahedronGeometry(1, 1).toNonIndexed();
+    const bump = lump.getAttribute('position');
+    for (let i = 0; i < bump.count; i++) {
+      const h = 0.86 + 0.28 * Math.abs(Math.sin(bump.getX(i) * 9 + bump.getY(i) * 7 + bump.getZ(i) * 5));
+      bump.setXYZ(i, bump.getX(i) * h, bump.getY(i) * h, bump.getZ(i) * h);
+    }
+    lump.computeVertexNormals();
+    const put = (ahead, right, up, size, color, opacity) => {
+      const m = new THREE.Mesh(lump, new THREE.MeshLambertMaterial({ color, emissive: opacity < 1 ? 0xb0683a : 0, transparent: opacity < 1, opacity, depthWrite: opacity === 1, flatShading: true }));
+      m.position.set(...at(ahead, right, up - 0.55));
+      m.scale.set(size, size * 0.8, size);
+      m.rotation.set(rnd() * 6, rnd() * 6, rnd() * 6);
+      g.rc.scene.add(m);
+    };
+    for (let i = 0; i < 150; i++) {
+      const k = (i / 150) ** 1.1; // 0 = at the wheel, 1 = far behind
+      const wheel = i % 3 ? -0.95 : 0.7;
+      const size = 0.13 + k * 1.05 * (0.5 + rnd() * 0.7);
+      put(-1.5 - k * 9 - rnd() * 0.8, wheel - k * 4.4 + (rnd() - 0.5) * (0.4 + k * 3.4), 0.08 + size * 0.7 + rnd() * k * 1.9, size, [0xffdcb0, 0xf6c08c, 0xffe9c8][i % 3], 0.62 - k * 0.42);
+    }
+    for (let i = 0; i < 26; i++) put(-1.2 - rnd() * 3, -1 - rnd() * 1.4, 0.1 + rnd() * 1.1, 0.018 + rnd() * 0.03, 0x6a3a20, 1);
+    const cam = g.rc.camera;
+    cam.position.set(...at(f.cam[0], f.cam[1], f.cam[2]));
+    cam.up.set(0, 1, 0);
+    cam.lookAt(...at(f.at[0], f.at[1], f.at[2]));
+    cam.fov = f.cam[3];
+    cam.updateProjectionMatrix();
+    cam.updateMatrixWorld();
+    a.drawWorld();
+    const over = document.createElement('div');
+    over.className = 'cv';
+    over.style.background = 'linear-gradient(180deg,#2b105580 0%,#2b105500 42%),radial-gradient(120% 100% at 50% 45%,#0000 62%,#1a0a2c88 100%)';
+    over.innerHTML = LOGO;
+    Object.assign(over.firstElementChild.style, { left: `${f.logo[0]}%`, top: `${f.logo[1]}%`, width: `${f.logo[2]}%` });
+    document.body.append(over);
+  }, { f, STAGE, FROM_M, TICKS });
+  const out = join(outDir, `cover-${f.name}-${f.w}x${f.h}.png`);
+  const big = `${out}.2x.png`;
+  await page.screenshot({ path: big });
+  execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-i', big, '-vf', `scale=${f.w}:${f.h}:flags=lanczos`, out]);
+  if (!process.env.KEEP_2X) rmSync(big); // the preview videos begin with this picture (scripts/preview.mjs)
   await page.close();
+  console.log(`cover: ${out}`);
 }
 await browser.close();

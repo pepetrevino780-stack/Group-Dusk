@@ -174,6 +174,7 @@ export class ParkedCar {
     });
     this.place(car);
     this.rc.scene.add(car.root);
+    this.rc.real?.coat(car);
     if (!first && !this.calm) this.arrive = D.arriveS;
   }
 

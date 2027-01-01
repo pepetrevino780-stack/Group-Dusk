@@ -75,16 +75,23 @@ export function generateStageGeometry(params: StageParams): Omit<StagePhysics, '
   const features = buildFeatures(data, index, terrain);
   const egg = eggSpot(params.def.id, sides);
   const scenery = buildScenery(terrain, data, index, sides, land, features, egg ? [egg] : []);
-  const events = placeEvents({ data, terrain, features, scenery });
+  const events = placeEvents({ data, terrain, features, scenery, index, sides });
   // Trees make room for stands, tents and flags
-  for (const e of events.props) if (e.kind !== 'gantry') scenery.clear.push({ x: e.x, z: e.z, r: e.kind === 'stand' ? e.size / 2 + 5 : e.kind === 'fans' || e.kind === 'feather' ? 3 : 6, soft: e.kind === 'fans' || e.kind === 'feather' });
+  for (const e of events.props) if (e.kind !== 'gantry') scenery.clear.push({ x: e.x, z: e.z, r: e.kind === 'stand' ? e.size / 2 + 5 : e.kind === 'feather' ? 3 : 6, soft: e.kind === 'feather' });
+  // ... and do not stand in the way of those who watch
+  for (const g of events.groups) {
+    const yaw = g.people[0]?.yaw ?? 0;
+    scenery.clear.push({ x: g.x, z: g.z, r: g.r + 1.5, soft: false });
+    for (const ahead of [7, 12]) scenery.clear.push({ x: g.x + Math.sin(yaw) * ahead, z: g.z + Math.cos(yaw) * ahead, r: Math.max(4, g.r * 0.8), soft: true });
+  }
   const road = buildRoadChunks(data);
   const trees = scatterTrees(data, index, terrain, seed, sides, features, scenery);
   const hit = makeRoadHit();
   // Houses, water, bridges, tunnels, landmarks and secrets keep their ground
-  const taken = (trees: boolean) => (x: number, z: number): boolean => (scenery.sea !== null && terrainHeightAt(terrain, x, z) < scenery.sea.y + 0.7) || scenery.clear.some((c) => (trees || !c.soft) && Math.abs(c.x - x) < c.r && Math.hypot(c.x - x, c.z - z) < c.r) || (index.nearest(x, z, 60, hit) ? zoneBlocks(features, hit.s, hit.dist - hit.width / 2, x, z) : features.houses.some((h) => Math.hypot(h.x - x, h.z - z) < Math.max(h.hx, h.hz) + 1.5));
-  const lowPlants = placeLow(terrain, data, scenery, taken(false), (x, z, m) => (index.nearest(x, z, 60, hit) ? hit.dist - hit.width / 2 : 60) > m && sideEdge(sides, x, z, 20) > m);
-  const farPlants = placeFar(terrain, data, scenery, taken(true));
+  const taken = (trees: boolean) => (x: number, z: number): boolean => (scenery.sea !== null && terrainHeightAt(terrain, x, z) < scenery.sea.y + 0.7) || scenery.plots?.near(x, z, 1) || scenery.clear.some((c) => !c.house && (trees || !c.soft) && Math.abs(c.x - x) < c.r && Math.hypot(c.x - x, c.z - z) < c.r) || (index.nearest(x, z, 60, hit) ? zoneBlocks(features, hit.s, hit.dist - hit.width / 2, x, z) : features.houses.some((h) => Math.hypot(h.x - x, h.z - z) < Math.max(h.hx, h.hz) + 1.5));
+  const clearOf = (x: number, z: number, m: number): boolean => (index.nearest(x, z, 60, hit) ? hit.dist - hit.width / 2 : 60) > m && sideEdge(sides, x, z, 20) > m;
+  const lowPlants = placeLow(terrain, data, scenery, taken(false), clearOf);
+  const farPlants = placeFar(terrain, data, scenery, taken(true), clearOf);
   const bales = placeBales(data, index);
   const rocks = placeRocks(data, index);
   const lift = CONFIG.gates.respawnLift;

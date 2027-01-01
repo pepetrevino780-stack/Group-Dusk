@@ -1,6 +1,7 @@
 // Checkpoints as see-through light gates: nothing solid, drive straight through. The next one
 // glows and its arrows move, later ones are faint, a passed one flashes green and fades away.
 import * as THREE from 'three';
+import { filmed } from '../render/film';
 import { CONFIG } from '../config';
 import type { StageData } from './stageGen';
 
@@ -40,7 +41,7 @@ void main() {
   float a = line + glow + fill + arrows + uCheck * band * (0.12 + 0.6 * chk) + uFlash * 0.35;
   a *= smoothstep(-0.2, 0.5, vM.y + 0.2);
   a *= uAmt * smoothstep(${G.nearFade[0].toFixed(1)}, ${G.nearFade[1].toFixed(1)}, vDepth) * (1.0 - smoothstep(${G.farFade[0].toFixed(1)}, ${G.farFade[1].toFixed(1)}, vDepth));
-  gl_FragColor = vec4(mix(uColor, vec3(1.0), line * 0.45), min(1.0, a));
+  gl_FragColor = vec4(mix(uColor, vec3(1.0), line * 0.45), min(1.0, a) * (1.0 - 0.3 * uFilm)); // (mixed as light, half as much covers as much)
 }`;
 
 interface Gate {
@@ -64,7 +65,7 @@ export class GateVisual {
       const finish = n === at.length - 1;
       const color = new THREE.Color(finish ? G.finish : n === 0 ? G.start : G.next);
       const w = (d.width[i] ?? 6) + 2 * G.edgeM;
-      const mat = new THREE.ShaderMaterial({
+      const mat = filmed(new THREE.ShaderMaterial({
         vertexShader: vert,
         fragmentShader: frag,
         transparent: true,
@@ -75,7 +76,7 @@ export class GateVisual {
           THREE.UniformsLib.fog,
           { uSize: { value: new THREE.Vector2(w, G.heightM) }, uColor: { value: color.clone() }, uAmt: { value: 0 }, uTime: { value: 0 }, uCheck: { value: finish ? 1 : 0 }, uFlash: { value: 0 } },
         ]),
-      });
+      }));
       const m = new THREE.Mesh(this.geo, mat);
       const k = i * 3;
       m.position.set(d.pos[k] ?? 0, (d.pos[k + 1] ?? 0) - 0.15, d.pos[k + 2] ?? 0);

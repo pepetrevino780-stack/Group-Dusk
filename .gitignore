@@ -4,3 +4,7 @@ dist
 .DS_Store
 coverage
 assets-src/**/*.tmp
+release
+store/*.2x.png
+store/.frames-*
+store/*.mp4

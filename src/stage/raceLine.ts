@@ -1,6 +1,7 @@
 // The racing line painted on the road ahead: chevrons along the best path, green = full gas,
 // yellow = ease off, red = brake (compared with the car's speed right now). Visual only.
 import * as THREE from 'three';
+import { filmed } from '../render/film';
 import { CONFIG } from '../config';
 import type { StageData } from './stageGen';
 
@@ -71,7 +72,7 @@ export class RaceLine {
     this.geo.setAttribute('aV', new THREE.BufferAttribute(v, 1));
     this.geo.setAttribute('aU', new THREE.BufferAttribute(u, 1));
     this.geo.setIndex(idx);
-    this.mat = new THREE.ShaderMaterial({
+    this.mat = filmed(new THREE.ShaderMaterial({
       vertexShader: vert,
       fragmentShader: frag,
       transparent: true,
@@ -85,7 +86,7 @@ export class RaceLine {
         THREE.UniformsLib.fog,
         { uS: { value: 0 }, uSpeed: { value: 0 }, uLen: { value: d.closed ? d.lengthM : 0 }, uTime: { value: 0 }, uGo: { value: new THREE.Color(L.go) }, uEase: { value: new THREE.Color(L.ease) }, uStop: { value: new THREE.Color(L.stop) } },
       ]),
-    });
+    }));
     this.mesh = new THREE.Mesh(this.geo, this.mat);
     this.mesh.renderOrder = 2;
     this.mesh.frustumCulled = false;

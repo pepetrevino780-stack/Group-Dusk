@@ -8,6 +8,9 @@ import { treeVisible } from './decoration';
 import { LOW, SHINES, TALL, type PlantKind } from './flora';
 import { FAR_OF, farModel, plantModel, type FarShape } from './plantModels';
 import type { StagePhysics } from './stagePhysics';
+import { plantKind, type RealLook } from '../real/look';
+import { smoothNormals } from '../real/ground';
+import { realMaterial, type Surface } from '../real/surface';
 
 const F = CONFIG.flora;
 
@@ -81,18 +84,31 @@ export class FloraVisual {
   private lastYaw = 9;
   private readonly look = new THREE.Vector3();
 
-  constructor(parent: THREE.Object3D, st: StagePhysics, density: number, shadows: boolean) {
+  private readonly real: RealLook | null;
+
+  constructor(parent: THREE.Object3D, st: StagePhysics, density: number, shadows: boolean, look: RealLook | null = null) {
+    this.real = look;
     this.group.name = 'flora';
     this.biome = st.data.params.def.biome;
     const high = density > 0.6;
-    const near = high ? F.nearM : F.nearM * 0.62;
+    const near = look ? CONFIG.real.tree.nearM : high ? F.nearM : F.nearM * 0.62;
     const low = high ? F.lowM : F.lowM * 0.55;
     const T = st.trees;
     const W = st.farPlants;
     const pick: Array<[number, 0 | 1]> = [];
-    for (let i = 0; i < T.count; i++) if (treeVisible(T, i, density)) pick.push([i, 0]);
-    for (let i = 0; i < W.count; i++) if ((W.keep[i] ?? 0) < density) pick.push([i, 1]);
-    const tall = this.layer(pick.length, near + F.hystM);
+    const dry = (S: { pos: Float32Array }, i: number): boolean => !look?.onIce(st, S.pos[i * 3] ?? 0, S.pos[i * 3 + 2] ?? 0);
+    for (let i = 0; i < T.count; i++) if (treeVisible(T, i, density) && dry(T, i)) pick.push([i, 0]);
+    for (let i = 0; i < W.count; i++) if ((W.keep[i] ?? 0) < density && dry(W, i)) pick.push([i, 1]);
+    const extra = look ? look.thicket(st, TALL[this.biome], pick.map(([i, w]) => [w ? W : T, i] as const)) : [];
+    const tall = this.layer(pick.length + extra.length, near + F.hystM);
+    extra.forEach((e, j) => {
+      const k = pick.length + j;
+      tall.pos.set([e.x, e.y, e.z], k * 3);
+      tall.scale[k] = e.scale;
+      tall.yaw[k] = e.yaw;
+      tall.kind[k] = e.kind;
+      tall.tint[k] = (e.yaw * 13.7) % 1;
+    });
     pick.forEach(([i, w], k) => {
       const S = w ? W : T;
       tall.pos.set([S.pos[i * 3] ?? 0, S.pos[i * 3 + 1] ?? 0, S.pos[i * 3 + 2] ?? 0], k * 3);
@@ -103,9 +119,19 @@ export class FloraVisual {
     });
     this.fill(tall, TALL[this.biome], plantMaterial(this.u, 0, near, 0, F.sway), shadows, () => plantMaterial(this.u, 0, near, 0, 0, 0.9));
     this.far(tall, plantMaterial(this.u, near, Infinity, 0, 0), high ? 1 : 0.62, () => plantMaterial(this.u, near, Infinity, 0, 0, 0.8));
+    if (look) {
+      const all: Array<{ kind: PlantKind; x: number; y: number; z: number; scale: number }> = [];
+      for (let i = 0; i < tall.scale.length; i++) {
+        const kind = TALL[this.biome][tall.kind[i] ?? 0];
+        if (look.woods.has(kind)) all.push({ kind, x: tall.pos[i * 3] ?? 0, y: tall.pos[i * 3 + 1] ?? 0, z: tall.pos[i * 3 + 2] ?? 0, scale: tall.scale[i] ?? 1 });
+      }
+      const sh = look.woods.shadows(all, look.sky.sunDir);
+      this.own.push(...sh.own);
+      this.group.add(sh.group);
+    }
     const L = st.lowPlants;
     const keep: number[] = [];
-    for (let i = 0; i < L.count; i++) if ((L.keep[i] ?? 0) < (high ? 1 : 0.42)) keep.push(i);
+    for (let i = 0; i < L.count; i++) if ((L.keep[i] ?? 0) < (high ? 1 : 0.42) && dry(L, i)) keep.push(i);
     const lowL = this.layer(keep.length, low);
     keep.forEach((i, k) => {
       lowL.pos.set([L.pos[i * 3] ?? 0, L.pos[i * 3 + 1] ?? 0, L.pos[i * 3 + 2] ?? 0], k * 3);
@@ -152,13 +178,37 @@ export class FloraVisual {
       }
       n.forEach((v, k) => (most[k] = Math.max(most[k] ?? 0, v)));
     }
+    const real = this.real;
+    let leaves: THREE.Material | null = null;
+    const made = new Map<Surface, THREE.Material>();
     kinds.forEach((k, i) => {
-      const g = plantModel(k);
-      const im = new THREE.InstancedMesh(g, SHINES.has(k) ? shine() : mat, Math.max(1, most[i] ?? 0));
+      const own = real?.woods.near.get(k);
+      const g = own ? own.clone() : plantModel(k);
+      let m = SHINES.has(k) ? shine() : mat;
+      if (real && own) {
+        if (!leaves) this.own.push((leaves = real.woods.nearMaterial(this.u, l.reach - (kinds === LOW[this.biome] ? 0 : F.hystM), kinds === LOW[this.biome] ? 0.02 : undefined)));
+        m = leaves;
+      } else if (real) {
+        // One material per kind of surface, whatever the plant
+        const kind = plantKind(k);
+        smoothNormals(g);
+        const have = SHINES.has(k) ? undefined : made.get(kind);
+        if (have) m = have;
+        else {
+          const low = kinds === LOW[this.biome];
+          const round = plantMaterial(this.u, 0, l.reach, low ? 18 : 0, kind === 'thing' && !SHINES.has(k) ? (low ? F.sway * 5 : F.sway) : 0, SHINES.has(k) ? 0.9 : 0);
+          round.flatShading = false;
+          m = round;
+          realMaterial(round, real.u, kind);
+          this.own.push(m);
+          if (!SHINES.has(k)) made.set(kind, m);
+        }
+      }
+      const im = new THREE.InstancedMesh(g, m, Math.max(1, most[i] ?? 0));
       im.count = 0;
       im.frustumCulled = false; // refilled with what is in view
-      im.castShadow = shadows;
-      im.receiveShadow = false;
+      im.castShadow = shadows && !(real && own); // (the firs of that look have cheaper ones)
+      im.receiveShadow = real !== null;
       im.name = `plants_${k}`;
       im.setColorAt(0, _c.setHex(0xffffff));
       im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -185,12 +235,38 @@ export class FloraVisual {
     for (let i = 0; i < l.scale.length; i++) {
       const spec = FAR_OF[kinds[l.kind[i] ?? 0] ?? 'pine'];
       if (!spec || ((l.tint[i] ?? 0) * 5.3) % 1 > share) continue;
-      const key = `${spec[0]}|${Math.floor((l.pos[i * 3] ?? 0) / F.chunkM)}|${Math.floor((l.pos[i * 3 + 2] ?? 0) / F.chunkM)}`;
+      const photo = this.real?.woods.has(kinds[l.kind[i] ?? 0]) === true;
+      const square = this.real && !photo ? F.chunkM * 2.5 : F.chunkM;
+      const key = `${photo ? 'photo' : spec[0]}|${Math.floor((l.pos[i * 3] ?? 0) / square)}|${Math.floor((l.pos[i * 3 + 2] ?? 0) / square)}`;
       const b = buckets.get(key);
       if (b) b.push(i);
       else buckets.set(key, [i]);
     }
+    let photos: THREE.Material | null = null;
     for (const [key, list] of buckets) {
+      const real = this.real;
+      if (real && key.startsWith('photo|')) {
+        // Every tree of a square in one go, whatever its kind
+        if (!photos) this.own.push((photos = real.woods.farMaterial(this.u, CONFIG.real.tree.nearM)));
+        const g = real.woods.quad.clone();
+        const which = new Float32Array(list.length);
+        const im = new THREE.InstancedMesh(g, photos, list.length);
+        list.forEach((i, j) => {
+          const k = kinds[l.kind[i] ?? 0] ?? 'snowPine';
+          const [hw, h] = real.woods.farSize(k);
+          const s = l.scale[i] ?? 1;
+          which[j] = real.woods.which(k);
+          _p.set(l.pos[i * 3] ?? 0, l.pos[i * 3 + 1] ?? 0, l.pos[i * 3 + 2] ?? 0);
+          im.setMatrixAt(j, _m.compose(_p, _q.identity(), _s.set(hw * s, h * s, hw * s)));
+          im.setColorAt(j, this.tint(l.tint[i] ?? 0));
+        });
+        g.setAttribute('aWhich', new THREE.InstancedBufferAttribute(which, 1));
+        im.computeBoundingSphere();
+        im.name = `woods_${key}`;
+        this.own.push(im, im.geometry);
+        this.group.add(im);
+        continue;
+      }
       const shape = key.split('|')[0] as FarShape;
       let g = shapes.get(shape);
       if (!g) {

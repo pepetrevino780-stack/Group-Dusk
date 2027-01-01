@@ -1169,7 +1169,7 @@ Looks, camera and sound only: the tow (`CONFIG.draft`, `mods.draft`) and the boo
 - Tests: `tests/maps.test.ts` (ten per land, own names, own roads, tables, pictures), `tests/scenery.test.ts` runs over all 80.
 
 ## Four new cars and real drivetrains (28 Dec; requested by the owner)
-- **Falken Sturm** (AWD), **Kessler Tempest** (AWD), **Vesper Spectra** (RWD), **Calloway Titan** (4WD, the first
+- **Habicht Sturm** (AWD; another maker name in the brief, see "Release"), **Kessler Tempest** (AWD), **Vesper Spectra** (RWD), **Calloway Titan** (4WD, the first
   with that drive). For sale between the Mule and the Kaze (2,900 to 7,000), so prices still rise along the list.
   The secret car is not one of them and was not touched.
 - **One set of physics, one table.** `CONFIG.drives` holds what each kind of drive does (front share, traction,
@@ -1198,7 +1198,8 @@ Looks, camera and sound only: the tow (`CONFIG.draft`, `mods.draft`) and the boo
   `probe -- npc` (a rival in every body), `probe -- grounds` (what the roads of each land are made of).
 - Models: `carExtras.ts` (own wings, lamp pods, hood vents, the truck's armour and bed). Original designs; the
   owner's pictures were a direction, not a template.
-- "Falken" is also a real tyre brand that is active in motorsport. The owner chose the name; tell him before launch.
+- The maker name in the brief for the Sturm is also a real tyre brand that is active in motorsport. For the release (30 Dec) it became
+  "Habicht" (German for hawk instead of falcon). One word in `CONFIG.cars.sturm.name` if the owner wants something else.
 
 ## Main menu: your car on the next race's road (28 Dec; requested by the owner, with a reference picture)
 
@@ -1315,3 +1316,115 @@ Looks, camera and sound only: the tow (`CONFIG.draft`, `mods.draft`) and the boo
   stages, keys 0.23 s late, no help: eight stages, 0 finished before, 8 now; all maps once: 79 of 80 finished, loop-lake runs
   past the probe's 200 s as it does on Easy without help). Guards: `tests/sport.test.ts`.
 - The stand-in in `help.probe` moved its key twice per tick during a slide; older DRIFT=1 numbers in these notes are from before that.
+
+## Release 1.0.0 for CrazyGames (29 Dec; requested by the owner: "prep the game for release")
+- Checked against docs.crazygames.com on 29 Dec 2026: requirements/intro, technical, gameplay, ads, quality, game-covers,
+  account-integration; sdk/video-ads, sdk/user. New games start in **Basic Launch** (7 to 21 days, limited audience, no ads, no
+  revenue); after good numbers (play time, day 1 return, conversion, click-through) comes **Full Launch**.
+- `npm run pack` = the zip for Basic Launch (`vite build --mode basic`): `CONFIG.ads.on` is false, so no ad buttons, no ad words, no
+  ad or banner calls. The SDK only says "ads disabled" after the first request, a button that then does nothing is not allowed.
+  `npm run pack -- --full` = with ads. Both: under 20 MB in all (phone home page), 121 files, relative paths.
+- **Text is never under 11 px** (their rule for a pixel ratio of 1): every `font-size` in our styles is `max(11px, ..)`; name tags over
+  cars keep a smallest scale; `textaudit` walked every screen at 907x510, 844x390, 667x375. Only drawings are smaller (sponsor
+  names on race suits). Race screen on small frames and the smallest phones: no more overlapping boxes.
+- **QUALITY: AUTO** (`render/autoQuality.ts`, default, also for old saves): measured only while driving, in 3 s windows without the two
+  worst pictures. Under 45 a second: a step down (pixels, then the low preset); smooth for long: a step up at the next race; no
+  gain at the bottom but still near 30 (30 Hz screens): back to the start. Phones begin at pixel ratio 1.25 instead of 1.
+- Low quality: cars cast the shadow of six boxes (`CarVisual.plainShadow`), 20-27% fewer triangles, 40 fewer draw calls, no visible
+  difference. A shorter view was tried and saves little (0-20%): the weight is near the camera, mostly the cars.
+- **Point sprites follow the height of the picture** (`render/pointScale.ts`, one shared uniform; tuned at 720 pixels). They had a fixed
+  size in pixels: dust and snow clouds covered the road on phones and small windows, and grew when AUTO took pixels away.
+- Headlight cones had broken pixels along their edge (`pow` of a negative number under edge smoothing): dotted white arcs around
+  rivals in dark weather. Fixed for all maps.
+- iOS: sound comes back after a call (`interrupted`, not only `suspended`). Prefixed `user-select: none` on the body. A clear message
+  without WebGL. `window.__gd` only in development or with `?gd`.
+- Tutorial: words for the device (phones: no keys), under the car instead of over it.
+- Twelve races in a row on one page: geometries, textures, bodies, page elements and heap stay level.
+- Store: `store/LISTING.md` (texts), covers (`scripts/cover.mjs`), videos (`scripts/preview.mjs`, 18 s, not in git: 54 MB).
+- Third-party notices of three.js, Rapier and the fonts now ship in `THIRD-PARTY.txt`; tyre brands joined the word list of `npm run lint`.
+- **Before Full Launch**: their account rules say no separate name and picture in the game. The driver page has a name of its own; offer
+  the CrazyGames user name there (`SDK.user.getUser()`, 6-20 characters, ours has room for 12). Check photo downloads in their
+  frame. Then `pack -- --full`.
+- **Nobody could test**: a real phone, a real graphics card, a 4 GB Chromebook, a gamepad, Safari.
+
+
+## The realistic look (31 Dec; requested by the owner: tone it down, make it fast, one system, every map)
+- **One system for all 80 maps**, in `src/real/`, drawing only: road, collider, times, rivals and saves are untouched. It began on
+  30 Dec as a snow look for Polar Forest alone (from a reel that goes from low-poly to realistic in 12 steps; only the list of techniques was
+  used: noise, normals, roughness, contact shadows, sky, soft shadows, mirror, light through things, particles, light in the air, motion blur, film colours).
+- **What differs, and where it stands**
+  - map: nothing of its own. `air.ts airOf(params)` works sky, sun, haze, clouds, stars, light and exposure out of what the map already has: its palette
+    (`CONFIG.sky` + `scene.sky`), its `weather` and its `night`. The sun stands ahead of the race and to one side (`look.ts sunAt`), over the sea if there is one.
+  - land: one block in `CONFIG.real.lands` (sun, light, clouds, colour of rock and cover on the horizon, what lies on things, what cakes on cars...).
+  - everywhere the same: the shaders, the leaf picture, the noise picture, the camera (`post.ts`) and all numbers above `lands`.
+- **A new map** gets the look by itself. **A new land** needs a block in `lands` (the type checker asks for it) and, for a new kind of tree, a line in `trees.ts TREES`.
+- Surfaces (`surface.ts`, patches of the standard material): snow has land, road, ice, cleared, rock; the other lands soil, track, tar, stone, which keep the
+  colours the land is painted in. Boards with words are `sign`: always clean and lit. Roads that are not snow take colour from `CONFIG.stageLook.road/roadOf`
+  and shape from `CONFIG.real.tracks` per ground; painted lines stay.
+- Lamps: one picture of the map from above (`lamps.ts`, half float, 1.5 m per point) with the light of every lamp, sign, crystal and hole in the roof, and the height it comes
+  from. Ground, walls, people and houses all look themselves up in it. The low-poly look still bakes into vertex colours (`lightBake.ts`).
+- Trees: firs and palms are built; every other crown grows leaf cards over the low-poly model, so shape and colours are the known ones. Far away: a photo
+  of the same tree taken at load, one draw call per square whatever the kinds, and the same photo throws the shadows.
+- Horizon (`sky.ts`): one ring of land with a height rule per skyline (range, mesas, peaks, city, volcano with lava and ash, plains, peak).
+- Coloured skies throw paler light (`LIGHT` in sky.ts, sunlight at half its colour): with the full colour a red evening made everything red and the road hard to read.
+- Cars get `CONFIG.real.paint` times the sky's light: they were grey against bright ground.
+- Setting: SETTINGS > GRAPHICS > LOOK: REALISTIC / LOW-POLY (`settings.realLook`, new name on purpose: AUTO may have switched the first, heavy version off). HIGH only;
+  AUTO has steps of its own (`realLadder`) and goes back to LOW-POLY where a device is too slow. TRY IT went: the next race shows it anyway.
+- **Cost** (software renderer, 960x540, same picture size; low-poly -> realistic): forest-01 812 -> 626 draw calls, 969k -> 809k triangles, 769 -> 968 ms; city-02 404 -> 392,
+  557 -> 556 ms; tunnel-01 653 -> 788 ms; coast-01 543 -> 571 ms. The first version on Polar Forest took about 7 times as long as low-poly.
+- **Shaders are kept between maps** (`render/programs.ts`): building them is what takes longest on many computers. They level off at about 85 after all lands. What makes
+  them multiply: numbers written into the text of a shader (car sizes in `caked.ts` did; now uniforms), and hand-written ShaderMaterials (numbered anew by three.js, so those are not kept).
+- Wet roads: `wetMaterial` now adds to whatever patch a material already has; in this look it mirrors the last finished picture.
+- Effects that write their colour straight to the screen go through `render/film.ts`; shaders that multiply colour with opacity themselves call `film()` (slipstream).
+- Ponds (`CONFIG.real.ponds`, Polar Forest) must stay 5 m off the road and may not cover ground within a car's reach by more than 25 cm (`tests/real.test.ts`).
+- The pictures on the map cards (`src/assets/maps`) were taken again in this look.
+- **Not tested**: a real graphics card, a real phone, Safari. Watch the frame rate there first.
+
+## Smoother, and places that look lived in (31 Dec, evening; requested by the owner with six mood pictures)
+- **The request**: the realistic look stays, but it must run smoothly in a browser and not look jagged; city and tunnels must feel natural; the people beside the road animated, in the new
+  style and only where people would stand; a button that says online play is coming. The pictures were for mood only: all words on signs are invented or plain (`townSigns.ts`, `kit.ts`).
+- **His computer**: Windows, Chrome on the processor's own graphics (Intel UHD, 0x9BC4), 1536x695 page at 125 %. That is the target: 60 pictures a second there.
+- **Light** (`real/light.ts`): everything but cars is lit by a sun with four looks at the shadow map, the sky as nine terms (spherical harmonics) and the headlights. The engine's physical light is
+  taken out of those shaders (`bare`); cars keep it.
+- **Edges** (`real/post.ts`): no multisampling. Every picture is drawn a fraction of a point apart and joined with the ones before (temporal join with colour clipping, sharp history, speeds for moving
+  cars), so the scene can be drawn with a third of the points and still come out clean. The grain of soft shadows and contact shadows changes every picture and evens out in the join, without blur passes.
+- **Pace** (`render/pace.ts`, `CONFIG.real.pace`): while you drive, the number of points goes up and down in small steps by the time the graphics chip itself reports (`render/gpuClock.ts`, where the browser
+  allows it) or else by the rate of the pictures. AUTO and HIGH both use it; HIGH never goes below 0.72. Only AUTO falls back to LOW-POLY, and only on the last step. The step is kept in the save (`paceStep`).
+- **The ground knows the road** (`real/edge.ts`): a picture of the map with the distance to the road and to the side paths. Out of it come paving, kerbs and lines that follow the road exactly
+  (`CONFIG.real.paving`: slabs, yards, setts, tiles per map) and, in every other land, tongues of road dirt on the verge instead of a ruler-straight edge.
+- **City**
+  - `towersVisual.ts`: rooms behind the windows (several share a lamp, some floors work late), curtains, panes that mirror the sky, shop fronts with boards, dirt, shutters in the old town.
+  - `towers.ts`: house fronts stand 19.6 m beyond the road edge (limit + 4.6), side by side; `Plots` knows their outlines. The first row does not touch the ground (the grid is 5 m wide and would reach back over
+    the limit).
+  - `townSigns.ts`: upright signs, boards on walls and roofs, red lamps on the tallest. `streets.ts`/`streetsVisual.ts`: lamps, traffic lights with a crossing, bins, planters, benches, bollards right beside the road.
+    They have **no collider**: a car knocks them over and drives on (same idea as the marker posts, which towns do not have).
+  - Skies of the city maps are calmer; asphalt is neutral instead of violet.
+- **Tunnels** (`cave.ts`, `caveVisual.ts`, `gallery.ts`): a gallery is now a vault that comes down to the ground right behind the limit (`reach` about 21 m), at least 13.4 m high over the road and the verge.
+  Things beside the road and landmarks get rooms of their own (`CaveRoof.rooms`; grandstands add theirs). Per map: lining (rock, brick, concrete, panel, bunker), frames (timber, brick, steel, white), mine rails, crystals, holes with
+  daylight. The land's own walls stand further out and are never seen. The Abyss stays one open cavern.
+- **People** (`crowd.ts`, `crowdVisual.ts`): only in grandstands and in fan zones behind barriers, at start, finish, jumps and the outside of slow corners (`events.ts`; most per land in `CONFIG.crowd.zones`). Nobody stands
+  loose beside the road any more. One model for everybody, two sizes of detail, one draw call per group: joints, clothes, hats, phones and flags are worked out on the graphics chip. They sit, chat, turn their heads
+  to the car and cheer as it comes. Trees make room in front of them.
+- **ONLINE - COMING SOON** in the main menu opens a small page; there is no online play yet (only after full launch, by the owner's wish) and no link out.
+- Small things are not drawn where they would be a point or two (`stageLook.farM`).
+- **Cost** (software renderer, 960x540, a race with seven rivals): forest-01 realistic 837 ms before, 451 now (low-poly 396); city-02 297 (336); tunnel-01 375 (332); city-09 322 (334). Draw calls: forest-01 626 -> 527.
+- Tests: `tests/places.test.ts` (people, streets, houses, galleries, ground maps), `tests/real.test.ts` (pace on simulated computers).
+- **Not tested**: the owner's Intel chip with this version, a real phone, Safari.
+
+## Sharp at speed (1 Jan 2027; the owner: "it looks blurry, is there another technique ... high definition ... without sacrificing the performance")
+- **Measured on his laptop** (Intel UHD 0x9BC4, page drawn 1920x813, before the change): forest-01 29.5 ms a picture with every point, 16.5 with 40 % of them each way. 12 to 13 ms of it did not depend on the number of
+  points: joining 4.8, film 3.6, shadow map 3.6, last pass 1.5. So AUTO went down to the last step and never came back: the scene had about 770x350 points, in a picture of 1536 that the browser stretched to 1920.
+- **What made it soft**, in order: that step; the stretching; motion blur; **dust sized for the screen instead of for the smaller picture** (at the last step every cloud was twice as wide and hid road and rivals); textures
+  read as coarse as the small picture; a slow join at speed.
+- **Now** (`real/post.ts`): no motion blur at all. The finished picture always has as many points as the screen (up to 1.5 per page point; smaller only when the last step is still too slow). `fitPoints` follows the picture that
+  is being drawn. `uFine` (`real/light.ts`): every texture is read log2(scale) - 1.2 sizes finer; thin lines made in shaders use `texel()`. The join takes more of the new picture where things rush past (`post.join`).
+- **Cheaper**: how a place moved is worked out in the join itself from its depth (cars: only inside the part of the screen that has cars), so the film writes one picture instead of two; the film marks the nearest neighbour in its
+  alpha; 11 looks a point instead of 20 in the join, 5 instead of 6 in the last pass; contact shadows and rays with fewer samples (the join evens them out; their grain now really changes every picture, `uTurn` stood still
+  before); textures with anisotropy 2 instead of 4; tree shadows are one sorted draw call, nearest to the sun first, with only the trees whose shadow can be seen (`RealWoods.follow`; forest-01: 133 ms to 62 on the software renderer); far rivals without brakes and stickers; the wet road mirrors a small soft copy of the
+  last picture with 3 looks instead of 7.
+- **AUTO** (`render/pace.ts`): steps 1.25 to 0.57, straight to the one that fits in both directions; a saved step from before is forgotten. The finished picture itself only shrinks on the last step and below 45 a second.
+- **How good** (`quality.cjs`, outside the repo: the same moment of a race drawn several ways against one with four times the points, at speed): crispness (edges against the perfect picture) 37 % before on his step, 84 % now at 0.64 of
+  the points each way, 87 % at 0.72, 91 % with all; likeness (SSIM) 0.68 before, 0.88 / 0.90 / 0.92 now.
+- Laid paving has no loose pebbles any more (they were hidden by the blur). Dust behind rivals is thinner (`particles.dustRival`).
+- Headlight beams fade before they touch the road (`weatherFx.ts`): without the blur the road cut them off in a hard line.
+- **Not tested**: the speed of this version on the owner's Intel chip (only the version before was measured there), a real phone, Safari.

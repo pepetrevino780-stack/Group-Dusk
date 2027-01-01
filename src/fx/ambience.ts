@@ -1,8 +1,10 @@
 // Weather in the air around the camera: falling snow, drifting leaves, blowing sand. Fixed in the
 // world and wrapped round the camera in the shader, so it also streams past at speed. One draw call.
 import * as THREE from 'three';
+import { filmed } from '../render/film';
 import { CONFIG } from '../config';
 import { mulberry32 } from '../core/rng';
+import { POINT_SCALE } from '../render/pointScale';
 import type { Biome } from '../types';
 
 const A = CONFIG.ambience;
@@ -20,7 +22,7 @@ void main() {
   float d = -mv.z;
   vA = smoothstep(0.8, 3.0, d) * (1.0 - smoothstep(uBox.x * 0.32, uBox.x * 0.5, d));
   vT = aSeed.w;
-  gl_PointSize = clamp(uSize * (0.6 + 0.8 * aSeed.w) * uScale / max(0.5, d), 1.0, 26.0);
+  gl_PointSize = clamp(uSize * (0.6 + 0.8 * aSeed.w) * uScale / max(0.5, d), 1.0, 0.05 * uScale);
   gl_Position = projectionMatrix * mv;
 }`;
 const frag = /* glsl */ `
@@ -50,7 +52,7 @@ export class Ambience {
     for (let i = 0; i < seed.length; i++) seed[i] = rand();
     this.geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3));
     this.geo.setAttribute('aSeed', new THREE.BufferAttribute(seed, 4));
-    this.mat = new THREE.ShaderMaterial({
+    this.mat = filmed(new THREE.ShaderMaterial({
       vertexShader: vert,
       fragmentShader: frag,
       transparent: true,
@@ -62,13 +64,13 @@ export class Ambience {
         uWind: { value: new THREE.Vector3(...look.wind) },
         uSway: { value: look.sway },
         uSize: { value: look.size },
-        uScale: { value: CONFIG.particles.pointScale },
+        uScale: POINT_SCALE,
         uColA: { value: new THREE.Color(look.a) },
         uColB: { value: new THREE.Color(look.b) },
         uAlpha: { value: look.alpha },
         uLeaf: { value: look.leaf },
       },
-    });
+    }));
     this.points = new THREE.Points(this.geo, this.mat);
     this.points.frustumCulled = false;
     this.points.renderOrder = 15;

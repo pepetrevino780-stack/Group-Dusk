@@ -120,8 +120,8 @@ async function boot(): Promise<void> {
   });
   window.addEventListener('pagehide', () => save.saveNow());
 
-  // Tiny debug handle for automated browser checks (no gameplay effect).
-  (window as unknown as { __gd?: unknown }).__gd = {
+  // Handle for automated browser checks: development, or ?gd in the address.
+  if (isDev || params.has('gd')) (window as unknown as { __gd?: unknown }).__gd = {
     app: a,
     platform,
     get session() {
@@ -152,8 +152,17 @@ async function boot(): Promise<void> {
   }
 }
 
+function hasWebGL(): boolean {
+  try {
+    return document.createElement('canvas').getContext('webgl2') !== null;
+  } catch {
+    return false;
+  }
+}
+
 boot().catch((e: unknown) => {
   console.error(e);
   const msg = document.querySelector('#boot .msg');
-  if (msg) msg.textContent = 'FAILED TO START — PLEASE RELOAD';
+  if (msg) msg.textContent = hasWebGL() ? 'FAILED TO START — PLEASE RELOAD' : 'THIS GAME NEEDS 3D GRAPHICS (WEBGL). PLEASE SWITCH ON HARDWARE ACCELERATION OR TRY ANOTHER BROWSER.';
+  document.getElementById('boot')?.classList.add('failed');
 });

@@ -4,7 +4,8 @@ import * as THREE from 'three';
 
 const CELL = 24;
 
-/** @param glows x, y, z, size, r, g, b per light. `names`: beginnings of the names of the meshes that receive it. */
+/** @param glows x, y, z, size, r, g, b per light. `names`: beginnings of the names of the meshes that receive it. (The realistic look
+ *  has real/lamps.ts instead.) */
 export function bakeLight(group: THREE.Object3D, glows: readonly number[], names: readonly string[], gain: number): void {
   if (!glows.length) return;
   const grid = new Map<string, number[]>();

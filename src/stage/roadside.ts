@@ -1,6 +1,6 @@
-// Roadside dressing (pure, deterministic, visual only): marker posts, grass / pebbles and
-// spectators. Close objects rushing past are the strongest cue of speed. Nothing here has a
-// collider: posts are knocked over by cars and spectators step back.
+// Roadside dressing (pure, deterministic, visual only): marker posts and grass / pebbles. Close
+// objects rushing past are the strongest cue of speed. Nothing here has a collider: posts are
+// knocked over by cars. The people who watch: crowd.ts.
 import { CONFIG } from '../config';
 import { Rng } from '../core/rng';
 import type { StagePhysics } from './stagePhysics';
@@ -26,7 +26,6 @@ export interface PropSet {
 export interface Roadside {
   posts: PropSet;
   tufts: PropSet;
-  people: PropSet;
 }
 
 class Build {
@@ -68,21 +67,12 @@ export function buildRoadside(st: StagePhysics): Roadside {
     if (!st.index.nearest(x, z, 40, hit) || Math.min(hit.dist - hit.width / 2, sideEdge(st.sides, x, z, 20)) < clear) return null;
     return [x, terrainHeightAt(st.terrain, x, z), z];
   };
-  const treeNear = (x: number, z: number, r: number): boolean => {
-    const t = st.trees;
-    for (let i = 0; i < t.count; i++) {
-      if ((t.edgeDist[i] ?? 99) > R.people.farM + 3) continue;
-      const dx = (t.pos[i * 3] ?? 0) - x;
-      const dz = (t.pos[i * 3 + 2] ?? 0) - z;
-      if (dx * dx + dz * dz < r * r) return true;
-    }
-    return false;
-  };
   const yawAt = (i: number): number => Math.atan2(-(d.tan[i * 3 + 2] ?? 0), d.tan[i * 3] ?? 1);
 
   const posts = new Build();
   const every = Math.round(R.posts.everyM / ds);
-  for (let i = every; i < d.count - 1; i += every) {
+  // (a town has lamps and bollards instead: streets.ts)
+  if (!st.scenery.scene.street) for (let i = every; i < d.count - 1; i += every) {
     for (const side of [-1, 1]) {
       if (barrier(i, side)) continue;
       const p = spot(i, side, R.posts.edgeM, R.posts.edgeM * 0.8);
@@ -104,32 +94,5 @@ export function buildRoadside(st: StagePhysics): Roadside {
     }
   }
 
-  // Crowds: start, finish, jumps and the slow corners.
-  const people = new Build();
-  const spots: number[] = [d.startLineIndex, d.gates[d.gates.length - 1] ?? d.count - 1];
-  for (const j of d.params.jumps) spots.push(Math.round((j + 10) / ds));
-  for (const n of d.notes) if (n.dir !== 'S' && n.severity <= R.people.maxSeverity) spots.push(Math.round((n.distanceM + 12) / ds));
-  const used: number[] = [];
-  for (const c of spots) {
-    if (used.some((u) => Math.abs(u - c) * ds < R.people.gapM)) continue;
-    used.push(c);
-    for (const side of [-1, 1]) {
-      const n = rng.int(R.people.group[0], R.people.group[1]);
-      for (let k = 0; k < n; k++) {
-        const i = c + rng.int(-R.people.spreadSamples, R.people.spreadSamples);
-        const off = rng.range(R.people.nearM, R.people.farM);
-        const sc = rng.range(0.9, 1.12);
-        const tint = rng.float();
-        if (i < 2 || i > d.count - 3 || barrier(i, side)) continue;
-        const p = spot(i, side, off, R.people.nearM * 0.9);
-        if (!p || treeNear(p[0], p[2], 1.3)) continue;
-        // Face the road.
-        const kk = i * 3;
-        const fx = -(d.right[kk] ?? 0) * side;
-        const fz = -(d.right[kk + 2] ?? 1) * side;
-        people.add(p[0], p[1], p[2], Math.atan2(-fz, fx) + (tint - 0.5) * 0.6, sc, tint, i);
-      }
-    }
-  }
-  return { posts: posts.done(), tufts: tufts.done(), people: people.done() };
+  return { posts: posts.done(), tufts: tufts.done() };
 }

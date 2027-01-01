@@ -640,6 +640,16 @@ export class Opponent {
   }
 
   /** Replay view hides rivals (the replay shows only the player's run). */
+  /** The drawn car itself (none for a ghost). */
+  get car(): CarVisual | null {
+    return this.visual;
+  }
+
+  /** Metres from the camera: how much of the car is worth drawing. */
+  detail(distance: number): void {
+    this.visual?.detail(distance);
+  }
+
   /** The drawn car (null for a ghost). */
   get root(): THREE.Object3D | null {
     return this.visual?.root ?? null;

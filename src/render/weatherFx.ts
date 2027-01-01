@@ -3,6 +3,7 @@
 // inside tunnels and the thick air in dust sections. Everything it makes it also removes.
 import { baseOf } from '../stage/biomes';
 import * as THREE from 'three';
+import { filmed } from './film';
 import { CONFIG } from '../config';
 import { mulberry32 } from '../core/rng';
 import { MIRROR_LAMPS, MIRROR_TAILS, makeWetUniforms, wetMaterial, type WetUniforms } from '../fx/wetRoad';
@@ -11,6 +12,7 @@ import { inWater, type Water } from '../stage/features';
 import type { Biome } from '../types';
 import type { Zone } from '../stage/course';
 import type { WeatherId } from '../stage/weather';
+import { POINT_SCALE } from './pointScale';
 import type { RenderContext } from './renderer';
 
 const X = CONFIG.weatherFx;
@@ -62,17 +64,22 @@ void main() {
   float d = -mv.z;
   vA = smoothstep(0.7, 2.6, d) * (1.0 - smoothstep(uBox.x * 0.32, uBox.x * 0.5, d));
   vR = aR;
-  gl_PointSize = clamp(uSize * (0.6 + 0.9 * aR) * uScale / max(0.5, d), 1.0, 22.0);
+  gl_PointSize = clamp(uSize * (0.6 + 0.9 * aR) * uScale / max(0.5, d), 1.0, 0.0423 * uScale);
   gl_Position = projectionMatrix * mv;
 }`;
 const dotFrag = /* glsl */ `
 uniform vec3 uColor; uniform float uAlpha; varying float vA; varying float vR;
 void main() {
+  #ifdef SOFT
+    float r = length(gl_PointCoord - 0.5) * 2.0;
+    gl_FragColor = vec4(uColor, uAlpha * vA * smoothstep(1.0, 0.35, r));
+  #else
   // Little cut diamonds rather than round dots
   vec2 c = abs(gl_PointCoord - 0.5);
   float a = vR * 1.4;
   if (c.x * (1.0 + a * 0.4) + c.y > 0.5) discard;
   gl_FragColor = vec4(uColor * (0.85 + 0.15 * vR), uAlpha * vA);
+  #endif
 }`;
 
 const glowVert = /* glsl */ `
@@ -81,7 +88,7 @@ void main() {
   vColor = aColor * uPower;
   vec4 mv = modelViewMatrix * vec4(position, 1.0);
   float d = max(1.0, -mv.z);
-  gl_PointSize = min(260.0, aSize * uScale / d);
+  gl_PointSize = min(0.5 * uScale, aSize * uScale / d);
   gl_Position = projectionMatrix * mv;
   gl_Position.z -= 0.0008 * gl_Position.w;
   vColor *= 1.0 - smoothstep(170.0, 260.0, d);
@@ -109,11 +116,12 @@ void main() {
 }`;
 
 const beamVert = /* glsl */ `
-attribute float aT; varying float vT; varying vec3 vN; varying vec3 vV;
-void main() { vT = aT; vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }`;
+attribute float aT; varying float vT; varying vec3 vN; varying vec3 vV; varying float vUpM;
+void main() { vT = aT; vUpM = position.y; vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }`;
 const beamFrag = /* glsl */ `
-uniform vec3 uColor; uniform float uPower; varying float vT; varying vec3 vN; varying vec3 vV;
-void main() { float soft = pow(abs(dot(normalize(vN), normalize(vV))), 1.5); gl_FragColor = vec4(uColor * uPower * soft * pow(1.0 - vT, 1.7), 1.0); }`;
+uniform vec3 uColor; uniform float uPower; varying float vT; varying vec3 vN; varying vec3 vV; varying float vUpM;
+// (gone before it reaches the road, 0.6 m below the lamps: else the road would cut it off in a hard line)
+void main() { float soft = pow(abs(dot(normalize(vN), normalize(vV))), 1.5) * smoothstep(-0.5, 0.1, vUpM); gl_FragColor = vec4(uColor * uPower * soft * pow(max(0.0, 1.0 - vT), 1.7), 1.0); }`;
 
 const _v = new THREE.Vector3();
 const _m = new THREE.Matrix4();
@@ -130,6 +138,8 @@ export class WeatherFx {
   /** 0..1 right now: inside a tunnel, in a dust section. */
   tunnel = 0;
   dust = 0;
+  /** As of the last update, for what follows the cars in the picture. */
+  cars: readonly LitCar[] = [];
   private readonly rc: RenderContext;
   private readonly look: Look;
   private readonly biome: Biome;
@@ -163,7 +173,9 @@ export class WeatherFx {
     this.calm = reduceMotion;
     this.glowList = roadLights;
     this.lampSlots = rc.quality === 'low' ? 3 : MIRROR_LAMPS;
-    const L: Look = CONFIG.weather[weather];
+    const W: Look = CONFIG.weather[weather];
+    // The realistic look has a sky and flakes of its own
+    const L: Look = rc.real ? { ...W, clouds: 0, stars: 0, fall: W.fall && (W.fall.kind === 'snow' && weather !== 'ashfall' ? { ...W.fall, count: Math.min(W.fall.count, CONFIG.real.fall.count * (weather === 'blizzard' ? 2 : 1)), size: CONFIG.real.fall.size * (weather === 'blizzard' ? 1.4 : 1), alpha: CONFIG.real.fall.alpha } : W.fall) } : W;
     this.look = L;
     this.wet = L.wet;
     this.group.name = 'weather';
@@ -193,6 +205,10 @@ export class WeatherFx {
     return x;
   }
 
+  private film(m: THREE.ShaderMaterial): THREE.ShaderMaterial {
+    return this.keep(filmed(m));
+  }
+
   private precipitation(F: Fall, density: number): THREE.Object3D {
     const n = Math.round(F.count * Math.min(1, 0.2 + density));
     const geo = this.keep(new THREE.BufferGeometry());
@@ -210,7 +226,7 @@ export class WeatherFx {
       geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 6), 3));
       geo.setAttribute('aSeed', new THREE.BufferAttribute(seed, 3));
       geo.setAttribute('aEnd', new THREE.BufferAttribute(end, 1));
-      const m = this.keep(new THREE.ShaderMaterial({ vertexShader: lineVert, fragmentShader: lineFrag, transparent: true, depthWrite: false, uniforms: { uCam: { value: this.cam }, uShift: { value: this.shift }, uBox: { value: box }, uTail: { value: this.tail }, uColor: { value: color }, uAlpha: { value: F.alpha } } }));
+      const m = this.film(new THREE.ShaderMaterial({ vertexShader: lineVert, fragmentShader: lineFrag, transparent: true, depthWrite: false, uniforms: { uCam: { value: this.cam }, uShift: { value: this.shift }, uBox: { value: box }, uTail: { value: this.tail }, uColor: { value: color }, uAlpha: { value: F.alpha } } }));
       o = new THREE.LineSegments(geo, m);
     } else {
       const seed = new Float32Array(n * 3);
@@ -222,7 +238,7 @@ export class WeatherFx {
       geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3));
       geo.setAttribute('aSeed', new THREE.BufferAttribute(seed, 3));
       geo.setAttribute('aR', new THREE.BufferAttribute(r, 1));
-      const m = this.keep(new THREE.ShaderMaterial({ vertexShader: dotVert, fragmentShader: dotFrag, transparent: true, depthWrite: false, uniforms: { uCam: { value: this.cam }, uShift: { value: this.shift }, uBox: { value: box }, uTime: this.time, uSize: { value: F.size }, uScale: { value: CONFIG.particles.pointScale }, uSway: { value: F.kind === 'snow' ? 0.35 : 0.12 }, uColor: { value: color }, uAlpha: { value: F.alpha } } }));
+      const m = this.film(new THREE.ShaderMaterial({ vertexShader: dotVert, fragmentShader: dotFrag, defines: this.rc.real ? { SOFT: '' } : {}, transparent: true, depthWrite: false, uniforms: { uCam: { value: this.cam }, uShift: { value: this.shift }, uBox: { value: box }, uTime: this.time, uSize: { value: F.size }, uScale: POINT_SCALE, uSway: { value: F.kind === 'snow' ? 0.35 : 0.12 }, uColor: { value: color }, uAlpha: { value: F.alpha } } }));
       o = new THREE.Points(geo, m);
     }
     o.frustumCulled = false;
@@ -315,7 +331,7 @@ export class WeatherFx {
       g.setAttribute('aAlong', new THREE.Float32BufferAttribute(along, 1));
       g.setAttribute('aUp', new THREE.Float32BufferAttribute(upA, 1));
       g.setIndex(idx);
-      const m = this.keep(new THREE.ShaderMaterial({ vertexShader: auroraVert, fragmentShader: auroraFrag, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, uniforms: { uTime: this.time, uPhase: { value: phase }, uA: { value: new THREE.Color(a) }, uB: { value: new THREE.Color(b) }, uPower: { value: 0.75 } } }));
+      const m = this.film(new THREE.ShaderMaterial({ vertexShader: auroraVert, fragmentShader: auroraFrag, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, uniforms: { uTime: this.time, uPhase: { value: phase }, uA: { value: new THREE.Color(a) }, uB: { value: new THREE.Color(b) }, uPower: { value: 0.75 } } }));
       const o = new THREE.Mesh(g, m);
       o.rotation.y = -Math.PI / 2 + turn;
       o.frustumCulled = false;
@@ -378,7 +394,7 @@ export class WeatherFx {
     g.setAttribute('aColor', new THREE.BufferAttribute(col, 3));
     g.setAttribute('aSize', new THREE.BufferAttribute(size, 1));
     g.computeBoundingSphere();
-    const m = this.keep(new THREE.ShaderMaterial({ vertexShader: glowVert, fragmentShader: glowFrag, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { uScale: { value: CONFIG.particles.pointScale }, uPower: this.glowPower } }));
+    const m = this.film(new THREE.ShaderMaterial({ vertexShader: glowVert, fragmentShader: glowFrag, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { uScale: POINT_SCALE, uPower: this.glowPower } }));
     const o = new THREE.Points(g, m);
     o.renderOrder = 14;
     this.group.add(o);
@@ -409,6 +425,7 @@ export class WeatherFx {
   /** Once per drawn frame. vel: the player's speed vector; zones: around him. */
   update(dt: number, vel: THREE.Vector3, zones: readonly Zone[], s: number, cars: readonly LitCar[]): void {
     this.time.value += dt;
+    this.cars = cars;
     const rc = this.rc;
     this.cam.copy(rc.camera.position);
     this.far.position.copy(rc.camera.position);
@@ -474,6 +491,10 @@ export class WeatherFx {
         to.value.r += 0.5 * f;
         to.value.g += 0.52 * f;
         to.value.b += 0.72 * f;
+      }
+      if (rc.real) {
+        rc.real.sky.mirrored(u.uSkyTop.value, u.uSkyMid.value, u.uSkyLow.value, this.rc.camera.getWorldDirection(_v));
+        for (const c of [u.uSkyTop.value, u.uSkyMid.value, u.uSkyLow.value]) c.multiplyScalar(dim);
       }
       u.uSpecks.value = F?.kind === 'rain' ? 1 - this.tunnel : 0;
       this.mirrorLamps(u);
@@ -556,15 +577,16 @@ export class WeatherFx {
 
   private lamps(cars: readonly LitCar[]): void {
     const power = this.dark;
-    this.beamPower.value = Math.max(0, power - 0.15) * 0.16;
+    this.beamPower.value = Math.max(0, power - 0.15) * (this.rc.real ? CONFIG.real.beam : 0.16);
     const me = cars[0];
     const head = this.rc.head;
     if (head && me) {
       const H = X.head;
-      head.intensity = me.visible ? H.intensity * Math.max(0, power - 0.1) : 0;
+      head.intensity = me.visible ? H.intensity * Math.max(0, power - 0.1) * (this.rc.real ? CONFIG.real.headlight : 1) : 0;
       head.position.set(me.x + me.fx * 1.6, me.y + 0.9, me.z + me.fz * 1.6);
       head.target.position.set(me.x + me.fx * 26, me.y - 1.1 + me.slope * 26, me.z + me.fz * 26);
       head.target.updateMatrixWorld();
+      this.rc.real?.headlights(me.visible ? Math.max(0, power - 0.1) : 0, head.position.x, head.position.y, head.position.z, head.target.position);
     }
     const b = this.beams;
     cars.forEach((c, i) => {

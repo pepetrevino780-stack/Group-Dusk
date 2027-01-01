@@ -12,7 +12,9 @@ npm test           # vitest
 npm run build      # production build into dist/ (relative paths)
 npm run lint       # typecheck + hard-rule checks (brands, paths, any, RNG)
 npm run size       # initial-download budget (< 20 MB)
-node scripts/cover.mjs   # store covers into store/ (needs the dev server on :5173)
+npm run pack       # the zip to upload, into release/ (trial launch, no ads; `-- --full` with ads)
+node scripts/cover.mjs     # store covers into store/ (needs the dev server on :5173)
+node scripts/preview.mjs   # store videos into store/ (the same)
 ```
 
 The full technical spec lives in [CLAUDE.md](CLAUDE.md); decisions and deviations in

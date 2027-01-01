@@ -5,13 +5,18 @@ import * as THREE from 'three';
 import type { LineSource } from '../stage/raceLine';
 import { Bloom } from '../render/post';
 import { HeatHaze } from '../render/heatHaze';
+import { AutoQuality } from '../render/autoQuality';
+import { GpuClock } from '../render/gpuClock';
+import { Pace } from '../render/pace';
+import { keepPrograms } from '../render/programs';
 import { SpeedBlur } from '../render/speedBlur';
 import { CONFIG } from '../config';
 import type { FixedLoop } from '../core/loop';
 import type { InputManager } from '../core/input';
 import type { PhysicsWorld } from '../core/physics';
 import type { SaveStore } from '../core/saveStore';
-import type { Platform } from '../platform/platform';
+import { isLowEndDevice, type Platform } from '../platform/platform';
+import { defaultSettings } from './settings';
 import type { RenderContext } from '../render/renderer';
 import type { CameraRig } from '../camera/cameras';
 import type { AudioEngine } from '../fx/audio';
@@ -22,6 +27,7 @@ import { getCarDef } from '../car/carDefs';
 import type { CarId, CarSetup, Difficulty, StageDef } from '../types';
 import { buildStagePhysics } from '../stage/stagePhysics';
 import { buildStageVisual } from '../stage/stageVisual';
+import { RealLook } from '../real/look';
 import { skylineOf } from '../stage/scenery';
 import { findStage, getStage, type StageParams } from '../stage/stages';
 import { SIDE_ROADS } from '../stage/sideRoadTable';
@@ -169,6 +175,11 @@ export class App {
   private homeArea: FreeArea | null = null;
   private loading: Promise<unknown> | null = null;
   private autodrive: AutoDriver | null = null;
+  private auto: AutoQuality | null = null;
+  /** The same for maps in the realistic look. */
+  private pace: Pace | null = null;
+  private clock: GpuClock | null = null;
+  private answers = 0;
   private readonly autoInput = { steer: 0, throttle: 0, brake: 0, handbrake: false, resetPressed: false, cameraPressed: false };
   private readonly kin = { x: 0, z: 0, fx: 1, fz: 0, speed: 0, slip: 0 };
   private readonly walletEls = new Set<HTMLElement>();
@@ -265,7 +276,61 @@ export class App {
     const root = document.documentElement;
     root.classList.toggle('cb', s.colorBlind);
     root.style.setProperty('--ui-scale', String(s.textSize / 100));
-    this.rc.setQuality(s.quality);
+    this.tuneQuality();
+    if (this.rc.real) {
+      if (this.pace && this.pace.free !== s.autoQuality) this.pace = this.newPace();
+      this.takeRealLevel();
+    } else this.rc.setQuality(s.quality, s.pixels);
+  }
+
+  /** The preset this device starts on. */
+  get firstQuality(): 'low' | 'high' {
+    return defaultSettings(this.mobile, isLowEndDevice()).quality;
+  }
+
+  /** QUALITY: AUTO keeps its level in the settings; picking LOW or HIGH ends it. */
+  private tuneQuality(): void {
+    const s = this.settings;
+    if (!s.autoQuality) {
+      this.auto = null;
+      s.pixels = 0;
+      return;
+    }
+    if (this.auto) return;
+    this.auto = new AutoQuality(s.quality, window.devicePixelRatio || 1, s.pixels);
+    s.pixels = this.auto.level.pixels;
+  }
+
+  private takeLevel(): void {
+    if (!this.auto) return;
+    const s = this.settings;
+    const l = this.auto.level;
+    s.quality = l.quality;
+    s.pixels = l.pixels;
+    this.rc.setQuality(l.quality, l.pixels);
+    this.save.save();
+  }
+
+  /** Every picture: is the race smooth enough? Only what the player drives counts. */
+  private watchQuality(dt: number): void {
+    const s = this.session;
+    const idle = !s || !s.race.running || s.finished || this.loop.paused || this.intro !== null || this.podium !== null || this.replay !== null || this.photoOrbit !== null;
+    if (this.rc.real) {
+      const [p, c] = [this.pace, this.clock];
+      if (!p) return;
+      if (idle) return p.rest();
+      const answer = c && c.answers !== this.answers ? c.ms : null;
+      if (c) this.answers = c.answers;
+      if (p.note(dt, answer)) this.takeRealLevel();
+      if (p.tooSlow && this.settings.autoQuality && this.settings.realLook) {
+        this.settings.realLook = false; // from the next race on
+        this.save.save();
+      }
+      return;
+    }
+    if (!this.auto) return;
+    if (idle) this.auto.rest();
+    else if (this.auto.note(dt)) this.takeLevel();
   }
 
   /** Auto-accelerate: the setting, and always during the tutorial on mobile (section 20). */
@@ -576,7 +641,7 @@ export class App {
   private async loadStage(p: StageParams, wanted: () => boolean = () => true): Promise<LoadedStage | null> {
     while (this.loading) await this.loading;
     if (!wanted()) return null;
-    if (this.stage && this.stage.params.def.id === p.def.id) return this.stage;
+    if (this.stage && this.stage.params.def.id === p.def.id && this.isReal === (this.rc.real !== null)) return this.stage;
     const job = this.buildStage(p, wanted);
     this.loading = job.catch(() => null);
     try {
@@ -600,7 +665,8 @@ export class App {
       return null;
     }
     const q = CONFIG.quality[this.settings.quality];
-    const visual = buildStageVisual(this.rc.scene, physics, q.treeDensity, q.treeShadows);
+    this.wearReal(p);
+    const visual = buildStageVisual(this.rc.scene, physics, q.treeDensity, q.treeShadows, this.rc.real);
     const sea = physics.scenery.sea;
     this.rc.backdrop.build(skylineOf(p.def.id, p.def.biome), p.def.biome, p.def.seed, sea?.dir !== undefined ? Math.atan2(sea.dz, sea.dx) : null, sea?.round === true, ((physics.scenery.scene.peakAt ?? 0) * Math.PI) / 180);
     this.stage = {
@@ -615,11 +681,49 @@ export class App {
     return this.stage;
   }
 
+  /** Is this map to be drawn in the realistic look now? */
+  private get isReal(): boolean {
+    return this.settings.quality === 'high' && this.settings.realLook;
+  }
+
+  /** The realistic look is made anew for every map: its air, light and trees are the map's own. */
+  private wearReal(p: StageParams): void {
+    const rc = this.rc;
+    const on = this.isReal;
+    if (!on && !rc.real) return;
+    const post = rc.real?.post;
+    rc.real?.dispose(!on);
+    rc.real = on ? new RealLook(rc.renderer, rc.scene, p, post) : null;
+    this.pace = on ? this.newPace() : null;
+    this.clock ??= new GpuClock(rc.renderer.getContext());
+    if (rc.real) rc.real.post.clock = this.clock;
+    if (on) this.takeRealLevel();
+    else rc.setQuality(this.settings.quality, this.settings.pixels);
+  }
+
+  /** HIGH starts with every point the screen has and gives up fewer of them than AUTO. */
+  private newPace(): Pace {
+    const s = this.settings;
+    return new Pace(window.devicePixelRatio || 1, s.autoQuality ? s.paceStep : CONFIG.real.pace.out, s.autoQuality ? 0 : CONFIG.real.pace.highLeast);
+  }
+
+  /** The step this look runs at (render/pace.ts); the level of the low-poly maps stays what it was. */
+  private takeRealLevel(): void {
+    const rc = this.rc;
+    const s = this.settings;
+    const l = this.pace?.level;
+    if (!rc.real || !l) return;
+    if (s.autoQuality) s.paceStep = l.pixels;
+    rc.real.post.lite = s.quality === 'low' || (s.autoQuality && l.lite);
+    rc.real.post.scale = l.scale;
+    rc.setQuality(s.quality, l.out);
+  }
+
   // ---------------------------------------------------------------- the picture behind the menus
 
   /** The map behind the menus is the one raced next. */
   private get homeKey(): string {
-    return `${this.nextPlan().params.def.id} ${this.settings.quality} ${this.settings.reduceMotion}`;
+    return `${this.nextPlan().params.def.id} ${this.settings.quality} ${this.settings.reduceMotion} ${this.settings.realLook}`;
   }
 
   /** Before the first screen: the menu's picture, ready to be drawn. */
@@ -651,8 +755,19 @@ export class App {
     v.setArea(this.homeArea);
     v.update(0);
     // Shaders first, so that it does not appear in pieces
-    await Promise.race([this.rc.renderer.compileAsync(this.rc.scene, this.rc.camera), new Promise((r) => setTimeout(r, 1500))]).catch(() => {});
+    await this.warm();
     if (wanted()) curtain(false);
+  }
+
+  /** Compile the shaders of the scene in the background. The realistic look draws to a picture of its own, which needs its own
+   *  versions of them: compiled for the screen they would all be made again in the first second of the race. */
+  private async warm(): Promise<void> {
+    const { renderer, scene, camera, real } = this.rc;
+    renderer.setRenderTarget(real ? real.post.target(renderer) : null);
+    const done = renderer.compileAsync(scene, camera);
+    renderer.setRenderTarget(null);
+    await Promise.race([done, new Promise((r) => setTimeout(r, real ? 6000 : 1500))]).catch(() => {});
+    keepPrograms(renderer);
   }
 
   /** Off to a race (or to another map): the menu's car, dust and weather go. */
@@ -672,11 +787,15 @@ export class App {
   /** Start a drive: load the stage (if needed), build the session, show the driving screen. */
   async drive(plan: DrivePlan): Promise<void> {
     if (this.intro) return; // already on the way
+    if (this.rc.real) {
+      this.pace?.begin();
+      this.takeRealLevel();
+    } else if (this.auto?.climb()) this.takeLevel();
     this.disposeSession();
     this.homeRun++; // a map still being built for the menu is not needed any more
     this.homeFor = '';
     // From the menu the next race's road is already there, with your car on it: it stays while the race is put together
-    const live = !plan.tutorial && this.home !== null && this.loading === null && this.stage?.params.def.id === plan.params.def.id;
+    const live = !plan.tutorial && this.home !== null && this.loading === null && this.stage?.params.def.id === plan.params.def.id && this.isReal === (this.rc.real !== null);
     if (!live) this.closeHome();
     curtain(false);
     this.hideGarageView();
@@ -820,7 +939,7 @@ export class App {
     intro.step('lights');
     if (!this.podiumCode && opponents.length > 0) void import('../podium/show').then((m) => (this.podiumCode = m)).catch(() => {}); // without it: straight to the results
     // Shaders ready before the first frame, so nothing stutters at the start.
-    await Promise.race([this.rc.renderer.compileAsync(this.rc.scene, this.rc.camera), new Promise((r) => setTimeout(r, 1500))]).catch(() => {});
+    await this.warm();
     if (!this.session) return;
     intro.start(this.session);
     this.loop.resetAccumulator();
@@ -1276,6 +1395,7 @@ export class App {
     this.worldDt = Math.min(0.1, dt) * (this.loop.paused ? 0 : this.loop.timeScale);
     this.router.pollGamepad(performance.now() / 1000);
     this.music.sync();
+    this.watchQuality(dt);
     const rc = this.rc;
     // An unlock or a mystery box plays over everything, the garage too
     if (this.menuScene) {
@@ -1319,9 +1439,16 @@ export class App {
     const fine = rc.quality === 'high';
     rc.camera.updateMatrixWorld();
     rc.sky.mesh.position.copy(rc.camera.position);
-    this.stage?.visual.update(this.worldDt, rc.camera);
+    const dt = this.worldDt;
+    this.stage?.visual.update(dt, rc.camera, s?.vehicle.currPos);
     this.worldDt = 0;
     const weather = s?.weather ?? this.home?.weather;
+    if (rc.real && weather) {
+      rc.real.post.mirrored = weather.wet > 0;
+      weather.mirror(rc.real.post.picture);
+      rc.real.draw(rc.scene, rc.camera, weather.cars, dt, 1 - weather.tunnel);
+      return;
+    }
     weather?.mirror(fine ? this.speedBlur.picture : null);
     rc.renderer.render(rc.scene, rc.camera);
     if (!weather || !fine) return;

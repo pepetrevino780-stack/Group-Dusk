@@ -336,7 +336,9 @@ export class RaceSession {
     this.race = new RaceState(st);
     this.onCollision = (h1, h2, started) => this.race.onCollision(h1, h2, started, chassis, cabin);
     this.visual = new CarVisual(setup.carId, setup.look);
+    if (deps.settings.quality === 'low') this.visual.plainShadow();
     rc.scene.add(this.visual.root);
+    rc.real?.coat(this.visual);
     this.damage = new CarDamage(pw.world, this.vehicle, deps.damage.debris);
     deps.damage.add(this.damage);
     this.damageVisual = new DamageVisual(rc.scene, this.visual, this.damage);
@@ -373,6 +375,11 @@ export class RaceSession {
       if (!OpponentClass) break;
       const pose = o.ghost ? st.spawn : (grid[slot++] ?? st.spawn);
       this.opponents.push(new OpponentClass({ pw, stage: st, scene: rc.scene, rival: o.rival, setup: o.setup, gripUse: o.gripUse, ...(o.drift !== undefined ? { drift: o.drift } : {}), tier: o.tier, seed: o.seed, ghost: o.ghost, grid: pose, rubber: o.rubber ?? false, explore: o.explore ?? 0, nitro: opts.nitro, dust: density * 0.3 }));
+      const car = this.opponents[this.opponents.length - 1]?.car;
+      if (car && rc.real) {
+        rc.real.coat(car);
+        car.plainShadow();
+      }
       this.passSide.push(0);
       this.mapCars.push({ x: 0, z: 0, u: 0, place: 0, color: o.setup.look.primary });
     }
@@ -532,7 +539,7 @@ export class RaceSession {
   private startTutorial(): void {
     const d = this.stage.physics.data;
     const barrier = d.params.barriers[0]?.from ?? null;
-    this.tutorial = new Tutorial(tutorialSteps(d.notes, d.jumps, barrier));
+    this.tutorial = new Tutorial(tutorialSteps(d.notes, d.jumps, barrier, this.deps.platform.isMobile()));
     this.tutorialOverlay = new TutorialOverlay(this.deps.uiRoot, () => this.skipTutorial());
   }
 
@@ -1039,10 +1046,14 @@ export class RaceSession {
     if (this.race.progress.edge > -2 && Math.abs(v.speed) > 2) {
       if (side.hit(this.race.progress.sample, v.currPos.x, v.currPos.z, v.vel.x, v.vel.z) > 0) this.deps.audio.knock();
       if (this.stage.visual.extras.hit(v.currPos.x, v.currPos.z) > 0) this.deps.audio.clatter();
+      const down = this.stage.visual.streets.hit(this.race.progress.sample, v.currPos.x, v.currPos.z, v.vel.x, v.vel.z);
+      if (down.tall > 0) this.deps.audio.clatter();
+      else if (down.small > 0) this.deps.audio.knock();
     }
     for (const o of this.opponents) if (o.mode === 'full' && !o.ghost) {
       side.hit(o.sample, o.position.x, o.position.z, 1, 0);
       this.stage.visual.extras.hit(o.position.x, o.position.z);
+      this.stage.visual.streets.hit(o.sample, o.position.x, o.position.z, this.stageData.tan[o.sample * 3] ?? 1, this.stageData.tan[o.sample * 3 + 2] ?? 0);
     }
   }
 
@@ -1405,7 +1416,8 @@ export class RaceSession {
     this.carFx.update(dt * scale, v, this.visual.built.sprung, this.visual.built.exhaust);
     this.driftFx.update(dt * scale, v, this.drift);
     this.rivalFx.update(dt * scale, this.opponents, v.currPos);
-    this.stage.visual.roadside.update(dt * scale, v.currPos);
+    this.stage.visual.roadside.update(dt * scale);
+    this.stage.visual.streets.update(dt * scale);
     this.stage.visual.gates.update(dt * scale, this.race.tracker.next, this.race.phase !== 'countdown', this.finished);
     this.ambience2?.update(dt * scale, this.deps.rc.camera.position);
     if (this.line) {
@@ -1500,14 +1512,17 @@ export class RaceSession {
       c.brake = brake;
       c.visible = o.visible;
     };
+    const eye = this.deps.rc.camera.position;
     const me = this.litCars[0];
     if (me) set(me, this.visual.root, this.vehicle.speed, this.gated.brake > 0.05);
     this.opponents.forEach((o, i) => {
       const c = this.litCars[i + 1];
       if (!c) return;
       const root = o.root;
-      if (root) set(c, root, o.vehicle?.speed ?? 0, o.braking);
-      else c.visible = false;
+      if (root) {
+        set(c, root, o.vehicle?.speed ?? 0, o.braking);
+        o.detail(Math.hypot(c.x - eye.x, c.z - eye.z));
+      } else c.visible = false;
     });
     const w = this.weather;
     const v = this.vehicle;
@@ -1555,7 +1570,7 @@ export class RaceSession {
   private ambience(): void {
     if (!this.carSound) return;
     const p = this.vehicle.currPos;
-    const crowd = Math.max(0, 1 - this.stage.visual.roadside.crowdDistance(p.x, p.z) / CONFIG.roadside.people.cheerM);
+    const crowd = Math.max(0, 1 - this.stage.visual.crowd.distance(p.x, p.z) / CONFIG.crowd.cheerM);
     let near: Opponent | null = null;
     let best = Infinity;
     for (const o of this.opponents) {
@@ -1629,6 +1644,7 @@ export class RaceSession {
     this.hud.drift.clear();
     this.visual.motion.reset();
     this.stage.visual.roadside.reset();
+    this.stage.visual.streets.reset();
     this.stage.visual.gates.reset();
     this.stage.visual.extras.reset();
     this.eggFound = false;

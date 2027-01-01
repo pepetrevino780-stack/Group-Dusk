@@ -53,6 +53,9 @@ export class Minimap {
   private fz = 0;
   private zoom = 1;
   private fresh = true;
+  /** Gate the word below was chosen for (the width is only measured then), and the word: small maps have no room. */
+  private wordFor = -1;
+  private word = 'CHECKPOINT';
 
   constructor(parent: HTMLElement) {
     this.root = document.createElement('div');
@@ -267,7 +270,11 @@ export class Minimap {
     let left = gs - v.s;
     if (d.closed && left < 0) left += d.lengthM;
     const lastLap = !d.closed || v.u + left > this.endU - 5;
-    const text = `${finish ? (lastLap ? 'FINISH' : 'LAP LINE') : `CHECKPOINT ${v.nextGate + 1}`}  ${Math.max(0, Math.round(left / 10) * 10)} M`;
+    if (this.wordFor !== v.nextGate) {
+      this.wordFor = v.nextGate;
+      this.word = this.map.clientWidth < 130 ? 'CP' : 'CHECKPOINT';
+    }
+    const text = `${finish ? (lastLap ? 'FINISH' : 'LAP LINE') : `${this.word} ${v.nextGate + 1}`}  ${Math.max(0, Math.round(left / 10) * 10)} M`;
     if (text !== this.lastNext) {
       this.lastNext = text;
       this.next.textContent = text;

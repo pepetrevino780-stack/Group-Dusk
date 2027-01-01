@@ -25,7 +25,7 @@ const brand = [
   'Martini', 'Marlboro', 'Rothmans', 'Impreza', 'Quattro', 'Stratos', 'WRX', 'Evo', 'Lancia',
   'Peugeot', 'Audi', 'Subaru', 'Mitsubishi', 'Toyota', 'Ford', 'Renault', 'Fiat', 'Ferrari',
   'Porsche', 'Lamborghini', 'BMW', 'Mercedes', 'Opel', 'Citroen', 'Nissan', 'Honda', 'Mazda',
-  'Volkswagen', 'Datsun', 'Skoda', 'Hyundai', 'Lada', 'Vauxhall', 'Hardpack', 'growblocks',
+  'Falken', 'Michelin', 'Pirelli', 'Bridgestone', 'Dunlop', 'Goodyear', 'Volkswagen', 'Datsun', 'Skoda', 'Hyundai', 'Lada', 'Vauxhall', 'Hardpack', 'growblocks',
 ];
 const brandRe = new RegExp(`\\b(${brand.join('|')})\\b`, 'i');
 const modelNumRe = /(?<![\d.#x])\b(037|205|S1)\b(?![\d.])/;
@@ -50,6 +50,8 @@ for (const abs of files) {
   lines.forEach((line, i) => {
     const at = `${rel}:${i + 1}`;
     if (brandRe.test(line)) problems.push(`${at}: banned brand word: ${line.trim()}`);
+    // CrazyGames: no text under 11 px
+    if (rel.endsWith('.css')) for (const m of line.matchAll(/font-size:\s*([^;}]+)/g)) if (!/^(max\(1[1-9]px|clamp\(1[1-9]|1[1-9](\.\d+)?px|[2-9]\d(\.\d+)?px|\d{3}px|inherit)/.test(m[1].trim())) problems.push(`${at}: text may get smaller than 11 px: ${m[1].trim()}`);
     if (rel.match(/\.(ts|js|html|css)$/) && modelNumRe.test(line))
       problems.push(`${at}: banned model number: ${line.trim()}`);
     if (rel.match(/\.(ts|js|html|css)$/) && /["'(]\/assets\//.test(line))

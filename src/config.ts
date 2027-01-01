@@ -429,7 +429,7 @@ export const CONFIG = {
     },
     /** All-wheel drive for traction: planted, pushes wide when you throw it in, drags itself out on the gas. */
     sturm: {
-      name: 'Falken Sturm', layout: 'FR', drive: 'AWD',
+      name: 'Habicht Sturm', layout: 'FR', drive: 'AWD',
       engine: 'turbo', steer: 0.98, engineBrake: 1.0, spring: 1.16, damper: 1.08, lean: 1.0, driftAngle: 0.92, driftGrip: 1.06, massKg: 1140, engineForce: 3780, vmax: 71.8,
       turbo: true, supercharged: false, lagS: 0.4, lagMin: 0.6, wheelX: 1.24, eraMul: 2.25,
       baseGrip: 1.67, gripFront: 0.97, gripRear: 1.0, driftMaxDeg: 16, rotation: 0.9, throttleRearLoss: 0.1, gravelMul: 1.03, brakeForce: 11800, handbrakeForce: 5800,
@@ -705,9 +705,11 @@ export const CONFIG = {
     dustCarVelShare: 0.25,
     throwOut: 0.36, // share of a sliding tyre's sideways speed its dust and stones get
     dustAlpha: 0.36,
+    dustRival: 0.27, // times as strong behind a rival: you have to see the car in it
     dustDrag: 1.6,
     dustGravity: -0.6,
-    pointScale: 520, // gl_PointSize = size * pointScale / depth
+    pointScale: 520, // gl_PointSize = size * pointScale / depth...
+    pointScaleAt: 720, // ...in a picture this many pixels high (render/pointScale.ts)
     colors: {
       gravel: 0xc58a68,
       tarmac: 0x9a90a8,
@@ -1048,7 +1050,7 @@ export const CONFIG = {
     maxSkipM: 170,
     minIslandM: 9,
     clearOtherM: 34,
-    signScale: 1.45,
+    signScale: 1.8,
     signM: 4.4, // the fork sign stands where the two roads are this far apart
   },
   /** Hidden finds (stage/eggs.ts). */
@@ -1116,6 +1118,38 @@ export const CONFIG = {
     sway: 0.011,
   },
   /** Rally dressing past the track limit (stage/events.ts); metres beyond the road edge. */
+  /** Lamps, traffic lights and the like on the pavements of a town (stage/streets.ts): metres beyond the road edge; a car this near knocks them over. */
+  streets: { light: 3.2, signalM: 1.7, lampM: 2, bitsM: [4.2, 11.5], binSamples: 10, fallS: 0.75, toppleS: 1.1, slideM: 4.5, treeM: 17.2, treeEveryM: 11, hitM: { lamp: 1.35, signal: 1.35, bin: 1.25, planter: 1.6, bollard: 1.05, bench: 1.7 } },
+  /** The people who watch (stage/crowd.ts). */
+  crowd: {
+    size: [0.94, 1.06],
+    kids: 0.08, // share of children
+    /** What they do when a car comes; the rest stands and talks. */
+    acts: { cheer: 0.3, clap: 0.2, film: 0.16, wave: 0.14, flag: 0.08, fold: 0.07 },
+    nearM: 32, // full model up to here
+    farM: 330, // no people beyond
+    cheerM: 45, // heard from here
+    wakeM: [16, 75], // fully awake, and where they begin to look up
+    zone: { frontM: 16.2, rows: 3, rowM: 0.95, apartM: 0.78, fill: 0.8, lenM: [11, 21], least: 8, backM: 0.75, barrierM: 2.2 },
+    /** Most fan zones per map besides start and finish. */
+    zones: { forest: 6, desert: 5, snow: 5, city: 6, coast: 5, volcano: 3, savanna: 5, tunnel: 2 },
+    vest: 0xf07818,
+    skins: [0xe8b896, 0xf2cdb0, 0xc68a5e, 0x9a6440, 0x6a4028, 0x4e3020],
+    hairs: [0x2a1c16, 0x4a3020, 0x7a5230, 0xb08a50, 0x1a1618, 0x8a8684],
+    legs: [0x2e3a52, 0x3a4660, 0x2a2a30, 0x5a5448, 0x4a4038, 0x6e6654],
+    accents: [0x9a342a, 0xc09038, 0x2f5580, 0xd8d0bc, 0x2e5f48, 0xb0582c, 0x2a2c34, 0x5c5c64, 0x7a6a50],
+    /** Coats, share of each hat (the rest: none), share in short sleeves. */
+    wear: {
+      forest: { coats: [0x4a6a4a, 0xa8402e, 0x2f5a7a, 0xc89038, 0x6a5a4a, 0x38404e, 0xd8d0c0, 0x7a3a52], hats: { cap: 0.3, beanie: 0.2 }, bare: 0.15 },
+      desert: { coats: [0xe8dcc0, 0xc86a3a, 0x4a7a8a, 0xd8b060, 0xf0ece0, 0x8a4a3a, 0x6a7a5a], hats: { cap: 0.35, sun: 0.35 }, bare: 0.7 },
+      snow: { coats: [0xc8382e, 0x2a5a9a, 0xe8a028, 0x2a3a4a, 0x3a8a7a, 0xe8e4da, 0x6a3a7a, 0xd8602a], hats: { beanie: 0.72, hood: 0.15 }, bare: 0 },
+      city: { coats: [0x2e3440, 0x4a5a74, 0xb83e34, 0xd8d4cc, 0x8a6a4a, 0x3a6a6a, 0xc8943a, 0x6a4a6a], hats: { cap: 0.25, beanie: 0.15 }, bare: 0.2 },
+      tunnel: { coats: [0x3a4a5a, 0x6a5a4a, 0xa8522e, 0x4a5a4a, 0x8a8478, 0x2e3440], hats: { helmet: 0.85 }, bare: 0.1 },
+      coast: { coats: [0xf0ece0, 0x3a8a9a, 0xe8785a, 0xe8c050, 0x4a6a9a, 0xd8e0e0, 0xc84a5a], hats: { cap: 0.3, sun: 0.3 }, bare: 0.75 },
+      volcano: { coats: [0x3a3a42, 0xa83a2a, 0x5a5a66, 0xd88a2a, 0x2e4a5a, 0xc8c0b4], hats: { cap: 0.2, helmet: 0.4 }, bare: 0.1 },
+      savanna: { coats: [0xe0cfa0, 0xb85a34, 0x6a7a4a, 0xf0e8d4, 0x3a6a7a, 0xd8a040], hats: { cap: 0.3, sun: 0.45 }, bare: 0.7 },
+    },
+  },
   events: { gantryM: 17, standM: 21.5, standLen: 15, flagsM: 17.6, railM: 16.9, fenceM: 18, wireM: 23, wireEveryM: 34, gapM: 95 },
   barriers: {
     // Straw bales (soft-looking barrier): boxes stacked along the road edge.
@@ -1182,6 +1216,7 @@ export const CONFIG = {
     /** Lands whose roads are made of something else: ash and basalt grit, red earth. */
     roadOf: {
       volcano: { gravel: { base: 0xb4a6ac, track: 0x8a7c84, speck: 0xd4c8cc }, loose: { base: 0xb0a2a8, track: 0x84767e, speck: 0xd0c4c8 }, dirt: { base: 0xb8aeaa, track: 0x8e8482, speck: 0xd8d0cc }, tarmac: { base: 0x827a86, track: 0x6a626e, speck: 0x9c949e } },
+      tunnel: { gravel: { base: 0x93867a, track: 0x71655b, speck: 0xb2a698 }, loose: { base: 0x8f8276, track: 0x6d6157, speck: 0xaea294 }, dirt: { base: 0x8a7a6c, track: 0x68594d, speck: 0xa89888 } },
       savanna: { gravel: { base: 0xc69468, track: 0xa06e4a, speck: 0xe6bc92 }, dirt: { base: 0xb46a48, track: 0x8a4a30, speck: 0xd69470 }, loose: { base: 0xcca078, track: 0xa87c58, speck: 0xecc8a0 } },
     } as Partial<Record<string, Partial<Record<string, { base: number; track: number; speck: number }>>>>,
     /** Alternative paths: a shade apart from the main road. */
@@ -1189,8 +1224,10 @@ export const CONFIG = {
     shoulderShade: 0.62, // vertex colour at the outer shoulder edge
     roadTexPx: [64, 256],
     /** Asphalt with painted lines, in the lands that have real roads. */
-    street: { city: { base: 0x646276, track: 0x565468, speck: 0x7c7a90, line: 0xe8e4dc, mid: 0xffd070 }, tunnel: { base: 0x7c7e8c, track: 0x6a6c7a, speck: 0x9698a6, line: 0xf0ead0, mid: 0xffc060 }, coast: { base: 0x6e6a78, track: 0x605c6a, speck: 0x8a8694, line: 0xf4f0e4, mid: 0xffd070 } },
+    street: { city: { base: 0x5f5f66, track: 0x525259, speck: 0x77777e, line: 0xe8e4dc, mid: 0xf0c468 }, tunnel: { base: 0x77787f, track: 0x66676e, speck: 0x919299, line: 0xf0ead0, mid: 0xffc060 }, coast: { base: 0x6c6b70, track: 0x5d5c62, speck: 0x87868c, line: 0xf4f0e4, mid: 0xffd070 } },
     bale: 0xe0b85a,
+    /** How far small things are drawn (m), by the beginning of their names. */
+    farM: { posts: 200, tufts: 110, boards: 300, chevrons: 320, boundary: 380, street_lamp: 460, street_signal: 340, street_: 150, zebras: 400, tracks: 200, hang: 300, gems: 340, frames: 420, sign_frames: 420, events: 460 },
   },
   tutorial: {
     steerAtM: 275, // step 2 trigger (first gentle bend)
@@ -1560,7 +1597,7 @@ export const CONFIG = {
     fromMs: 16, // effects start here...
     fullMs: 60, // ...and are full here
     streaks: { count: 150, boxM: 44, boxHighM: 16, widthM: 0.012, stretchS: 0.075, alpha: 0.4, damp: 4, color: 0xffe2c4 },
-    blur: { samples: 8, clearRadius: 0.42, length: 0.13, darken: 0.12, centreY: 0.55, max: 0.95 },
+    blur: { samples: 8, clearRadius: 0.42, length: 0.13, darken: 0.12, centreY: 0.55, max: 0.35 },
     shake: { pos: 0.022, rot: 0.0042, roughPos: 0.03, roughRot: 0.0045, hz: 13 },
     flame: { max: 260, nitroRate: 55, size: 0.5, life: 0.13, minRpm: 0.72, chance: 0.6, jet: { lengthM: 2.3, radiusM: 0.2 } },
     passM: 5.5, // a rival passing this close whooshes
@@ -1588,8 +1625,6 @@ export const CONFIG = {
   roadside: {
     posts: { everyM: 18, edgeM: 0.75, heightM: 0.95, hitM: 1.15, binSamples: 10, fallS: 0.75, slideM: 5, hopM: 1.3 },
     tufts: { chance: 0.62, nearM: 0.5, farM: 5, scale: [0.6, 1.35] },
-    people: { group: [7, 13], nearM: 5, farM: 9.5, spreadSamples: 11, gapM: 45, maxSeverity: 2, cheerM: 45 },
-    coats: [0xe8604c, 0x2de2e6, 0xffd166, 0xf7f3ea, 0x6a4bd8, 0xff5a8a, 0x3f7d4e, 0xff9a2e],
     look: {
       forest: { tuftA: 0x6a7a3a, tuftB: 0xc58a4a },
       desert: { tuftA: 0xb06a50, tuftB: 0xe0a070 },
@@ -1693,6 +1728,9 @@ export const CONFIG = {
     opacity: 0.85,
   },
   ads: {
+    /** `vite build --mode basic`: the package for the trial launch, where the platform shows no ads at all. No ad
+     *  buttons then (a button that does nothing is not allowed); everything they give can be earned or bought. */
+    on: import.meta.env.MODE !== 'basic',
     firstAdAfterS: 120,
     midgameSpacingS: 180,
     startTimeoutS: 20, // an ad request that has not started by then counts as failed (UI unblocks)
@@ -1731,10 +1769,143 @@ export const CONFIG = {
   device: {
     lowEndMemoryGB: 4, // navigator.deviceMemory at or below this: first-run quality default is low
   },
+  /** The realistic look (src/real/): one system for every map. What is above `lands` is the same everywhere; a land only says
+   *  what is different there, and most of that follows from its palette (CONFIG.sky), its weather and its night. */
+  real: {
+    /** QUALITY: AUTO (render/pace.ts): points of the scene per point of the page, from step to step while you drive; `out`: points of the finished
+     *  picture, as many as the screen has up to this, and only when the last step is slower than `shrinkS` a picture down to `outLeast`; at `lite` and below without
+     *  the dearest effects; `fixed`: share of the work that does not depend on the step. Slower than `slowS` a picture on the last step: low-poly
+     *  from the next race on. */
+    pace: { steps: [1.5, 1.25, 1.1, 1, 0.9, 0.8, 0.72, 0.64, 0.57], start: 0.9, out: 1.5, outLeast: 0.72, shrinkS: 1 / 45, highLeast: 0.9, lite: 0.64, fixed: 0.45, settleS: 1, windowS: 1, againS: 25, trySmooth: 6, slowS: 1 / 36 },
+    exposure: 1.04,
+    hemi: 0.1, // a little plain light, so that nothing is ever black
+    fog: { near: 60 },
+    farM: 1900,
+    shadow: { map: 2048, halfM: 62, aheadM: 34, radius: 1.6, normalBias: 0.06, bias: -0.0006 },
+    sign: 1.05, // boards with words shine by themselves: the sun may stand behind them
+    lamp: [1.05, 1.9], // things that shine: times brighter by day, by night
+    pool: 1.5, // light of lamps on the ground
+    snow: { color: 0xe9eefb, bump: 0.85, glow: 0.15, spark: 1.8 },
+    road: { bump: 1.1 },
+    ground: { bump: 0.9, detail: 0.85 },
+    /** Snow pushed aside by the plough: metres from the road's edge, height, one point every so many metres. */
+    bank: { fromM: -0.5, widthM: 4.4, highM: 1.25, stepM: 0.8, across: 9 },
+    /** Frozen hollows beside the road: metres along, side (1 = right), metres below the road. */
+    ponds: { 'snow-01': [[550, 1, 1.1], [725, 1, 1.3], [1125, 1, 1.6], [1375, -1, 2.2], [1950, -1, 1.1]] } as Readonly<Record<string, ReadonlyArray<readonly [number, number, number]>>>,
+    mirror: { reachM: 95, scale: 0.5 },
+    /** Trees that only fill the picture: never nearer to a road than a car can get. */
+    tree: { nearM: 72, withinM: [2.6, 6.5], edgeM: 17 },
+    post: {
+      ao: 1.0, aoRadiusM: 1.1, rays: 0.22, bloom: 0.13, vignette: 0.24, grain: 0.01,
+      /** Textures are read finer than the picture is drawn, by this many sizes more than it is smaller. */
+      fine: 1.2,
+      /** With as many points as the screen has, and with half as many each way. */
+      sharpen: [0.1, 0.15],
+      /** How the pictures are laid over each other: how near a point must be to count; how far the old may be from the new; share of the
+       *  new one (least; drawn right here; where things rush past, and how soon that is: per point they move). */
+      join: { tight: 3.5, room: 1.2, least: 0.045, most: 0.13, fast: 0.4, rise: 0.03 },
+    },
+    /** How far the dirt of the road reaches onto the land (m). */
+    vergeTar: 0xa8987c, // beside asphalt: grit, not tar
+    verge: { forest: 2.6, desert: 3, snow: 0, city: 1.2, tunnel: 2.2, coast: 2.4, volcano: 2.6, savanna: 3 },
+    /** Maps with paved ground: kind, colour of the stones, of the kerb or line, size (m), how far from the road (m). */
+    paving: {
+      'city-01': ['slabs', 0x9a9894, 0xb4b2ac, 0.9, 24], 'city-02': ['slabs', 0x72757c, 0x8e9098, 0.7, 24], 'city-03': ['yard', 0x77746e, 0xc89a38, 4.4, 24], 'city-04': ['setts', 0x8a8078, 0xb4a898, 0.2, 14],
+      'city-05': ['slabs', 0x8e8e92, 0xaaaaae, 1.1, 24], 'city-06': ['yard', 0x74777a, 0xd0a83c, 4.4, 24], 'city-07': ['slabs', 0x888c90, 0xb0b4b6, 0.8, 24], 'loop-stadium': ['yard', 0x7c7468, 0xd8a038, 4.4, 24],
+      'city-08': ['slabs', 0x8a8084, 0xb8b0ac, 0.9, 24], 'city-09': ['slabs', 0x7c7e84, 0x9a9aa0, 0.9, 24],
+      'tunnel-03': ['tiles', 0x8c8e92, 0xd8b048, 1.2, 24], 'tunnel-06': ['yard', 0x7e8074, 0xd0a030, 4.4, 24], 'tunnel-08': ['setts', 0x6c6a58, 0x8a8a74, 0.2, 24], 'tunnel-10': ['tiles', 0xb0b8c2, 0x4ac0dc, 1.2, 24],
+    } as Readonly<Record<string, readonly [kind: 'slabs' | 'yard' | 'setts' | 'tiles', stone: number, line: number, sizeM: number, toM: number]>>,
+    beam: 0.55, // headlight beams in the air
+    headlight: 1.3, // times brighter on the road
+    /** Snow off every wheel: per metre, size, lifetime, up (m/s), opacity. */
+    spray: { max: 420, perMetre: 1.1, size: 0.34, grow: 2.6, life: 0.42, up: 2.4, alpha: 0.46, clods: 2.6 },
+    fall: { count: 1500, size: 0.05, alpha: 0.85 },
+    caked: { fullAfterM: 700, start: 0.5 },
+    paint: 1.35, // cars get this much more of the sky's light than the ground: they are what you look at
+    /** How every kind of road looks: depth of the ruts, how dull the driven lines are (1 = dull), loose stones, ripples. */
+    tracks: {
+      gravel: { rut: 0.36, dull: 0.88, stones: 0.8, ripple: 0 },
+      dirt: { rut: 0.46, dull: 0.84, stones: 0.35, ripple: 0 },
+      loose: { rut: 0.5, dull: 0.94, stones: 1, ripple: 0 },
+      sand: { rut: 0.6, dull: 0.96, stones: 0.05, ripple: 1 },
+      mud: { rut: 0.9, dull: 0.36, stones: 0.12, ripple: 0 },
+      tarmac: { rut: 0.2, dull: 0.7, stones: 0, ripple: 0 },
+      snow: { rut: 1, dull: 0.8, stones: 0, ripple: 0 },
+      ice: { rut: 0.3, dull: 0.1, stones: 0, ripple: 0 },
+    },
+    /** colour: how much of its palette a land keeps. sky: its palette in this look (maps with colours of their own keep those). sun: metres-long shadows from this
+     *  side (degrees right of the way the race goes) and height. ambient: light from all sides. cloud: 0 none .. 1 closed. bounce: colour of the ground
+     *  seen from far. lie: what lies on roofs and stones. cake: what sticks to the cars. rough: how uneven bare ground is; road: how light unpaved roads are (times). more: extra trees round every tree. hills: rock (dark,
+     *  light), what covers the gentle slopes, from which steepness, height (times), snow from this height (m). */
+    lands: {
+      forest: {
+        colour: 0.95, sky: { top: 0x35306e, mid: 0x8a5a78, horizon: 0xffa050, fog: 0xc08a80, sunLight: 0xffc890 },
+        sun: { sideDeg: 28, highDeg: 17, power: 4.0 }, ambient: 0.3, exposure: 1.02, cloud: 0.5, farM: 2100, bounce: 0x5c6a3a,
+        lie: [0x7a7a48, 0.12], cake: [0x6a4c34, 0.5], rough: 1, road: 1, more: 1.1,
+        hills: { rock: [0x4a4452, 0x857888], cover: 0x3c5c3a, flat: [0.3, 0.5], high: 0.62, snowM: 620, bands: 0 },
+      },
+      desert: {
+        colour: 0.92, sky: { top: 0x4a2a5a, mid: 0xb4506a, horizon: 0xffb088, fog: 0xd49088, sunLight: 0xffc49c },
+        sun: { sideDeg: 32, highDeg: 19, power: 4.3 }, ambient: 0.27, exposure: 0.98, cloud: 0.34, farM: 2500, bounce: 0xc08a62,
+        lie: [0xd8a478, 0.3], cake: [0xc89468, 0.55], rough: 0.9, road: 1, more: 0,
+        hills: { rock: [0x8a4030, 0xd88a5c], cover: 0xcc8a5e, flat: [0.62, 0.78], high: 0.55, snowM: 0, bands: 1 },
+      },
+      snow: {
+        colour: 0.9, sky: { top: 0x2c4a90, mid: 0x7c86bc, horizon: 0xf2bca4, fog: 0xb4b0cc, sunLight: 0xffdcb8 },
+        sun: { sideDeg: 24, highDeg: 14, power: 3.9 }, ambient: 0.31, exposure: 1, cloud: 0.55, farM: 2600, bounce: 0xacaec0,
+        lie: [0xe9eefb, 1], cake: [0xe4e9f5, 1], rough: 1, road: 1, more: 2,
+        hills: { rock: [0x6c5e5c, 0xa29084], cover: 0xeaeffa, flat: [0.42, 0.62], high: 1, snowM: 0, bands: 0 },
+      },
+      city: {
+        colour: 0.9, sky: { top: 0x2a2668, mid: 0x6a4a96, horizon: 0xff9a9a, fog: 0x8c6c9c, sunLight: 0xffb8b0 },
+        sun: { sideDeg: 34, highDeg: 16, power: 3.2 }, ambient: 0.42, exposure: 1.04, cloud: 0.55, farM: 1700, bounce: 0x5a586a,
+        lie: [0x8a889c, 0.1], cake: [0x4a4650, 0.2], rough: 0.4, road: 1, more: 0,
+        hills: { rock: [0x3a3850, 0x5e5678], cover: 0x3e4a50, flat: [0.3, 0.5], high: 0.26, snowM: 0, bands: 0 },
+      },
+      tunnel: {
+        colour: 0.85, sky: {},
+        sun: { sideDeg: 40, highDeg: 62, power: 0.5 }, ambient: 0.35, exposure: 1.26, cloud: 0, farM: 900, bounce: 0x4a4050,
+        lie: [0x8a7e90, 0.1], cake: [0x5a5058, 0.35], rough: 0.85, road: 1, more: 0,
+        hills: { rock: [0x2a2434, 0x3e3448], cover: 0x2a2434, flat: [0.3, 0.5], high: 0.2, snowM: 0, bands: 0 },
+      },
+      coast: {
+        colour: 0.92, sky: {},
+        sun: { sideDeg: 30, highDeg: 27, power: 4.6 }, ambient: 0.32, exposure: 0.94, cloud: 0.42, farM: 3000, bounce: 0x7a8a62,
+        lie: [0xd8c8a0, 0.14], cake: [0xa08a68, 0.28], rough: 0.9, road: 1, more: 0.5,
+        hills: { rock: [0x7c7268, 0xb8a890], cover: 0x4c7448, flat: [0.34, 0.54], high: 0.4, snowM: 0, bands: 0 },
+      },
+      volcano: {
+        colour: 0.9, sky: { top: 0x2c1824, mid: 0x7a3a38, horizon: 0xff8a4c, fog: 0x8c5a50, sunLight: 0xffae80 },
+        sun: { sideDeg: 30, highDeg: 17, power: 3.3 }, ambient: 0.27, exposure: 1.08, cloud: 0.62, farM: 1800, bounce: 0x4a4048,
+        lie: [0x8a7e80, 0.42], cake: [0x5c5254, 0.6], rough: 1, road: 0.72, more: 0,
+        hills: { rock: [0x2c262c, 0x5c4c50], cover: 0x4e444a, flat: [0.4, 0.62], high: 0.5, snowM: 0, bands: 0 },
+      },
+      savanna: {
+        colour: 0.94, sky: { top: 0x3a5498, mid: 0xc48a58, horizon: 0xffdc94, fog: 0xdcae78, sunLight: 0xffd8a0 },
+        sun: { sideDeg: 30, highDeg: 19, power: 4.3 }, ambient: 0.29, exposure: 0.98, cloud: 0.4, farM: 2700, bounce: 0xb08848,
+        lie: [0xc88a5c, 0.22], cake: [0xb06a44, 0.55], rough: 1, road: 0.95, more: 0,
+        hills: { rock: [0x8a5438, 0xb88258], cover: 0xa88a48, flat: [0.3, 0.46], high: 0.2, snowM: 0, bands: 0 },
+      },
+    },
+  },
   quality: {
     // farM / fogFarM: view distance (fog fully covers the cut); treeShadows: trees in the shadow pass.
     low: { pixelRatioCap: 1, shadowMap: 512, antialias: false, maxFullAI: 4, treeDensity: 0.4, farM: 700, fogFarM: 620, treeShadows: false },
     high: { pixelRatioCap: 2, shadowMap: 1024, antialias: true, maxFullAI: 7, treeDensity: 0.8, farM: 1400, fogFarM: 900, treeShadows: true },
+  },
+  /** QUALITY: AUTO (render/autoQuality.ts). Pixel ratios to go through, best first; low is also what follows high. */
+  autoQuality: {
+    high: [2, 1.5, 1],
+    low: [2, 1.5, 1.25, 1, 0.8, 0.65],
+    lowStart: 1.25, // phones begin here...
+    settleS: 2.5, // not measured: just started, or just changed
+    windowS: 3,
+    downFps: 45, // below: a step down
+    farDownFps: 26, // far below: two
+    upFps: 57,
+    upWindows: 6, // so many smooth stretches in a row: a step up at the next race
+    gain: 1.12, // all the way down, not even this much faster...
+    screenFps: 27, // ...and still at least this: a 30 Hz screen, back to the start
   },
   render: {
     near: 0.1,
@@ -1794,6 +1965,7 @@ export const CONFIG = {
     bumpToHeave: 0.8,
   },
   carModel: {
+    farM: [42, 110], // rivals this far away are drawn without the brakes behind their rims, and without stickers
     bodyBottom: -0.42, // y of the body floor in chassis space (ground is ~-0.63)
     archY: -0.27, // wheel hub height at rest (measured suspension length ~0.28)
     archSegs: 18,

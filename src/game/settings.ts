@@ -3,6 +3,14 @@ import type { CameraMode } from '../types';
 
 export interface Settings {
   quality: 'low' | 'high';
+  /** The game finds the quality by itself (render/autoQuality.ts)... */
+  autoQuality: boolean;
+  /** ...and this pixel ratio; 0 = the one of the preset. */
+  pixels: number;
+  /** Snow maps that have it are drawn realistically (high quality only). */
+  realLook: boolean;
+  /** AUTO: pixel ratio this device can take there (0: not measured yet). */
+  paceStep: number;
   units: 'kmh' | 'mph';
   reduceMotion: boolean;
   /** Rival cars on Career stages. */
@@ -37,6 +45,10 @@ export interface Settings {
 export function defaultSettings(isMobile: boolean, lowEnd = false): Settings {
   return {
     quality: isMobile || lowEnd ? 'low' : 'high',
+    autoQuality: true,
+    pixels: 0,
+    realLook: true,
+    paceStep: 0,
     units: 'kmh',
     reduceMotion: false,
     rivals: true,
