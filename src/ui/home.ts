@@ -35,6 +35,26 @@ function logo(parent: HTMLElement): void {
   l.innerHTML = LOGO;
 }
 
+/** Online races are not there yet: say so, and where to race until then. */
+function comingOnline(app: App): Screen {
+  const back = (): void => app.router.closeModal();
+  return {
+    id: 'online',
+    enter(root) {
+      const p = h('div', 'gd-panel dialog online-soon', '', root);
+      icon(p, ICON.online, 'ic');
+      h('h2', '', 'ONLINE', p);
+      h('b', 'soon-tag', 'COMING SOON', p);
+      h('p', '', 'Races against real players are on the way. Until then you can beat your own times in Time Attack, or settle it with your rivals.', p);
+      const row = h('div', 'gd-row', '', p);
+      button(row, 'OK', back);
+      button(row, 'RIVALS', () => app.router.show(rivals(app)), { alt: true });
+    },
+    exit() {},
+    back,
+  };
+}
+
 // ---------------------------------------------------------------- the parts
 
 /** The big buttons on the left. `tag`: something waits there. */
@@ -58,6 +78,7 @@ function navigation(app: App, parent: HTMLElement): HTMLElement {
   add('GARAGE', ICON.garage, () => void menus.openGarage(app, 'cars'), goal && s.coins >= carPrice(goal) ? 'NEW CAR' : '');
   add('TIME ATTACK', ICON.watch, () => app.router.show(menus.timeAttack(app)));
   add('RIVALS', ICON.cup, () => app.router.show(rivals(app)), duels > 0 ? `${duels} DUEL${duels === 1 ? '' : 'S'}` : '');
+  add('ONLINE', ICON.online, () => app.router.openModal(comingOnline(app)), 'COMING SOON').classList.add('soon');
   add('DAILY CHALLENGE', ICON.days, () => app.router.show(menus.daily(app)));
   add('SHOP', ICON.cart, () => void menus.openShop(app, 'featured'));
   add('SETTINGS', ICON.gear, () => app.router.show(menus.settings(app, () => app.showMain(), false)));
