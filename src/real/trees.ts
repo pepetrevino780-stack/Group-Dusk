@@ -401,13 +401,17 @@ export interface FloraU {
 const SHOTS = 4;
 const [SW, SH] = [256, 512];
 
-/** Trees of one kind that can throw a shadow: all of them, and how many of them are in reach. */
+/** All trees that can throw a shadow: where they stand, which photo; and the ones that are drawn now, in their order. */
 interface Cast {
   im: THREE.InstancedMesh;
+  cells: THREE.InstancedBufferAttribute;
   all: Float32Array;
+  cell: Float32Array;
+  key: Float32Array;
+  order: Uint32Array;
   n: number;
 }
-const [_p, _r, _u] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+const [_p, _r, _u, _d] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
 
 export class RealWoods {
   readonly near: ReadonlyMap<PlantKind, THREE.BufferGeometry>;
@@ -418,8 +422,9 @@ export class RealWoods {
   private readonly leaves: THREE.CanvasTexture;
   private readonly atlas: THREE.WebGLRenderTarget | null;
   private readonly u: RealUniforms;
-  private readonly cast: Cast[] = [];
+  private cast: Cast | null = null;
   private readonly castAt = new THREE.Vector3(Infinity, 0, 0);
+  private readonly castTo = new THREE.Vector3();
   private readonly sun = new THREE.Vector3(0, 1, 0);
 
   /** `tall`, `low`: what grows on this map; only trees that are in the tables above are made. */
@@ -548,72 +553,107 @@ export class RealWoods {
     return m;
   }
 
-  /** Shadows of all trees: the same photos, standing across the light. Two triangles a tree, only in the shadow pass, and only the
-   *  trees whose shadow falls on the map of it (`follow`). */
+  /** Shadows of all trees: the same photos, standing across the light. Two triangles a tree, one draw call, only in the shadow
+   *  pass, and only the trees whose shadow can be seen (`follow`). */
   shadows(list: ReadonlyArray<{ kind: PlantKind; x: number; y: number; z: number; scale: number }>, sun: THREE.Vector3): { group: THREE.Group; own: Array<{ dispose(): void }> } {
     const group = new THREE.Group();
     group.name = 'tree_shadows';
     const own: Array<{ dispose(): void }> = [];
-    if (!this.atlas) return { group, own };
+    const some = list.filter((e) => this.has(e.kind));
+    this.cast = null;
+    if (!this.atlas || !some.length) return { group, own };
+    const n = some.length;
     const m = new THREE.MeshBasicMaterial({ map: this.atlas.texture, alphaTest: 0.5, side: THREE.DoubleSide, colorWrite: false, depthWrite: false });
-    own.push(m);
+    const g = this.quad.clone();
+    g.setAttribute('uv', new THREE.Float32BufferAttribute([0.002, 0.001, 0.998, 0.001, 0.998, 0.999, 0.002, 0.999], 2));
+    const cells = new THREE.InstancedBufferAttribute(new Float32Array(n * 2), 2).setUsage(THREE.DynamicDrawUsage);
+    g.setAttribute('aCell', cells);
+    const depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: this.atlas.texture, alphaTest: 0.5, side: THREE.DoubleSide });
+    depth.onBeforeCompile = (s) => {
+      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 aCell;').replace('#include <uv_vertex>', `#include <uv_vertex>\nvMapUv = (uv + aCell) / vec2(${SHOTS.toFixed(1)}, ${this.rows.toFixed(1)});`);
+    };
+    depth.customProgramCacheKey = () => `real-tree-shadow-${this.rows}`;
+    const im = new THREE.InstancedMesh(g, m, n);
     const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.atan2(sun.x, sun.z));
     const at = new THREE.Matrix4();
+    const all = new Float32Array(n * 16);
+    const cell = new Float32Array(n * 2);
+    some.forEach((e, k) => {
+      const [hw, h] = this.farSize(e.kind);
+      at.compose(new THREE.Vector3(e.x, e.y, e.z), q, new THREE.Vector3(hw * e.scale, h * e.scale, 1)).toArray(all, k * 16);
+      const w = this.which(e.kind);
+      cell.set([w % SHOTS, Math.floor(w / SHOTS)], k * 2);
+    });
+    im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    im.customDepthMaterial = depth;
+    im.castShadow = true;
+    im.frustumCulled = false;
+    im.count = 0;
+    const c: Cast = { im, cells, all, cell, key: new Float32Array(n), order: new Uint32Array(n), n: 0 };
+    im.onBeforeShadow = () => void (im.count = c.n);
+    im.onAfterShadow = () => void (im.count = 0);
+    this.cast = c;
     this.sun.copy(sun);
-    this.cast.length = 0;
     this.castAt.set(Infinity, 0, 0);
-    for (const k of this.kinds) {
-      const some = list.filter((e) => e.kind === k);
-      if (!some.length) continue;
-      const g = this.quad.clone();
-      const i = this.which(k);
-      const [u, v] = [(i % SHOTS) / SHOTS, Math.floor(i / SHOTS) / this.rows];
-      const [du, dv] = [1 / SHOTS - 0.001, 1 / this.rows - 0.001];
-      g.setAttribute('uv', new THREE.Float32BufferAttribute([u + 0.001, v + 0.001, u + du, v + 0.001, u + du, v + dv, u + 0.001, v + dv], 2));
-      const im = new THREE.InstancedMesh(g, m, some.length);
-      const [hw, h] = this.farSize(k);
-      const all = new Float32Array(some.length * 16);
-      some.forEach((e, j) => at.compose(new THREE.Vector3(e.x, e.y, e.z), q, new THREE.Vector3(hw * e.scale, h * e.scale, 1)).toArray(all, j * 16));
-      im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-      const c: Cast = { im, all, n: 0 };
-      this.cast.push(c);
-      im.castShadow = true;
-      im.frustumCulled = false;
-      im.count = 0;
-      im.onBeforeShadow = () => void (im.count = c.n);
-      im.onAfterShadow = () => void (im.count = 0);
-      own.push(g, im);
-      group.add(im);
-    }
+    own.push(m, depth, g, im);
+    group.add(im);
     return { group, own };
   }
 
-  /** The shadow map lies round (x, y, z) now and reaches `half` metres: which trees it needs. */
-  follow(x: number, y: number, z: number, half: number): void {
+  /** The shadow map lies round (x, y, z) now and reaches `half` metres: which trees it needs for what `eye` sees. */
+  follow(eye: THREE.PerspectiveCamera, x: number, y: number, z: number, half: number): void {
+    const c = this.cast;
     const M = 8;
-    if (!this.cast.length || this.castAt.distanceToSquared(_p.set(x, y, z)) < (M / 2) ** 2) return;
+    if (!c) return;
+    eye.getWorldDirection(_d).setY(0).normalize();
+    if (this.castAt.distanceToSquared(_p.set(x, y, z)) < (M / 2) ** 2 && _d.dot(this.castTo) > 0.997) return;
     this.castAt.set(x, y, z);
+    this.castTo.copy(_d);
     // Across the light: to its right, and up
     const l = this.sun;
     _r.set(-l.z, 0, l.x).normalize();
     _u.crossVectors(l, _r).normalize();
     if (_u.y < 0) _u.negate();
-    for (const c of this.cast) {
-      const to = c.im.instanceMatrix.array as Float32Array;
-      let n = 0;
-      for (let i = 0; i < c.all.length; i += 16) {
-        const [dx, dy, dz] = [(c.all[i + 12] ?? 0) - x, (c.all[i + 13] ?? 0) - y, (c.all[i + 14] ?? 0) - z];
-        const wide = Math.hypot(c.all[i] ?? 0, c.all[i + 2] ?? 0);
-        if (Math.abs(dx * _r.x + dz * _r.z) > half + wide + M) continue;
-        const b = dx * _u.x + dy * _u.y + dz * _u.z;
-        if (b > half + M || b + (c.all[i + 5] ?? 0) * _u.y < -half - M) continue;
-        for (let k = 0; k < 16; k++) to[n + k] = c.all[i + k] ?? 0;
-        n += 16;
-      }
-      c.n = n / 16;
-      c.im.instanceMatrix.clearUpdateRanges();
-      if (n) c.im.instanceMatrix.addUpdateRange(0, n);
-      c.im.instanceMatrix.needsUpdate = n > 0;
+    // The sides of what the eye sees, a little wider: it may turn before the next time
+    const wide = Math.atan(Math.tan((eye.fov * Math.PI) / 360) * eye.aspect) + 0.12;
+    const [cs, sn] = [Math.cos(wide), Math.sin(wide)];
+    const E = eye.matrixWorld.elements;
+    const [ex, ez] = [E[12] ?? 0, E[14] ?? 0];
+    // How far a shadow falls for every metre of the tree (twice as far where the land goes down)
+    const fall = Math.min(8, 2 / Math.max(0.1, l.y));
+    let n = 0;
+    for (let i = 0; i < c.all.length; i += 16) {
+      const [px, pz] = [c.all[i + 12] ?? 0, c.all[i + 14] ?? 0];
+      const [dx, dy, dz] = [px - x, (c.all[i + 13] ?? 0) - y, pz - z];
+      const r = Math.hypot(c.all[i] ?? 0, c.all[i + 2] ?? 0);
+      if (Math.abs(dx * _r.x + dz * _r.z) > half + r + M) continue;
+      const h = c.all[i + 5] ?? 0;
+      const b = dx * _u.x + dy * _u.y + dz * _u.z;
+      if (b > half + M || b + h * _u.y < -half - M) continue;
+      // From the foot of the tree to the tip of its shadow: all of it beside or behind what is seen?
+      const [ax, az] = [px - ex, pz - ez];
+      const [bx, bz] = [ax - l.x * h * fall, az - l.z * h * fall];
+      const out = -r - M / 2;
+      const side = (qx: number, qz: number, s: number): number => (qx * _d.x + qz * _d.z) * sn + (qx * -_d.z + qz * _d.x) * s * cs;
+      if ((side(ax, az, 1) < out && side(bx, bz, 1) < out) || (side(ax, az, -1) < out && side(bx, bz, -1) < out)) continue;
+      c.key[i / 16] = dx * l.x + dy * l.y + dz * l.z;
+      c.order[n++] = i / 16;
+    }
+    // Nearest to the sun first: what stands behind another tree is not painted at all
+    c.order.subarray(0, n).sort((a, b) => (c.key[b] ?? 0) - (c.key[a] ?? 0));
+    const to = c.im.instanceMatrix.array as Float32Array;
+    const cells = c.cells.array as Float32Array;
+    for (let k = 0; k < n; k++) {
+      const i = c.order[k] ?? 0;
+      for (let e = 0; e < 16; e++) to[k * 16 + e] = c.all[i * 16 + e] ?? 0;
+      cells[k * 2] = c.cell[i * 2] ?? 0;
+      cells[k * 2 + 1] = c.cell[i * 2 + 1] ?? 0;
+    }
+    c.n = n;
+    for (const [a, size] of [[c.im.instanceMatrix, 16], [c.cells, 2]] as const) {
+      a.clearUpdateRanges();
+      if (n) a.addUpdateRange(0, n * size);
+      a.needsUpdate = n > 0;
     }
   }
 

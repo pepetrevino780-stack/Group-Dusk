@@ -415,7 +415,7 @@ export class RealLook {
     for (const c of this.coats) c.update();
     this.u.uPondY.value = -9999;
     if (this.ponds.length && !this.post.lite) this.reflect(scene, camera);
-    this.woods.follow(this.u.uSharp.value.x, camera.position.y, this.u.uSharp.value.y, R.shadow.halfM);
+    this.woods.follow(camera, this.u.uSharp.value.x, camera.position.y, this.u.uSharp.value.y, R.shadow.halfM);
     this.post.cars(cars);
     // As fine as the finished picture, not as the smaller one that is drawn; and another grain in every shadow
     this.u.uFine.value = Math.log2(this.post.scale) - R.post.fine;

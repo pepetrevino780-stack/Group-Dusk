@@ -1420,9 +1420,11 @@ Looks, camera and sound only: the tow (`CONFIG.draft`, `mods.draft`) and the boo
   is being drawn. `uFine` (`real/light.ts`): every texture is read log2(scale) - 1.2 sizes finer; thin lines made in shaders use `texel()`. The join takes more of the new picture where things rush past (`post.join`).
 - **Cheaper**: how a place moved is worked out in the join itself from its depth (cars: only inside the part of the screen that has cars), so the film writes one picture instead of two; the film marks the nearest neighbour in its
   alpha; 11 looks a point instead of 20 in the join, 5 instead of 6 in the last pass; contact shadows and rays with fewer samples (the join evens them out; their grain now really changes every picture, `uTurn` stood still
-  before); textures with anisotropy 2 instead of 4; only trees whose shadow can be seen go into the shadow map (`RealWoods.follow`); far rivals without brakes and stickers; the wet road mirrors a small soft copy of the
+  before); textures with anisotropy 2 instead of 4; tree shadows are one sorted draw call, nearest to the sun first, with only the trees whose shadow can be seen (`RealWoods.follow`; forest-01: 133 ms to 62 on the software renderer); far rivals without brakes and stickers; the wet road mirrors a small soft copy of the
   last picture with 3 looks instead of 7.
-- **AUTO** (`render/pace.ts`): steps 1.25 to 0.57, straight to the one that fits in both directions; a saved step from before is forgotten.
+- **AUTO** (`render/pace.ts`): steps 1.25 to 0.57, straight to the one that fits in both directions; a saved step from before is forgotten. The finished picture itself only shrinks on the last step and below 45 a second.
 - **How good** (`quality.cjs`, outside the repo: the same moment of a race drawn several ways against one with four times the points, at speed): crispness (edges against the perfect picture) 37 % before on his step, 84 % now at 0.64 of
   the points each way, 87 % at 0.72, 91 % with all; likeness (SSIM) 0.68 before, 0.88 / 0.90 / 0.92 now.
 - Laid paving has no loose pebbles any more (they were hidden by the blur). Dust behind rivals is thinner (`particles.dustRival`).
+- Headlight beams fade before they touch the road (`weatherFx.ts`): without the blur the road cut them off in a hard line.
+- **Not tested**: the speed of this version on the owner's Intel chip (only the version before was measured there), a real phone, Safari.
