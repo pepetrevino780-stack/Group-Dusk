@@ -116,11 +116,12 @@ void main() {
 }`;
 
 const beamVert = /* glsl */ `
-attribute float aT; varying float vT; varying vec3 vN; varying vec3 vV;
-void main() { vT = aT; vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }`;
+attribute float aT; varying float vT; varying vec3 vN; varying vec3 vV; varying float vUpM;
+void main() { vT = aT; vUpM = position.y; vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }`;
 const beamFrag = /* glsl */ `
-uniform vec3 uColor; uniform float uPower; varying float vT; varying vec3 vN; varying vec3 vV;
-void main() { float soft = pow(abs(dot(normalize(vN), normalize(vV))), 1.5); gl_FragColor = vec4(uColor * uPower * soft * pow(max(0.0, 1.0 - vT), 1.7), 1.0); }`;
+uniform vec3 uColor; uniform float uPower; varying float vT; varying vec3 vN; varying vec3 vV; varying float vUpM;
+// (gone before it reaches the road, 0.6 m below the lamps: else the road would cut it off in a hard line)
+void main() { float soft = pow(abs(dot(normalize(vN), normalize(vV))), 1.5) * smoothstep(-0.5, 0.1, vUpM); gl_FragColor = vec4(uColor * uPower * soft * pow(max(0.0, 1.0 - vT), 1.7), 1.0); }`;
 
 const _v = new THREE.Vector3();
 const _m = new THREE.Matrix4();

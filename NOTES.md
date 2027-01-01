@@ -1410,3 +1410,19 @@ Looks, camera and sound only: the tow (`CONFIG.draft`, `mods.draft`) and the boo
 - **Cost** (software renderer, 960x540, a race with seven rivals): forest-01 realistic 837 ms before, 451 now (low-poly 396); city-02 297 (336); tunnel-01 375 (332); city-09 322 (334). Draw calls: forest-01 626 -> 527.
 - Tests: `tests/places.test.ts` (people, streets, houses, galleries, ground maps), `tests/real.test.ts` (pace on simulated computers).
 - **Not tested**: the owner's Intel chip with this version, a real phone, Safari.
+
+## Sharp at speed (1 Jan 2027; the owner: "it looks blurry, is there another technique ... high definition ... without sacrificing the performance")
+- **Measured on his laptop** (Intel UHD 0x9BC4, page drawn 1920x813, before the change): forest-01 29.5 ms a picture with every point, 16.5 with 40 % of them each way. 12 to 13 ms of it did not depend on the number of
+  points: joining 4.8, film 3.6, shadow map 3.6, last pass 1.5. So AUTO went down to the last step and never came back: the scene had about 770x350 points, in a picture of 1536 that the browser stretched to 1920.
+- **What made it soft**, in order: that step; the stretching; motion blur; **dust sized for the screen instead of for the smaller picture** (at the last step every cloud was twice as wide and hid road and rivals); textures
+  read as coarse as the small picture; a slow join at speed.
+- **Now** (`real/post.ts`): no motion blur at all. The finished picture always has as many points as the screen (up to 1.5 per page point; smaller only when the last step is still too slow). `fitPoints` follows the picture that
+  is being drawn. `uFine` (`real/light.ts`): every texture is read log2(scale) - 1.2 sizes finer; thin lines made in shaders use `texel()`. The join takes more of the new picture where things rush past (`post.join`).
+- **Cheaper**: how a place moved is worked out in the join itself from its depth (cars: only inside the part of the screen that has cars), so the film writes one picture instead of two; the film marks the nearest neighbour in its
+  alpha; 11 looks a point instead of 20 in the join, 5 instead of 6 in the last pass; contact shadows and rays with fewer samples (the join evens them out; their grain now really changes every picture, `uTurn` stood still
+  before); textures with anisotropy 2 instead of 4; only trees whose shadow can be seen go into the shadow map (`RealWoods.follow`); far rivals without brakes and stickers; the wet road mirrors a small soft copy of the
+  last picture with 3 looks instead of 7.
+- **AUTO** (`render/pace.ts`): steps 1.25 to 0.57, straight to the one that fits in both directions; a saved step from before is forgotten.
+- **How good** (`quality.cjs`, outside the repo: the same moment of a race drawn several ways against one with four times the points, at speed): crispness (edges against the perfect picture) 37 % before on his step, 84 % now at 0.64 of
+  the points each way, 87 % at 0.72, 91 % with all; likeness (SSIM) 0.68 before, 0.88 / 0.90 / 0.92 now.
+- Laid paving has no loose pebbles any more (they were hidden by the blur). Dust behind rivals is thinner (`particles.dustRival`).

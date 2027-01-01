@@ -1597,7 +1597,7 @@ export const CONFIG = {
     fromMs: 16, // effects start here...
     fullMs: 60, // ...and are full here
     streaks: { count: 150, boxM: 44, boxHighM: 16, widthM: 0.012, stretchS: 0.075, alpha: 0.4, damp: 4, color: 0xffe2c4 },
-    blur: { samples: 8, clearRadius: 0.42, length: 0.13, darken: 0.12, centreY: 0.55, max: 0.95 },
+    blur: { samples: 8, clearRadius: 0.42, length: 0.13, darken: 0.12, centreY: 0.55, max: 0.35 },
     shake: { pos: 0.022, rot: 0.0042, roughPos: 0.03, roughRot: 0.0045, hz: 13 },
     flame: { max: 260, nitroRate: 55, size: 0.5, life: 0.13, minRpm: 0.72, chance: 0.6, jet: { lengthM: 2.3, radiusM: 0.2 } },
     passM: 5.5, // a rival passing this close whooshes

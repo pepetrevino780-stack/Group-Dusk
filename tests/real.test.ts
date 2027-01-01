@@ -228,6 +228,27 @@ describe('realistic look: keeping the rhythm of the screen', () => {
     expect(p.level).toEqual({ pixels: 1.5, out: 1.5, scale: 1, lite: false });
   });
 
+  it('the finished picture has as many points as the screen, however few the scene gets', () => {
+    for (const screen of [1, 1.25, 1.5]) {
+      const p = new Pace(screen, 0);
+      run(p, 60, { fixed: 7, full: 16 });
+      expect(p.level.pixels).toBeLessThan(screen);
+      expect(p.level.out).toBe(screen);
+      expect(p.level.scale).toBeCloseTo(p.level.pixels / screen, 6);
+    }
+  });
+
+  it('forgets a step from the time when the picture was stretched', () => {
+    expect(new Pace(1.25, 0.5).level.pixels).toBe(CONFIG.real.pace.start);
+    expect(new Pace(1.25, 0.72).level.pixels).toBe(0.72);
+  });
+
+  it('comes back quickly when there is room', () => {
+    const p = new Pace(1.25, 0.57);
+    run(p, 8, { fixed: 3, full: 5 });
+    expect(p.level.pixels).toBe(1.25);
+  });
+
   it('does not wander about', () => {
     const p = new Pace(1.25, 0);
     run(p, 30, { fixed: 3, full: 14 });
@@ -243,7 +264,8 @@ describe('realistic look: keeping the rhythm of the screen', () => {
   it('gives up only where nothing helps', () => {
     const p = new Pace(1, 0);
     run(p, 40, { fixed: 40, full: 30 });
-    expect(p.level.pixels).toBe(0.5);
+    expect(p.level.pixels).toBe(CONFIG.real.pace.steps[CONFIG.real.pace.steps.length - 1]);
+    expect(p.level.out).toBe(CONFIG.real.pace.outLeast);
     expect(p.tooSlow).toBe(true);
   });
 
