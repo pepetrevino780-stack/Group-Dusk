@@ -14,6 +14,7 @@ import type { StageParams } from '../stage/stages';
 import type { Biome, Ground } from '../types';
 import { FILM, filming } from '../render/film';
 import { airOf, airUniforms, landOf, type Air, type Land } from './air';
+import { buildEdge, edgeTexture } from './edge';
 import { buildBanks, buildPond, buildShade, gridNormals, roadMetres, smoothNormals, type Crown, type Pond } from './ground';
 import { RealPost, type MovingCar } from './post';
 import { Caked } from './caked';
@@ -165,7 +166,10 @@ export class RealLook {
     const ice = this.keep(new THREE.MeshStandardMaterial());
     realMaterial(ice, u, 'ice');
     this.lean(group, st);
-    const ground: Surface = this.snowy ? 'land' : 'soil';
+    const pave = R.paving[this.id];
+    const rainy = this.params.weather === 'rain' || this.params.weather === 'storm';
+    const ground: Surface = this.snowy ? 'land' : pave ? (rainy && !st.scenery.scene.cave ? 'pavedWet' : 'paved') : 'soil';
+    if (!this.snowy) this.edges(st);
     const air = airUniforms(this.air);
     const lamp = u.uLampK.value.y;
     const sides = new Set<THREE.Material>();
@@ -180,7 +184,7 @@ export class RealLook {
         realMaterial(m as THREE.MeshStandardMaterial, u, ground);
       } else if (o.name === 'outer_land') {
         smoothNormals(g, 0.5, !this.snowy);
-        realMaterial(m as THREE.MeshStandardMaterial, u, ground);
+        realMaterial(m as THREE.MeshStandardMaterial, u, this.snowy ? 'land' : 'soil');
         o.layers.enable(MIRRORED);
       } else if (o.name === 'cave_roof') {
         smoothNormals(g, 0.5, true);
@@ -223,6 +227,23 @@ export class RealLook {
       group.add(m);
     }
     this.shade(st);
+  }
+
+  /** Where the road ends, for kerbs, paving and worn verges. */
+  private edges(st: StagePhysics): void {
+    const u = this.u;
+    const map = buildEdge(st);
+    u.uEdge.value = this.keep(edgeTexture(map));
+    u.uEdgeAt.value.set(...map.at);
+    u.uVerge.value = R.verge[this.params.def.biome];
+    const road = CONFIG.stageLook.roadOf[this.params.def.biome]?.[st.data.chunkGround[0] ?? 'gravel'] ?? CONFIG.stageLook.road[st.data.chunkGround[0] ?? 'gravel'];
+    u.uVergeC.value.setHex(road.base).multiplyScalar(this.land.road * 0.92);
+    const pave = R.paving[this.id];
+    if (!pave) return;
+    const [kind, stone, line, size, to] = pave;
+    u.uPave.value.set(size, ['slabs', 'yard', 'setts', 'tiles'].indexOf(kind), (this.params.def.seed % 90) * (Math.PI / 180), to);
+    u.uPaveC.value.setHex(stone);
+    u.uPaveL.value.setHex(line);
   }
 
   /** Real firs where low-poly ones lean in over the road. */
@@ -394,6 +415,7 @@ export class RealLook {
     this.own.length = 0;
     this.ponds = [];
     this.u.uShade.value = null;
+    this.u.uEdge.value = null;
   }
 
   /** `all`: the camera too (no other map in this look follows). */

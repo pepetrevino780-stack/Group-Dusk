@@ -276,7 +276,7 @@ export function placeLow(t: TerrainData, d: StageData, scenery: Scenery, blocked
     const s = kind === 'drift' ? rng.range(0.3, 0.62) : kind === 'bush' || kind === 'snowBush' || kind === 'scrub' ? rng.range(0.4, 0.75) : rng.range(0.7, 1.35);
     for (let m = kind === 'grass' || kind === 'dryGrass' || kind === 'flowers' || kind === 'goldGrass' || kind === 'duneGrass' ? rng.int(1, 3) : 1; m > 0; m--) {
       const [px, pz] = [x + rng.signed() * 0.7 * (m - 1), z + rng.signed() * 0.7 * (m - 1)];
-      out.add(px, terrainHeightAt(t, px, pz) - 0.05, pz, s, at(kind));
+      if (clearOf(px, pz, 0.65)) out.add(px, terrainHeightAt(t, px, pz) - 0.05, pz, s, at(kind));
     }
   }
   return out.done();

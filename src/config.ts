@@ -1788,6 +1788,15 @@ export const CONFIG = {
     /** Trees that only fill the picture: never nearer to a road than a car can get. */
     tree: { nearM: 72, withinM: [2.6, 6.5], edgeM: 17 },
     post: { ao: 1.0, aoRadiusM: 1.1, shutter: 0.15, blurMax: 0.014, blurSteps: 4, rush: 0.012, sharpen: 0.3, rays: 0.22, bloom: 0.13, vignette: 0.24, grain: 0.018 },
+    /** How far the dirt of the road reaches onto the land (m). */
+    verge: { forest: 2.6, desert: 3, snow: 0, city: 1.2, tunnel: 2.2, coast: 2.4, volcano: 2.6, savanna: 3 },
+    /** Maps with paved ground: kind, colour of the stones, of the kerb or line, size (m), how far from the road (m). */
+    paving: {
+      'city-01': ['slabs', 0x85858a, 0xb4b2ac, 0.9, 24], 'city-02': ['slabs', 0x5c5f68, 0x8e9098, 0.7, 24], 'city-03': ['yard', 0x77746e, 0xc89a38, 4.4, 24], 'city-04': ['setts', 0x8a8078, 0xb4a898, 0.2, 14],
+      'city-05': ['slabs', 0x7e8088, 0xaaaaae, 1.1, 24], 'city-06': ['yard', 0x74777a, 0xd0a83c, 4.4, 24], 'city-07': ['slabs', 0x6a6e74, 0x9a9ea2, 0.8, 24], 'loop-stadium': ['yard', 0x7c7468, 0xd8a038, 4.4, 24],
+      'city-08': ['slabs', 0x8a8084, 0xb8b0ac, 0.9, 24], 'city-09': ['slabs', 0x686a72, 0x9a9aa0, 0.9, 24],
+      'tunnel-03': ['tiles', 0x8c8e92, 0xd8b048, 1.2, 24], 'tunnel-06': ['yard', 0x7e8074, 0xd0a030, 4.4, 24], 'tunnel-08': ['setts', 0x6c6a58, 0x8a8a74, 0.2, 24], 'tunnel-10': ['tiles', 0xb0b8c2, 0x4ac0dc, 1.2, 24],
+    } as Readonly<Record<string, readonly [kind: 'slabs' | 'yard' | 'setts' | 'tiles', stone: number, line: number, sizeM: number, toM: number]>>,
     beam: 0.55, // headlight beams in the air
     headlight: 1.3, // times brighter on the road
     /** Snow off every wheel: per metre, size, lifetime, up (m/s), opacity. */

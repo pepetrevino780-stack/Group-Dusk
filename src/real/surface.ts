@@ -11,7 +11,7 @@ import { realNoise, realSlopes, SLOPE_GAIN } from './noise';
 const R = CONFIG.real;
 
 /** Snow: land, road, ice, cleared, rock. Everywhere else: soil, track, tar, stone. Both: sign, thing. */
-export type Surface = 'land' | 'road' | 'ice' | 'cleared' | 'rock' | 'soil' | 'track' | 'tar' | 'stone' | 'sign' | 'thing' | 'cloth';
+export type Surface = 'land' | 'road' | 'ice' | 'cleared' | 'rock' | 'soil' | 'track' | 'tar' | 'stone' | 'sign' | 'thing' | 'cloth' | 'paved' | 'pavedWet';
 
 export interface RealUniforms extends LightUniforms {
   uNoise: { value: THREE.Texture };
@@ -31,6 +31,16 @@ export interface RealUniforms extends LightUniforms {
   uShade: { value: THREE.Texture | null };
   uShadeAt: { value: THREE.Vector3 };
   uSharp: { value: THREE.Vector3 };
+  /** Metres to the edge of the road and of the paths beside it (edge.ts), and how to look them up. */
+  uEdge: { value: THREE.Texture | null };
+  uEdgeAt: { value: THREE.Vector4 };
+  /** What the road leaves on the land beside it: colour, and how far it reaches (m). */
+  uVergeC: { value: THREE.Color };
+  uVerge: { value: number };
+  /** Paved places: size of a stone (m), kind (0 slabs, 1 yard, 2 setts, 3 tiles), turn, how far from the road (m). */
+  uPave: { value: THREE.Vector4 };
+  uPaveC: { value: THREE.Color };
+  uPaveL: { value: THREE.Color };
   /** Mirror picture of the pond that is in view, how to look things up in it, and its height. */
   uPond: { value: THREE.Texture | null };
   uPondVP: { value: THREE.Matrix4 };
@@ -55,6 +65,13 @@ export function realUniforms(land: Land, air: Air, sun: THREE.Vector3): RealUnif
     uShade: { value: null },
     uShadeAt: { value: new THREE.Vector3(0, 0, 0) },
     uSharp: { value: new THREE.Vector3(0, 0, 0) },
+    uEdge: { value: null },
+    uEdgeAt: { value: new THREE.Vector4(0, 0, 1, 1) },
+    uVergeC: { value: new THREE.Color(0x6a5a48) },
+    uVerge: { value: 2.2 },
+    uPave: { value: new THREE.Vector4(0.9, 0, 0.3, 24) },
+    uPaveC: { value: new THREE.Color(0x8a8a90) },
+    uPaveL: { value: new THREE.Color(0xb8b6b0) },
     uPond: { value: null },
     uPondVP: { value: new THREE.Matrix4() },
     uPondY: { value: -9999 },
@@ -86,7 +103,10 @@ const HEAD = /* glsl */ `
 varying vec3 vRW; varying vec3 vLamp; uniform sampler2D uPond; uniform mat4 uPondVP; uniform float uPondY;
 uniform vec3 uLieC; uniform vec2 uLie; uniform vec2 uLampK; uniform vec2 uGround;
 ${SHADE_HEAD}
+uniform sampler2D uEdge; uniform vec4 uEdgeAt; uniform vec3 uVergeC; uniform float uVerge; uniform vec4 uPave; uniform vec3 uPaveC; uniform vec3 uPaveL;
+vec2 roadEdge() { return texture2D(uEdge, (vRW.xz - uEdgeAt.xy) * uEdgeAt.zw).rg; }
 vec3 rN; // world normal with all detail
+vec2 rEdge = vec2(26.0);
 float rGrain; float rIce; float rNear;
 `;
 
@@ -120,6 +140,100 @@ const COMMON_N = /* glsl */ `
   vec3 rBase = normalize((vec4(normal, 0.0) * viewMatrix).xyz);
   rUp = smoothstep(0.86, 0.97, rBase.y);
 `;
+
+/** Bare ground in the colours the land was painted in. Near a road its dirt lies on the verge, in tongues. */
+const SOIL = /* glsl */ `
+  {
+    vec2 p = vRW.xz;
+    float h = texture2D(uNoise, p * 0.017).r;
+    float m = texture2D(uNoise, p * 0.083 + 0.37).g;
+    vec2 g = hills(p * 0.017, vec2(0.017), 0.7);
+    float fine = 0.5;
+    if (rDist < 150.0) g += lumps(p * 0.083 + 0.37, vec2(0.083), 0.26, 0.4) * (1.0 - smoothstep(110.0, 150.0, rDist));
+    if (rDist < 70.0) {
+      g += lumps(p * 0.41 + 0.11, vec2(0.41), 0.09 * rNear, 1.4);
+      fine = mix(0.5, texture2D(uNoise, p * 0.63 + 0.21).r * 0.55 + rGrain * 0.45, 1.0 - smoothstep(35.0, 70.0, rDist));
+    }
+    float level = smoothstep(0.35, 0.85, rBase.y);
+    g *= mix(0.35, 1.0, 1.0 - smoothstep(60.0, 260.0, rDist)) * level;
+    rN = normalize(rBase - vec3(g.x, 0.0, g.y) * uGround.y);
+    vec3 paint = diffuseColor.rgb;
+    paint = mix(vec3(dot(paint, vec3(0.25, 0.6, 0.15))), paint, 0.86);
+    rEdge = roadEdge();
+    float beside = min(rEdge.x, rEdge.y);
+    if (beside < 5.5) {
+      float n = texture2D(uNoise, p * 0.19 + 0.13).r * 0.62 + m * 0.38;
+      float worn = smoothstep(-0.4, 0.5, uVerge * (n * 2.3 - 0.55) - beside);
+      paint = mix(paint, uVergeC * (0.82 + 0.3 * n), worn * 0.9);
+      g *= 1.0 - 0.5 * worn;
+    }
+    // Lighter and darker, drier and fresher: patches of three sizes
+    float v = (h - 0.5) * 0.5 + (m - 0.5) * 0.7 + (fine - 0.5) * 1.35;
+    paint *= 1.0 + v * uGround.x * level;
+    paint *= mix(vec3(1.06, 0.99, 0.9), vec3(0.94, 1.02, 0.96), smoothstep(0.35, 0.65, h + (m - 0.5) * 0.5));
+    diffuseColor.rgb = paint;
+    roughnessFactor = 0.94;
+    // Steep places and roofs of caves are rock: layers and clefts, in the colours that are there
+    if (rBase.y < 0.88) {
+      vec3 w = abs(rBase); w /= w.x + w.y + w.z;
+      float l1 = max(0.0, log2(rDist * 0.066)), l2 = max(0.0, log2(rDist * 0.22));
+      vec4 r1 = textureLod(uNoise, vRW.zy * vec2(0.06, 0.13), l1) * w.x + textureLod(uNoise, p * 0.08, l1) * w.y + textureLod(uNoise, vRW.xy * vec2(0.06, 0.13), l1) * w.z;
+      vec4 r2 = textureLod(uNoise, vRW.zy * vec2(0.27, 0.43), l2) * w.x + textureLod(uNoise, p * 0.31, l2) * w.y + textureLod(uNoise, vRW.xy * vec2(0.27, 0.43), l2) * w.z;
+      float rough = r1.g * 0.35 + r1.r * 0.25 + r2.r * 0.4;
+      float steep = 1.0 - smoothstep(0.66, 0.86, rBase.y + (rough - 0.5) * 0.4);
+      vec3 rock = paint * (0.42 + 1.05 * rough) * mix(0.5, 1.0, smoothstep(0.0, 0.22, r1.a)) * mix(0.72, 1.0, smoothstep(0.0, 0.14, r2.a));
+      vec3 ka = dFdx(vRW), kb = dFdy(vRW), k1 = cross(kb, rN), k2 = cross(rN, ka);
+      float kd = dot(ka, k1);
+      rN = normalize(mix(rN, normalize(abs(kd) * rN - sign(kd) * (dFdx(rough) * k1 + dFdy(rough) * k2) * 1.5), steep * (1.0 - smoothstep(60.0, 200.0, rDist))));
+      diffuseColor.rgb = mix(diffuseColor.rgb, rock, steep);
+    }
+  }`;
+
+/** Streets, yards and halls: stones laid beside the road, with a strip of setts and a kerb along it. Further out, and on slopes, soil. */
+const PAVED = (wet: boolean): string => /* glsl */ `
+  ${SOIL}
+  {
+    float ca = cos(uPave.z), sa = sin(uPave.z);
+    vec2 q = mat2(ca, -sa, sa, ca) * vRW.xz;
+    vec2 fq = fwidth(q);
+    float on = (1.0 - smoothstep(uPave.w - 3.0, uPave.w, rEdge.x)) * smoothstep(0.86, 0.94, rBase.y);
+    if (on > 0.0) {
+      float d = rEdge.x, kind = uPave.y;
+      float px = max(fq.x, fq.y);
+      vec4 n1 = texture2D(uNoise, vRW.xz * 0.045 + 0.1);
+      vec4 n2 = texture2D(uNoise, vRW.xz * 0.31);
+      // Along the road: a strip of small stones, a kerb (yards: only a line)
+      float strip = kind < 0.5 || kind > 1.5 ? step(d, 2.9) * step(kind, 2.5) : 0.0;
+      vec2 size = strip > 0.5 || kind == 2.0 ? vec2(0.24, 0.16) : kind == 1.0 ? vec2(4.4, 4.4) : kind == 3.0 ? vec2(1.2, 1.2) : uPave.x * vec2(1.0, 0.66);
+      vec2 r = q / size;
+      if (kind != 1.0 && kind != 3.0) r.x += 0.5 * mod(floor(r.y), 2.0);
+      vec2 f = (0.5 - abs(fract(r) - 0.5)) * size;
+      float gap = kind == 1.0 ? 0.025 : 0.014;
+      float far = smoothstep(0.12, 0.42, px / size.y);
+      float joint = mix(1.0 - smoothstep(gap * 0.5, gap + px, min(f.x, f.y)), min(0.5, 2.0 * gap * (1.0 / size.x + 1.0 / size.y)), far) * (1.0 - smoothstep(0.35, 0.9, px / gap * 0.02));
+      float one = mix(fract(sin(dot(floor(r), vec2(12.9898, 78.233))) * 43758.5453), 0.5, far);
+      vec3 c = uPaveC * (0.84 + 0.3 * one * (kind == 1.0 ? 0.5 : 1.0));
+      if (strip > 0.5) c *= 0.66;
+      // A row of dark stones here and there
+      if (kind < 0.5) c *= 1.0 - 0.34 * (1.0 - smoothstep(0.16, 0.2 + px, abs(d - 12.4)));
+      c *= 1.0 - 0.55 * joint;
+      // Kerb or painted line
+      float at = kind == 1.0 ? 1.2 : kind == 3.0 ? 2.2 : 3.02;
+      float line = 1.0 - smoothstep(kind == 1.0 ? 0.07 : 0.14, (kind == 1.0 ? 0.07 : 0.14) + max(0.03, px), abs(d - at));
+      c = mix(c, uPaveL * (0.85 + 0.3 * n2.g), line * (kind == 1.0 ? smoothstep(0.3, 0.55, n2.r) * 0.9 : 1.0));
+      // Trodden, rained on, never quite clean
+      c *= 0.72 + 0.5 * n1.r;
+      c *= 1.0 - 0.3 * smoothstep(0.56, 0.7, n1.g) * smoothstep(0.3, 0.7, n2.g);
+      c *= 1.0 + (n2.r - 0.5) * 0.34;
+      c *= mix(1.0, smoothstep(0.0, 0.05, texture2D(uNoise, vRW.xz * 0.12 + 0.6).a), 0.4 * (1.0 - smoothstep(25.0, 70.0, rDist)));
+      diffuseColor.rgb = mix(diffuseColor.rgb, c, on);
+      rN = normalize(mix(rN, rBase + vec3(n2.r - 0.5, 0.0, n2.g - 0.5) * 0.06 * rNear, on));
+      ${wet ? `float pool = smoothstep(0.5, 0.64, n1.r * 0.6 + n2.b * 0.1 + n1.g * 0.35);
+      diffuseColor.rgb *= 1.0 - 0.34 * on;
+      roughnessFactor = mix(roughnessFactor, mix(0.52, 0.12, pool), on);
+      rN = normalize(mix(rN, rBase, pool * on));` : 'roughnessFactor = 0.9;'}
+    }
+  }`;
 
 /** What the surface looks like, per kind: sets rN, diffuseColor and roughnessFactor. */
 const SURFACE: Readonly<Record<Surface, string>> = {
@@ -222,44 +336,9 @@ const SURFACE: Readonly<Record<Surface, string>> = {
     diffuseColor.rgb = mix(stone, uSnowTint * 0.97, lie);
     roughnessFactor = mix(0.75, 0.88, lie);
   }`,
-  soil: /* glsl */ `
-  {
-    vec2 p = vRW.xz;
-    float h = texture2D(uNoise, p * 0.017).r;
-    float m = texture2D(uNoise, p * 0.083 + 0.37).g;
-    vec2 g = hills(p * 0.017, vec2(0.017), 0.7);
-    float fine = 0.5;
-    if (rDist < 150.0) g += lumps(p * 0.083 + 0.37, vec2(0.083), 0.26, 0.4) * (1.0 - smoothstep(110.0, 150.0, rDist));
-    if (rDist < 70.0) {
-      g += lumps(p * 0.41 + 0.11, vec2(0.41), 0.09 * rNear, 1.4);
-      fine = mix(0.5, texture2D(uNoise, p * 0.63 + 0.21).r * 0.55 + rGrain * 0.45, 1.0 - smoothstep(35.0, 70.0, rDist));
-    }
-    float level = smoothstep(0.35, 0.85, rBase.y);
-    g *= mix(0.35, 1.0, 1.0 - smoothstep(60.0, 260.0, rDist)) * level;
-    rN = normalize(rBase - vec3(g.x, 0.0, g.y) * uGround.y);
-    vec3 paint = diffuseColor.rgb;
-    paint = mix(vec3(dot(paint, vec3(0.25, 0.6, 0.15))), paint, 0.86);
-    // Lighter and darker, drier and fresher: patches of three sizes
-    float v = (h - 0.5) * 0.5 + (m - 0.5) * 0.7 + (fine - 0.5) * 1.35;
-    paint *= 1.0 + v * uGround.x * level;
-    paint *= mix(vec3(1.06, 0.99, 0.9), vec3(0.94, 1.02, 0.96), smoothstep(0.35, 0.65, h + (m - 0.5) * 0.5));
-    diffuseColor.rgb = paint;
-    roughnessFactor = 0.94;
-    // Steep places and roofs of caves are rock: layers and clefts, in the colours that are there
-    if (rBase.y < 0.88) {
-      vec3 w = abs(rBase); w /= w.x + w.y + w.z;
-      float l1 = max(0.0, log2(rDist * 0.066)), l2 = max(0.0, log2(rDist * 0.22));
-      vec4 r1 = textureLod(uNoise, vRW.zy * vec2(0.06, 0.13), l1) * w.x + textureLod(uNoise, p * 0.08, l1) * w.y + textureLod(uNoise, vRW.xy * vec2(0.06, 0.13), l1) * w.z;
-      vec4 r2 = textureLod(uNoise, vRW.zy * vec2(0.27, 0.43), l2) * w.x + textureLod(uNoise, p * 0.31, l2) * w.y + textureLod(uNoise, vRW.xy * vec2(0.27, 0.43), l2) * w.z;
-      float rough = r1.g * 0.35 + r1.r * 0.25 + r2.r * 0.4;
-      float steep = 1.0 - smoothstep(0.66, 0.86, rBase.y + (rough - 0.5) * 0.4);
-      vec3 rock = paint * (0.42 + 1.05 * rough) * mix(0.5, 1.0, smoothstep(0.0, 0.22, r1.a)) * mix(0.72, 1.0, smoothstep(0.0, 0.14, r2.a));
-      vec3 ka = dFdx(vRW), kb = dFdy(vRW), k1 = cross(kb, rN), k2 = cross(rN, ka);
-      float kd = dot(ka, k1);
-      rN = normalize(mix(rN, normalize(abs(kd) * rN - sign(kd) * (dFdx(rough) * k1 + dFdy(rough) * k2) * 1.5), steep * (1.0 - smoothstep(60.0, 200.0, rDist))));
-      diffuseColor.rgb = mix(diffuseColor.rgb, rock, steep);
-    }
-  }`,
+  soil: SOIL,
+  paved: PAVED(false),
+  pavedWet: PAVED(true),
   track: /* glsl */ `
   {
     vec2 r = vRoad;
@@ -364,7 +443,7 @@ ${SHINY.has(kind) ? SHINE : ''}
   float nl = rNL;
   float into = smoothstep(-0.55, 0.45, nl) - max(0.0, nl) * 0.55;
   float against = pow(clamp(dot(-V, uSunW) * 0.5 + 0.5, 0.0, 1.0), 5.0);
-  float white = ${kind === 'sign' || kind === 'cloth' || kind === 'soil' || kind === 'track' || kind === 'tar' || kind === 'stone' ? '0.0' : kind === 'thing' || kind === 'rock' ? 'uLie.y * smoothstep(0.55, 0.8, min(diffuseColor.r, min(diffuseColor.g, diffuseColor.b)))' : '(1.0 - rIce)'};
+  float white = ${kind === 'sign' || kind === 'cloth' || kind === 'soil' || kind === 'paved' || kind === 'pavedWet' || kind === 'track' || kind === 'tar' || kind === 'stone' ? '0.0' : kind === 'thing' || kind === 'rock' ? 'uLie.y * smoothstep(0.55, 0.8, min(diffuseColor.r, min(diffuseColor.g, diffuseColor.b)))' : '(1.0 - rIce)'};
   reflectedLight.indirectDiffuse *= 1.0 - 0.62 * rTree.x;
   reflectedLight.directDiffuse += uAmbK.z * uSunC * vec3(1.0, 0.72, 0.52) * into * (0.25 + 1.1 * against) * white * (0.18 + 0.82 * rSun) * ${R.snow.glow.toFixed(2)};
   // Single crystals that catch the sun
@@ -384,7 +463,7 @@ ${SHINY.has(kind) ? SHINE : ''}
 const LINES = /* glsl */ `rutAt = vec3((textureLod(uNoise, vec2(aRoad.y * 0.0021, 0.13), 0.0).r - 0.5) * 5.0, 3.5 + (textureLod(uNoise, vec2(aRoad.y * 0.0033, 0.61), 0.0).r - 0.5) * 6.0, -3.6 + (textureLod(uNoise, vec2(aRoad.y * 0.0027, 0.37), 0.0).r - 0.5) * 6.0);`;
 
 /** These mirror the sky; the rest is dull. */
-const SHINY: ReadonlySet<Surface> = new Set<Surface>(['road', 'ice', 'cleared', 'tar', 'track']);
+const SHINY: ReadonlySet<Surface> = new Set<Surface>(['road', 'ice', 'cleared', 'tar', 'track', 'pavedWet']);
 
 const PATCH = 'real';
 
@@ -408,7 +487,7 @@ export function realMaterial(m: THREE.MeshStandardMaterial, u: RealUniforms, kin
   const own: Record<string, THREE.IUniform> = track && T
     ? { uTrackA: { value: new THREE.Color(track.base).multiplyScalar(track.light) }, uTrackB: { value: new THREE.Color(track.track).multiplyScalar(track.light) }, uTrackC: { value: new THREE.Color(track.speck).multiplyScalar(track.light) }, uTrackK: { value: new THREE.Vector4(T.rut, T.dull, T.stones, T.ripple) } }
     : {};
-  if (kind === 'rock' || kind === 'stone' || kind === 'soil') m.flatShading = false;
+  if (kind === 'rock' || kind === 'stone' || kind === 'soil' || kind === 'paved' || kind === 'pavedWet') m.flatShading = false;
   if (kind === 'track') m.map = null;
   if (kind === 'sign') m.emissiveIntensity = Math.max(R.sign, m.emissiveIntensity);
   else if (kind === 'land' || kind === 'road' || kind === 'ice' || kind === 'cleared') {
