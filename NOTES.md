@@ -1361,7 +1361,8 @@ Looks, camera and sound only: the tow (`CONFIG.draft`, `mods.draft`) and the boo
 - Surfaces (`surface.ts`, patches of the standard material): snow has land, road, ice, cleared, rock; the other lands soil, track, tar, stone, which keep the
   colours the land is painted in. Boards with words are `sign`: always clean and lit. Roads that are not snow take colour from `CONFIG.stageLook.road/roadOf`
   and shape from `CONFIG.real.tracks` per ground; painted lines stay.
-- Lamps: `bakeLight` writes into an attribute of its own (`aLamp`) for this look: it adds to the light instead of the paint, so pools of light survive the night.
+- Lamps: one picture of the map from above (`lamps.ts`, half float, 1.5 m per point) with the light of every lamp, sign, crystal and hole in the roof, and the height it comes
+  from. Ground, walls, people and houses all look themselves up in it. The low-poly look still bakes into vertex colours (`lightBake.ts`).
 - Trees: firs and palms are built; every other crown grows leaf cards over the low-poly model, so shape and colours are the known ones. Far away: a photo
   of the same tree taken at load, one draw call per square whatever the kinds, and the same photo throws the shadows.
 - Horizon (`sky.ts`): one ring of land with a height rule per skyline (range, mesas, peaks, city, volcano with lava and ash, plains, peak).
@@ -1379,3 +1380,33 @@ Looks, camera and sound only: the tow (`CONFIG.draft`, `mods.draft`) and the boo
 - The pictures on the map cards (`src/assets/maps`) were taken again in this look.
 - **Not tested**: a real graphics card, a real phone, Safari. Watch the frame rate there first.
 
+## Smoother, and places that look lived in (31 Dec, evening; requested by the owner with six mood pictures)
+- **The request**: the realistic look stays, but it must run smoothly in a browser and not look jagged; city and tunnels must feel natural; the people beside the road animated, in the new
+  style and only where people would stand; a button that says online play is coming. The pictures were for mood only: all words on signs are invented or plain (`townSigns.ts`, `kit.ts`).
+- **His computer**: Windows, Chrome on the processor's own graphics (Intel UHD, 0x9BC4), 1536x695 page at 125 %. That is the target: 60 pictures a second there.
+- **Light** (`real/light.ts`): everything but cars is lit by a sun with four looks at the shadow map, the sky as nine terms (spherical harmonics) and the headlights. The engine's physical light is
+  taken out of those shaders (`bare`); cars keep it.
+- **Edges** (`real/post.ts`): no multisampling. Every picture is drawn a fraction of a point apart and joined with the ones before (temporal join with colour clipping, sharp history, speeds for moving
+  cars), so the scene can be drawn with a third of the points and still come out clean. The grain of soft shadows and contact shadows changes every picture and evens out in the join, without blur passes.
+- **Pace** (`render/pace.ts`, `CONFIG.real.pace`): while you drive, the number of points goes up and down in small steps by the time the graphics chip itself reports (`render/gpuClock.ts`, where the browser
+  allows it) or else by the rate of the pictures. AUTO and HIGH both use it; HIGH never goes below 0.72. Only AUTO falls back to LOW-POLY, and only on the last step. The step is kept in the save (`paceStep`).
+- **The ground knows the road** (`real/edge.ts`): a picture of the map with the distance to the road and to the side paths. Out of it come paving, kerbs and lines that follow the road exactly
+  (`CONFIG.real.paving`: slabs, yards, setts, tiles per map) and, in every other land, tongues of road dirt on the verge instead of a ruler-straight edge.
+- **City**
+  - `towersVisual.ts`: rooms behind the windows (several share a lamp, some floors work late), curtains, panes that mirror the sky, shop fronts with boards, dirt, shutters in the old town.
+  - `towers.ts`: house fronts stand 19.6 m beyond the road edge (limit + 4.6), side by side; `Plots` knows their outlines. The first row does not touch the ground (the grid is 5 m wide and would reach back over
+    the limit).
+  - `townSigns.ts`: upright signs, boards on walls and roofs, red lamps on the tallest. `streets.ts`/`streetsVisual.ts`: lamps, traffic lights with a crossing, bins, planters, benches, bollards right beside the road.
+    They have **no collider**: a car knocks them over and drives on (same idea as the marker posts, which towns do not have).
+  - Skies of the city maps are calmer; asphalt is neutral instead of violet.
+- **Tunnels** (`cave.ts`, `caveVisual.ts`, `gallery.ts`): a gallery is now a vault that comes down to the ground right behind the limit (`reach` about 21 m), at least 13.4 m high over the road and the verge.
+  Things beside the road and landmarks get rooms of their own (`CaveRoof.rooms`; grandstands add theirs). Per map: lining (rock, brick, concrete, panel, bunker), frames (timber, brick, steel, white), mine rails, crystals, holes with
+  daylight. The land's own walls stand further out and are never seen. The Abyss stays one open cavern.
+- **People** (`crowd.ts`, `crowdVisual.ts`): only in grandstands and in fan zones behind barriers, at start, finish, jumps and the outside of slow corners (`events.ts`; most per land in `CONFIG.crowd.zones`). Nobody stands
+  loose beside the road any more. One model for everybody, two sizes of detail, one draw call per group: joints, clothes, hats, phones and flags are worked out on the graphics chip. They sit, chat, turn their heads
+  to the car and cheer as it comes. Trees make room in front of them.
+- **ONLINE - COMING SOON** in the main menu opens a small page; there is no online play yet (only after full launch, by the owner's wish) and no link out.
+- Small things are not drawn where they would be a point or two (`stageLook.farM`).
+- **Cost** (software renderer, 960x540, a race with seven rivals): forest-01 realistic 837 ms before, 451 now (low-poly 396); city-02 297 (336); tunnel-01 375 (332); city-09 322 (334). Draw calls: forest-01 626 -> 527.
+- Tests: `tests/places.test.ts` (people, streets, houses, galleries, ground maps), `tests/real.test.ts` (pace on simulated computers).
+- **Not tested**: the owner's Intel chip with this version, a real phone, Safari.

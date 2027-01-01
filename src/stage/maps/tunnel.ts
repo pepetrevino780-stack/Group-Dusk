@@ -54,7 +54,7 @@ export const TUNNEL: LandMaps = {
       id: 'tunnel-05', name: 'Lava Passage', character: 'Three bridges over glowing rivers', stars: 4, road: N.LAVA_PASSAGE, widthM: 14.5, ground: 'loose', treeDensity: 0.2, weather: 'clear', night: 0.3,
       scene: {
         marks: ['dripstone', 'crystalPinkGiant', 'dripstone'], leaf: 0, fluid: 'lava', land: { ...WALLS, wallM: 40, wallAtM: 37, steps: 0.6, stepM: 6 },
-        cave: { high: 19, reach: 26, hall: 29, rough: 4, tone: [0x2e282c, 0x5e5050], hang: ['stalactites'], every: 18 },
+        cave: { high: 19, reach: 26, hall: 29, rough: 4, tone: [0x3a3236, 0x6e5c5a], gems: { every: 15, tones: [0xff5a1a, 0xff8a2a, 0xffb040] }, hang: ['stalactites'], every: 18 },
         sky: { sunLight: 0xffc8a4, hemiSky: 0xd8c0b4, hemiGround: 0xa85a3a, fog: 0x6a342a, horizon: 0xa0482e },
         along: [{ from: 0, to: 1, props: ['lavaPool', 'basaltRow', 'lavaPool', 'caveRocks'], every: 28 }],
         over: [{ at: 0.1, kind: 'lavaFall' }, { at: 0.46, kind: 'lavaFall' }, { at: 0.84, kind: 'lavaFall' }],

@@ -247,7 +247,8 @@ export class RealLook {
     u.uVerge.value = R.verge[this.params.def.biome];
     u.uLining.value = ['rock', 'brick', 'concrete', 'panel', 'bunker'].indexOf(st.scenery.scene.cave?.lining ?? 'rock');
     const road = CONFIG.stageLook.roadOf[this.params.def.biome]?.[st.data.chunkGround[0] ?? 'gravel'] ?? CONFIG.stageLook.road[st.data.chunkGround[0] ?? 'gravel'];
-    u.uVergeC.value.setHex(road.base).multiplyScalar(this.land.road * 0.92);
+    if (st.data.chunkGround[0] === 'tarmac') u.uVergeC.value.setHex(R.vergeTar);
+    else u.uVergeC.value.setHex(road.base).multiplyScalar(this.land.road * 0.92);
     const pave = R.paving[this.id];
     if (!pave) return;
     const [kind, stone, line, size, to] = pave;

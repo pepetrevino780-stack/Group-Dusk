@@ -1223,7 +1223,7 @@ export const CONFIG = {
     shoulderShade: 0.62, // vertex colour at the outer shoulder edge
     roadTexPx: [64, 256],
     /** Asphalt with painted lines, in the lands that have real roads. */
-    street: { city: { base: 0x5f5f66, track: 0x525259, speck: 0x77777e, line: 0xe8e4dc, mid: 0xf0c468 }, tunnel: { base: 0x77787f, track: 0x66676e, speck: 0x919299, line: 0xf0ead0, mid: 0xffc060 }, coast: { base: 0x6e6a78, track: 0x605c6a, speck: 0x8a8694, line: 0xf4f0e4, mid: 0xffd070 } },
+    street: { city: { base: 0x5f5f66, track: 0x525259, speck: 0x77777e, line: 0xe8e4dc, mid: 0xf0c468 }, tunnel: { base: 0x77787f, track: 0x66676e, speck: 0x919299, line: 0xf0ead0, mid: 0xffc060 }, coast: { base: 0x6c6b70, track: 0x5d5c62, speck: 0x87868c, line: 0xf4f0e4, mid: 0xffd070 } },
     bale: 0xe0b85a,
     /** How far small things are drawn (m), by the beginning of their names. */
     farM: { posts: 200, tufts: 110, boards: 300, chevrons: 320, boundary: 380, street_lamp: 460, street_signal: 340, street_: 150, zebras: 400, tracks: 200, hang: 300, gems: 340, frames: 420, sign_frames: 420, events: 460 },
@@ -1794,6 +1794,7 @@ export const CONFIG = {
     tree: { nearM: 72, withinM: [2.6, 6.5], edgeM: 17 },
     post: { ao: 1.0, aoRadiusM: 1.1, shutter: 0.15, blurMax: 0.014, blurSteps: 4, rush: 0.012, sharpen: 0.3, rays: 0.22, bloom: 0.13, vignette: 0.24, grain: 0.018 },
     /** How far the dirt of the road reaches onto the land (m). */
+    vergeTar: 0xa8987c, // beside asphalt: grit, not tar
     verge: { forest: 2.6, desert: 3, snow: 0, city: 1.2, tunnel: 2.2, coast: 2.4, volcano: 2.6, savanna: 3 },
     /** Maps with paved ground: kind, colour of the stones, of the kerb or line, size (m), how far from the road (m). */
     paving: {
@@ -1845,13 +1846,13 @@ export const CONFIG = {
       },
       city: {
         colour: 0.9, sky: { top: 0x2a2668, mid: 0x6a4a96, horizon: 0xff9a9a, fog: 0x8c6c9c, sunLight: 0xffb8b0 },
-        sun: { sideDeg: 34, highDeg: 16, power: 3.2 }, ambient: 0.31, exposure: 1.04, cloud: 0.55, farM: 1700, bounce: 0x5a586a,
+        sun: { sideDeg: 34, highDeg: 16, power: 3.2 }, ambient: 0.42, exposure: 1.04, cloud: 0.55, farM: 1700, bounce: 0x5a586a,
         lie: [0x8a889c, 0.1], cake: [0x4a4650, 0.2], rough: 0.4, road: 1, more: 0,
         hills: { rock: [0x3a3850, 0x5e5678], cover: 0x3e4a50, flat: [0.3, 0.5], high: 0.26, snowM: 0, bands: 0 },
       },
       tunnel: {
         colour: 0.85, sky: {},
-        sun: { sideDeg: 40, highDeg: 62, power: 0.5 }, ambient: 0.32, exposure: 1.24, cloud: 0, farM: 900, bounce: 0x4a4050,
+        sun: { sideDeg: 40, highDeg: 62, power: 0.5 }, ambient: 0.35, exposure: 1.26, cloud: 0, farM: 900, bounce: 0x4a4050,
         lie: [0x8a7e90, 0.1], cake: [0x5a5058, 0.35], rough: 0.85, road: 1, more: 0,
         hills: { rock: [0x2a2434, 0x3e3448], cover: 0x2a2434, flat: [0.3, 0.5], high: 0.2, snowM: 0, bands: 0 },
       },
