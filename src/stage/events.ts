@@ -95,6 +95,8 @@ export function placeEvents(st: Pick<StagePhysics, 'data' | 'terrain' | 'feature
       hi = Math.max(hi, h);
     }
     if (kind !== 'feather' && hi - lo > 2.6) return false;
+    // (a stand is wide: not with its back in a house)
+    if (kind === 'stand' && st.scenery.plots) for (const a of [-size / 2, 0, size / 2]) for (const b of [-2.7, 0, 2.4]) if (st.scenery.plots.near(p.x + Math.cos(p.yaw) * a + Math.sin(p.yaw) * b, p.z - Math.sin(p.yaw) * a + Math.cos(p.yaw) * b, 0.3)) return false;
     if (props.some((q) => Math.hypot(q.x - p.x, q.z - p.z) < (kind === 'feather' ? 1.6 : 5 + (q.kind === 'stand' ? q.size / 2 : 0) + (kind === 'stand' ? size / 2 : 0)))) return false;
     props.push({ kind, x: p.x, y: kind === 'feather' ? terrainHeightAt(t, p.x, p.z) : lo + Math.min(0.6, (hi - lo) * 0.4), z: p.z, yaw: p.yaw, size, tint: rng.float() });
     return true;
@@ -152,7 +154,13 @@ export function placeEvents(st: Pick<StagePhysics, 'data' | 'terrain' | 'feature
     if (people.length < Z.least) return false;
     const e = front[rng.chance(0.5) ? 0 : front.length - 1];
     const near = e && people.reduce((m, p) => (Math.hypot(p.x - e[0], p.z - e[2]) < Math.hypot(m.x - e[0], m.z - e[2]) ? p : m));
-    if (e && near) people.push(marshal(rng, e[0] + (e[0] - near.x) * 0.4, terrainHeightAt(t, e[0], e[2]), e[2] + (e[2] - near.z) * 0.4, near.yaw));
+    if (e && near) {
+      // Beside the end of the barrier, in line with the first row
+      const [fx, fz] = [Math.sin(near.yaw), Math.cos(near.yaw)];
+      const along = (e[0] - near.x) * fz - (e[2] - near.z) * fx > 0 ? 1 : -1;
+      const [x, z] = [e[0] + fz * along * 0.7 - fx * 0.3, e[2] - fx * along * 0.7 - fz * 0.3];
+      if (edge(x, z) > Z.frontM - 0.4 && clear(x, z, 0.1)) people.push(marshal(rng, x, terrainHeightAt(t, x, z), z, near.yaw));
+    }
     groups.push(group(people));
     rows.push({ kind: 'pen', pts: front });
     return true;

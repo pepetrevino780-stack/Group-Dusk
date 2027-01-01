@@ -41,7 +41,7 @@ export interface StreetSpec {
   bits: number;
 }
 
-export function buildStreets(st: StagePhysics): Streets {
+export function buildStreets(st: Pick<StagePhysics, 'data' | 'index' | 'sides' | 'terrain' | 'scenery'>): Streets {
   const spec = st.scenery.scene.street;
   const out: Streets = { items: [], zebras: [] };
   if (!spec) return out;
